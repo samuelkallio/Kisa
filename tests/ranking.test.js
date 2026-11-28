@@ -140,3 +140,19 @@ test('Pelaajien yhdistäminen korvaa tunnisteen ja estää päällekkäisyyden',
   assert.equal(m.imports.i2.names.a, 'Jukka');
   assert.ok(R.rkMergeImports(imports, 'b', 'a').error);
 });
+
+test('Tapahtuman sija ja päivän muutos: järjestys seuraa päivää', () => {
+  const registry = { a: { name: 'A' }, b: { name: 'B' }, c: { name: 'C' }, d: { name: 'D' } };
+  const i1 = gamesImport('x1', '2026-05-01', [[['a', 'b'], ['c', 'd'], 21, 10]]);
+  const i2 = gamesImport('x2', '2026-05-08', [[['a', 'c'], ['b', 'd'], 10, 21]]);
+  const r = R.rkCompute({ players: registry, imports: { x1: i1, x2: i2 } });
+  same(r.imports.map(i => i.id), ['x1', 'x2']);
+  assert.equal(r.results.x1.total, 4);
+  const ranks = Object.values(r.results.x1.rank).sort();
+  same(ranks, [1, 2, 3, 4]);
+  assert.equal(r.players.a.history[0].rank, r.results.x1.rank.a);
+  // x2:n päivä siirretään ennen x1:tä -> järjestys vaihtuu
+  const r2 = R.rkCompute({ players: registry, imports: { x1: i1, x2: Object.assign({}, i2, { date: '2026-04-20' }) } });
+  same(r2.imports.map(i => i.id), ['x2', 'x1']);
+  assert.equal(r2.players.a.history[0].iid, 'x2');
+});
