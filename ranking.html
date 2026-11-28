@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.0.1
+  Versio: 1.1.0
+
+  v1.1.0: Ylläpitäjä voi muokata tuodun tapahtuman nimeä ja päivää (ranking lasketaan päivämääräjärjestyksessä).
+          Tapahtuman ja pelaajan historian pelaajariveillä näkyy ranking-arvo ja sija tapahtuman jälkeen.
 
   v1.0.1: Selkeämpi virheilmoitus, jos tietokannan säännöt estävät rankingin luonnin tai avauksen.
 
@@ -231,7 +234,7 @@
       appId: "1:305285451356:web:1073e301fca718d273a099"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.0.1';
+    const RANK_VERSION = '1.1.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -592,7 +595,15 @@
       const P = rkParams(ranking);
       const imports = rkSortedImports(ranking);
       const state = { players: {} }, results = {};
-      imports.forEach(imp => { results[imp.id] = rkApply(state, imp, P); });
+      imports.forEach(imp => {
+        const res = rkApply(state, imp, P);
+        // Ranking-sija tapahtuman jälkeen (kaikki siihen mennessä rankatut pelaajat)
+        const order = Object.keys(state.players).sort((a, b) => state.players[b].mu - state.players[a].mu);
+        res.rank = {}; res.total = order.length;
+        order.forEach((p, i) => { if (res.pids.includes(p)) res.rank[p] = i + 1; });
+        res.pids.forEach(p => { const h = state.players[p].history; h[h.length - 1].rank = res.rank[p]; h[h.length - 1].total = order.length; });
+        results[imp.id] = res;
+      });
       return { P, imports, players: state.players, results };
     }
 
@@ -1170,7 +1181,7 @@
         ${sparkSvg(st.history.map(h => rkLabel(h.after)))}
         <div class="card"><table class="tbl"><thead><tr><th>Tapahtuma</th><th class="num">Ennen</th><th class="num">Jälkeen</th><th class="num">Muutos</th></tr></thead><tbody>
           ${hist.map(h => { const imp = impById[h.iid] || {}; const src = imp.names && imp.names[pid];
-            return `<tr><td><b>${esc(imp.name || '')}</b><div class="tiny muted">${fmtDate(h.date)} · ${esc(RANK_SOURCES[imp.source] || '')}${src && src !== pname(pid) ? ' · nimellä ' + esc(src) : ''}</div></td>
+            return `<tr><td><b>${esc(imp.name || '')}</b><div class="tiny muted">${fmtDate(h.date)} · ${esc(RANK_SOURCES[imp.source] || '')}${src && src !== pname(pid) ? ' · nimellä ' + esc(src) : ''}</div><div class="tiny"><span class="pill primary">ranking ${rkLabel(h.after)} · sija ${h.rank}/${h.total}</span></div></td>
               <td class="num">${h.before === null ? '–' : rkLabel(h.before)}</td><td class="num"><b>${rkLabel(h.after)}</b></td><td class="num">${changeHtml(h.before === null ? null : rkLabel(h.after) - rkLabel(h.before))}</td></tr>`; }).join('')}
         </tbody></table></div>
         ${used.length ? `<p class="tiny muted">Nimet tapahtumissa: ${used.map(esc).join(', ')}</p>` : ''}
@@ -1208,16 +1219,36 @@
         <p class="muted small">${fmtDate(imp.date)} · ${esc(RANK_SOURCES[imp.source] || imp.source)}${imp.sourceRef ? ' · koodi ' + esc(imp.sourceRef) : ''} · ${res.pids.length} pelaajaa, joista ${res.ranked} rankattuja ennen tapahtumaa</p>
         <div class="card"><table class="tbl"><thead><tr><th>Pelaaja</th><th class="num">Ennen</th><th class="num">Jälkeen</th><th class="num">Muutos</th></tr></thead><tbody>
         ${rows.map(r => { const src = imp.names && imp.names[r.p];
-          return `<tr><td><b>${esc(pname(r.p))}</b>${src && src !== pname(r.p) ? `<div class="tiny muted">${esc(src)}</div>` : ''}</td>
+          return `<tr><td><b>${esc(pname(r.p))}</b>${src && src !== pname(r.p) ? `<div class="tiny muted">${esc(src)}</div>` : ''}<div class="tiny"><span class="pill primary">ranking ${rkLabel(r.a)} · sija ${res.rank[r.p]}/${res.total}</span></div></td>
             <td class="num">${r.b === undefined ? '–' : rkLabel(r.b)}</td><td class="num"><b>${rkLabel(r.a)}</b></td><td class="num">${changeHtml(r.b === undefined ? null : rkLabel(r.a) - rkLabel(r.b))}</td></tr>`; }).join('')}
         </tbody></table></div>
-        <p class="tiny muted">Muutokset on laskettu tapahtuman päivän tilanteesta. Jos aiempia tapahtumia tuodaan myöhemmin, luvut päivittyvät.</p>
-        ${S.admin ? `<button class="btn danger-ghost" data-del>${icon('trash')}<span>Poista tuonti</span></button>` : ''}`;
+        <p class="tiny muted">Ranking-arvo ja sija ovat tilanne heti tämän tapahtuman jälkeen. Tapahtumat lasketaan päivämääräjärjestyksessä, joten päivän muuttaminen tai aiemman tapahtuman tuonti päivittää luvut.</p>
+        ${S.admin ? `<div class="btn-row"><button class="btn ghost" data-edit>${icon('edit')}<span>Muokkaa nimeä ja päivää</span></button><button class="btn danger-ghost" data-del>${icon('trash')}<span>Poista tuonti</span></button></div>` : ''}`;
       openSheet(imp.name, body, api => {
+        const ed = api.el.querySelector('[data-edit]');
+        if (ed) ed.onclick = () => { api.close(); editImport(iid); };
         const d = api.el.querySelector('[data-del]');
         if (d) d.onclick = async () => {
           if (!(await askConfirm('Poista tuonti', `Poistetaanko "${imp.name}" rankingista? Ranking lasketaan uudelleen ilman sitä. Pelaajat, joilla ei ole muita tapahtumia, poistetaan.`, 'Poista', true))) return;
           try { await deleteImport(iid); api.close(); toast('Tuonti poistettu'); } catch (e) { toast(errMsg(e), 'error'); }
+        };
+      });
+    }
+    function editImport(iid) {
+      const imp = (S.data.imports || {})[iid];
+      if (!imp) return;
+      const body = `<label class="label" for="edName">Tapahtuman nimi</label><input id="edName" class="field" maxlength="60" value="${esc(imp.name || '')}">
+        <label class="label" for="edDate">Päivä</label><input id="edDate" class="field" type="date" value="${esc(imp.date || '')}">
+        <p class="tiny muted">Tapahtumat järjestetään ja lasketaan päivän mukaan, ei tuontijärjestyksessä. Saman päivän tapahtumat lasketaan tuontijärjestyksessä.</p>
+        <p class="error" data-err></p><div class="btn-row"><button class="btn ghost" data-close>Peruuta</button><button class="btn" data-ok>Tallenna</button></div>`;
+      openSheet('Muokkaa tapahtumaa', body, api => {
+        api.el.querySelector('[data-ok]').onclick = async () => {
+          const name = api.el.querySelector('#edName').value.trim(), date = api.el.querySelector('#edDate').value;
+          const err = api.el.querySelector('[data-err]');
+          if (!name) { err.textContent = 'Anna tapahtumalle nimi.'; return; }
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { err.textContent = 'Anna päivä.'; return; }
+          try { await writeRanking({ ['imports/' + iid + '/name']: name.slice(0, 60), ['imports/' + iid + '/date']: date }); api.close(); toast(date !== imp.date ? 'Tallennettu – ranking laskettu uudelleen' : 'Tallennettu'); }
+          catch (e) { err.textContent = errMsg(e); }
         };
       });
     }
