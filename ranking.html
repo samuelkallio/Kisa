@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.1.0
+  Versio: 1.2.0
+
+  v1.2.0: DUPR (nelinpeli) rankingissa: pelaajan DUPR-luku käsin tai CSV:nä, uuden pelaajan lähtötasona ja
+          "DUPR ≈" -vastineena (muunnos 1,0 DUPR ≈ 225 pistettä, sovitetaan datasta). Ei näy Kisa-sovelluksessa.
 
   v1.1.0: Ylläpitäjä voi muokata tuodun tapahtuman nimeä ja päivää (ranking lasketaan päivämääräjärjestyksessä).
           Tapahtuman ja pelaajan historian pelaajariveillä näkyy ranking-arvo ja sija tapahtuman jälkeen.
@@ -234,7 +237,7 @@
       appId: "1:305285451356:web:1073e301fca718d273a099"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.1.0';
+    const RANK_VERSION = '1.2.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -503,6 +506,43 @@
       return [...s];
     }
 
+    // ---------- DUPR (nelinpeli) ----------
+    // DUPRin esimerkki: 0,5:n ero -> odotettu tulos 11–5 (pisteosuus 31 %). Rankingin mallissa nelinpelin joukkueiden
+    // summien erotus 2 × u antaa saman osuuden, kun u = ln(11/5) / (2 × 0,35) ≈ 1,13 yksikköä per 0,5 DUPR.
+    // Siis 1,0 DUPR ≈ 2,25 yksikköä ≈ 225 ranking-pistettä. Kerroin sovitetaan datasta, kun luotettavia DUPR-lukuja on
+    // tarpeeksi; tasokohta d0 (ranking 1000) sovitetaan aina rankattujen DUPR-pelaajien perusteella.
+    const DUPR_SCALE = 2.25, DUPR_MIN_REL = 60, DUPR_FIT_MIN = 8, DUPR_SCALE_RANGE = [1, 5];
+    function rkDupr(reg, pid) {
+      const d = reg && reg[pid] && reg[pid].dupr;
+      const v = d ? Number(d.doubles) : NaN;
+      if (!(v >= 1 && v <= 9)) return null;
+      const rel = Number(d.reliability);
+      return { v, rel: isFinite(rel) ? Math.max(0, Math.min(100, rel)) : 0, date: /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : '' };
+    }
+    // Muunnos rankatuista pelaajista, joilla on DUPR: { b (yksikköä / DUPR), d0, n, nRel, fitted } tai null
+    function rkDuprMap(players, reg, opts = {}) {
+      const pts = Object.keys(players || {}).map(p => ({ mu: players[p].mu, d: rkDupr(reg, p) }))
+        .filter(x => x.d && (!opts.beforeDate || !x.d.date || x.d.date <= opts.beforeDate));
+      if (!pts.length) return null;
+      const rel = pts.filter(x => x.d.rel >= DUPR_MIN_REL);
+      let b = DUPR_SCALE, fitted = false;
+      if (rel.length >= DUPR_FIT_MIN) {
+        let sw = 0, sx = 0, sy = 0;
+        rel.forEach(x => { const w = x.d.rel / 100; sw += w; sx += w * x.d.v; sy += w * x.mu; });
+        const mx = sx / sw, my = sy / sw;
+        let sxx = 0, sxy = 0;
+        rel.forEach(x => { const w = x.d.rel / 100; sxx += w * (x.d.v - mx) ** 2; sxy += w * (x.d.v - mx) * (x.mu - my); });
+        const slope = sxx > 0 ? sxy / sxx : 0;
+        if (slope >= DUPR_SCALE_RANGE[0] && slope <= DUPR_SCALE_RANGE[1]) { b = slope; fitted = true; }
+      }
+      const use = rel.length ? rel : pts;
+      let sw = 0, sd = 0;
+      use.forEach(x => { const w = Math.max(1, x.d.rel) / 100; sw += w; sd += w * (x.d.v - x.mu / b); });
+      return { b, d0: sd / sw, n: pts.length, nRel: rel.length, fitted };
+    }
+    function rkDuprToMu(v, m) { return m.b * (v - m.d0); }
+    function rkMuToDupr(mu, m) { return m.d0 + mu / m.b; }
+
     // Yksi tuonti rankingiin. state.players muuttuu; palauttaa muutokset.
     function rkApply(state, imp, P) {
       const date = imp.date;
@@ -565,6 +605,17 @@
             fresh.forEach(p => { prior0[p] = m; });
           }
           fresh.forEach(p => { pre[p] = { mu: prior0[p], lambda: P.lambdaNew }; });
+          // DUPR lähtötasona, jos se oli tiedossa tapahtuman päivänä. Varmuus kasvaa DUPRin luotettavuuden mukaan.
+          const fd = fresh.map(p => [p, rkDupr(P.reg, p)]).filter(([, d]) => d && (!d.date || d.date <= date));
+          if (fd.length) {
+            const m = rkDuprMap(state.players, P.reg, { beforeDate: date });
+            if (m) fd.forEach(([p, d]) => { prior0[p] = rkDuprToMu(d.v, m); });
+            else {
+              const mp = fd.reduce((s, [p]) => s + prior0[p], 0) / fd.length, mv = fd.reduce((s, [, d]) => s + d.v, 0) / fd.length;
+              fd.forEach(([p, d]) => { prior0[p] = mp + DUPR_SCALE * (d.v - mv); });
+            }
+            fd.forEach(([p, d]) => { pre[p] = { mu: prior0[p], lambda: P.lambdaNew + 0.5 * d.rel / 100 }; });
+          }
         }
         const games = imp.source === 'placement' ? rkPlacementGames(imp.places, P) : rkImportGames(imp);
         const prior = {}, lam = {};
@@ -592,7 +643,7 @@
     }
 
     function rkCompute(ranking) {
-      const P = rkParams(ranking);
+      const P = Object.assign(rkParams(ranking), { reg: (ranking && ranking.players) || {} });
       const imports = rkSortedImports(ranking);
       const state = { players: {} }, results = {};
       imports.forEach(imp => {
@@ -604,7 +655,7 @@
         res.pids.forEach(p => { const h = state.players[p].history; h[h.length - 1].rank = res.rank[p]; h[h.length - 1].total = order.length; });
         results[imp.id] = res;
       });
-      return { P, imports, players: state.players, results };
+      return { P, imports, players: state.players, results, duprMap: rkDuprMap(state.players, P.reg) };
     }
 
     // Taulukon rivit tason mukaan. today = 'YYYY-MM-DD'
@@ -617,12 +668,31 @@
         return {
           pid: p, name: registry[p].name, mu: st.mu, label: rkLabel(st.mu), lambda: st.lambda,
           provisional: st.lambda < P.provisional, inactive: rkDays(st.last, today) > P.inactiveDays,
-          events: st.events, games: st.games, last: st.last, change, isNew: !!lastH && lastH.before === null
+          events: st.events, games: st.games, last: st.last, change, isNew: !!lastH && lastH.before === null,
+          dupr: rkDupr(registry, p), duprEq: comp.duprMap ? rkMuToDupr(st.mu, comp.duprMap) : null
         };
       }).filter(r => opts.showInactive || !r.inactive);
       rows.sort((a, b) => b.mu - a.mu || a.name.localeCompare(b.name, 'fi'));
       rows.forEach((r, i) => { r.rank = i + 1; });
       return rows;
+    }
+
+    // DUPR-luvut tekstinä: "Nimi; 3.845; 72" (luotettavuus valinnainen, % -merkki sallittu)
+    function rkParseDupr(text) {
+      const rows = [], errors = [], seen = new Set();
+      rkLines(text).forEach((line, i) => {
+        const cells = rkCells(line.replace(/%/g, ''));
+        const name = cells.find(c => !rkIsNum(c));
+        const nums = cells.filter(rkIsNum).map(rkNum);
+        if (!name || !nums.length) { if (i > 0 || name) errors.push(`Rivi ${i + 1}: tarvitaan nimi ja DUPR-luku.`); return; }
+        const v = nums[0], rel = nums.length > 1 ? nums[1] : 0;
+        if (!(v >= 1 && v <= 9)) { errors.push(`Rivi ${i + 1}: DUPR-luvun pitää olla välillä 2,000–8,000.`); return; }
+        if (rel < 0 || rel > 100) { errors.push(`Rivi ${i + 1}: luotettavuus 0–100 %.`); return; }
+        if (seen.has(rkNorm(name))) { errors.push(`Rivi ${i + 1}: "${name}" on jo listalla.`); return; }
+        seen.add(rkNorm(name));
+        rows.push({ name, doubles: Math.round(v * 1000) / 1000, reliability: Math.round(rel) });
+      });
+      return { rows, errors };
     }
 
     // Pelaajan yhdistäminen: korvaa pid:n kaikissa tuonneissa. Palauttaa päivitetyt tuonnit tai virheen.
@@ -866,6 +936,7 @@
       host.appendChild(t);
       setTimeout(() => t.remove(), type === 'error' ? 5000 : 2600);
     }
+    function fmtDupr(v, dec) { return v === null || v === undefined ? '–' : v.toFixed(dec).replace('.', ','); }
     function fmtDate(d) { if (!d) return ''; const [y, m, dd] = d.split('-'); return `${+dd}.${+m}.${y}`; }
     function today() { return rkLocalDate(); }
     function changeHtml(c) {
@@ -1130,9 +1201,9 @@
             <span><span class="rk-name">${esc(r.name)}</span>
               <span class="rk-meta"><span>${r.events} ${r.events === 1 ? 'tapahtuma' : 'tapahtumaa'}</span><span>· ${fmtDate(r.last)}</span>
               ${r.provisional ? '<span class="pill warn">alustava</span>' : ''}${r.inactive ? '<span class="pill">passiivinen</span>' : ''}</span></span>
-            <span class="rk-val"><b>${r.label}</b>${changeHtml(r.isNew ? null : r.change)}</span>
+            <span class="rk-val"><b>${r.label}</b>${changeHtml(r.isNew ? null : r.change)}${r.duprEq !== null ? `<span class="tiny muted" style="display:block">DUPR ≈ ${fmtDupr(r.duprEq, 2)}</span>` : ''}</span>
           </button>`).join('') || '<p class="muted" style="padding:14px">Ei osumia.</p>'}</div>
-        <p class="tiny muted">Taso lasketaan samalla mallilla kuin Kisan tapahtumataso (1000 = keskitaso). Muutos on viimeisimmästä tapahtumasta. <b>Alustava</b> = vähän pelejä, taso voi vielä muuttua paljon. <b>Passiivinen</b> = ei pelannut ${Math.round(comp.P.inactiveDays / 30)} kuukauteen.</p>`;
+        <p class="tiny muted">Taso lasketaan samalla mallilla kuin Kisan tapahtumataso (1000 = keskitaso). Muutos on viimeisimmästä tapahtumasta. <b>Alustava</b> = vähän pelejä, taso voi vielä muuttua paljon. <b>Passiivinen</b> = ei pelannut ${Math.round(comp.P.inactiveDays / 30)} kuukauteen.${comp.duprMap ? ` <b>DUPR ≈</b> = ranking muunnettuna DUPR-asteikolle (nelinpeli), ${duprMapText(comp.duprMap)}.` : ''}</p>`;
     }
     function mountTable() {
       const fi = $('btnFirstImport'); if (fi) fi.onclick = startImport;
@@ -1176,7 +1247,10 @@
           <div class="stat"><span class="tiny muted">Tapahtumat</span><b>${st.events}</b></div>
           <div class="stat"><span class="tiny muted">Erät</span><b>${st.games}</b></div>
           <div class="stat"><span class="tiny muted">Varmuus</span><b>${Math.round(100 * st.lambda / P.lambdaMax)} %</b></div>
+          ${S.comp.duprMap ? `<div class="stat"><span class="tiny muted">DUPR ≈</span><b>${fmtDupr(rkMuToDupr(st.mu, S.comp.duprMap), 2)}</b></div>` : ''}
+          ${row && row.dupr ? `<div class="stat"><span class="tiny muted">DUPR (${row.dupr.rel} %)</span><b>${fmtDupr(row.dupr.v, 3)}</b></div>` : ''}
         </div>
+        ${row && row.dupr ? `<p class="tiny muted">DUPR-nelinpeliluku ${fmtDupr(row.dupr.v, 3)}, luotettavuus ${row.dupr.rel} %${row.dupr.date ? ', päivitetty ' + fmtDate(row.dupr.date) : ''}.</p>` : ''}
         ${row && (row.provisional || row.inactive) ? `<div class="banner warn">${row.provisional ? 'Alustava taso: pelejä on vielä vähän.' : ''} ${row.inactive ? 'Passiivinen: ei pelannut ' + Math.round(P.inactiveDays / 30) + ' kuukauteen.' : ''}</div>` : ''}
         ${sparkSvg(st.history.map(h => rkLabel(h.after)))}
         <div class="card"><table class="tbl"><thead><tr><th>Tapahtuma</th><th class="num">Ennen</th><th class="num">Jälkeen</th><th class="num">Muutos</th></tr></thead><tbody>
@@ -1185,8 +1259,10 @@
               <td class="num">${h.before === null ? '–' : rkLabel(h.before)}</td><td class="num"><b>${rkLabel(h.after)}</b></td><td class="num">${changeHtml(h.before === null ? null : rkLabel(h.after) - rkLabel(h.before))}</td></tr>`; }).join('')}
         </tbody></table></div>
         ${used.length ? `<p class="tiny muted">Nimet tapahtumissa: ${used.map(esc).join(', ')}</p>` : ''}
-        ${S.admin ? `<div class="btn-row"><button class="btn ghost sm" data-rename>${icon('edit')}<span>Muokkaa nimeä</span></button><button class="btn ghost sm" data-merge>${icon('merge')}<span>Yhdistä toiseen</span></button></div>` : ''}`;
+        ${S.admin ? `<div class="btn-row"><button class="btn ghost sm" data-rename>${icon('edit')}<span>Muokkaa nimeä</span></button><button class="btn ghost sm" data-merge>${icon('merge')}<span>Yhdistä toiseen</span></button><button class="btn ghost sm" data-dupr>${icon('edit')}<span>DUPR</span></button></div>` : ''}`;
       openSheet(pname(pid), body, api => {
+        const du = api.el.querySelector('[data-dupr]');
+        if (du) du.onclick = () => { api.close(); editDupr(pid); };
         const rn = api.el.querySelector('[data-rename]');
         if (rn) rn.onclick = () => { api.close(); renamePlayer(pid); };
         const mg = api.el.querySelector('[data-merge]');
@@ -1259,7 +1335,7 @@
       const updates = { ['imports/' + iid]: null };
       const stillUsed = new Set();
       Object.keys(imps).forEach(id => { if (id !== iid) rkImportPids(imps[id]).forEach(p => stillUsed.add(p)); });
-      const gone = pids.filter(p => !stillUsed.has(p));
+      const gone = pids.filter(p => !stillUsed.has(p) && !rkDupr(registry(), p));
       gone.forEach(p => { updates['players/' + p] = null; });
       Object.entries(S.data.aliases || {}).forEach(([k, v]) => { if (gone.includes(v)) updates['aliases/' + k] = null; });
       await writeRanking(updates);
@@ -1286,6 +1362,9 @@
           <button class="btn ghost sm" id="btnCopyAdmin">${icon('copy')}<span>Kopioi ylläpitäjälinkki</span></button></div>
         <div class="card col"><h3>Pelaajat</h3><p class="small muted">${nReg} pelaajaa. Voit muokata nimiä ja yhdistää saman henkilön kaksi pelaajaa.</p>
           <button class="btn ghost sm" id="btnPlayers">${icon('users')}<span>Hallitse pelaajia</span></button></div>
+        <div class="card col"><h3>DUPR</h3>
+          <p class="small muted">${S.comp.duprMap ? 'Muunnos: ' + duprMapText(S.comp.duprMap) + '.' : 'Yhdelläkään rankatulla pelaajalla ei ole vielä DUPR-lukua.'} Uuden pelaajan DUPR toimii hänen lähtötasonaan, jos se on syötetty ennen hänen ensimmäistä tapahtumaansa. DUPR näkyy vain rankingissa.</p>
+          <button class="btn ghost sm" id="btnDuprImport">${icon('upload')}<span>Tuo DUPR-luvut</span></button></div>
         <div class="card col"><h3>Asetukset</h3>
           <button class="btn ghost sm" id="btnRenameRanking">${icon('edit')}<span>Muuta rankingin nimeä</span></button>
           <p class="tiny muted">Laskennan parametrit: tauon vaikutus ${P.tau2}/vko, varmuuden katto ${P.lambdaMax}, uuden pelaajan varmuus ${P.lambdaNew}, passiivisuusraja ${P.inactiveDays} pv.</p></div>
@@ -1319,6 +1398,7 @@
       $('btnImport').onclick = startImport;
       $('btnCopyAdmin').onclick = () => copyText(linkFor({ admin: S.adminCode }), 'Ylläpitäjälinkki kopioitu');
       $('btnPlayers').onclick = openPlayersSheet;
+      $('btnDuprImport').onclick = openDuprImport;
       $('btnRenameRanking').onclick = async () => {
         const v = await askText('Rankingin nimi', 'Nimi', S.data.name);
         if (v) { try { await writeRanking({ name: v }); toast('Nimi vaihdettu'); } catch (e) { toast(errMsg(e), 'error'); } }
@@ -1342,6 +1422,84 @@
       openSheet('Pelaajat', body, api => {
         api.el.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => { api.close(); renamePlayer(b.dataset.ren); });
         api.el.querySelectorAll('[data-mer]').forEach(b => b.onclick = () => { api.close(); mergePlayer(b.dataset.mer); });
+      });
+    }
+    function duprMapText(m) {
+      return `1,0 DUPR = ${Math.round(100 * m.b)} ranking-pistettä, ranking 1000 = DUPR ${fmtDupr(m.d0, 2)}, perusteena ${m.n} pelaajaa (${m.nRel} luotettavaa)` +
+        (m.fitted ? ', kerroin sovitettu datasta' : `, oletuskerroin (sovitetaan, kun ${DUPR_FIT_MIN} pelaajalla luotettavuus ≥ ${DUPR_MIN_REL} %)`);
+    }
+    function editDupr(pid) {
+      const d = (registry()[pid] || {}).dupr || {};
+      const body = `<p class="small muted">Pelaajan DUPR-nelinpeliluku (doubles) ja luotettavuus DUPR-sovelluksesta. Jos luku syötetään ennen pelaajan ensimmäistä tapahtumaa, se toimii hänen lähtötasonaan.</p>
+        <div class="row wrap"><div style="flex:1;min-width:8em"><label class="label" for="duV">DUPR</label><input id="duV" class="field" inputmode="decimal" placeholder="3,845" value="${d.doubles !== undefined ? esc(String(d.doubles).replace('.', ',')) : ''}"></div>
+        <div style="flex:1;min-width:8em"><label class="label" for="duR">Luotettavuus %</label><input id="duR" class="field" inputmode="numeric" placeholder="60" value="${d.reliability !== undefined ? esc(String(d.reliability)) : ''}"></div></div>
+        <label class="label" for="duD">Päivä</label><input id="duD" class="field" type="date" value="${esc(d.date || today())}">
+        <p class="error" data-err></p>
+        <div class="btn-row">${d.doubles !== undefined ? '<button class="btn danger-ghost" data-rm>Poista</button>' : ''}<button class="btn ghost" data-close>Peruuta</button><button class="btn" data-ok>Tallenna</button></div>`;
+      openSheet('DUPR – ' + pname(pid), body, api => {
+        const rm = api.el.querySelector('[data-rm]');
+        if (rm) rm.onclick = async () => { try { await writeRanking({ ['players/' + pid + '/dupr']: null }); api.close(); toast('DUPR poistettu'); } catch (e) { toast(errMsg(e), 'error'); } };
+        api.el.querySelector('[data-ok]').onclick = async () => {
+          const err = api.el.querySelector('[data-err]');
+          const v = rkNum(api.el.querySelector('#duV').value || 'x'), rStr = api.el.querySelector('#duR').value.trim(), date = api.el.querySelector('#duD').value;
+          const rel = rStr === '' ? 0 : rkNum(rStr.replace('%', ''));
+          if (!(v >= 1 && v <= 9)) { err.textContent = 'DUPR-luvun pitää olla välillä 2,000–8,000.'; return; }
+          if (!(rel >= 0 && rel <= 100)) { err.textContent = 'Luotettavuus 0–100 %.'; return; }
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { err.textContent = 'Anna päivä.'; return; }
+          try { await writeRanking({ ['players/' + pid + '/dupr']: { doubles: Math.round(v * 1000) / 1000, reliability: Math.round(rel), date } }); api.close(); toast('DUPR tallennettu'); }
+          catch (e) { err.textContent = errMsg(e); }
+        };
+      });
+    }
+    function openDuprImport() {
+      const reg = registry();
+      const all = Object.keys(reg).sort((a, b) => reg[a].name.localeCompare(reg[b].name, 'fi'));
+      const st = { rows: null };
+      const body = `<div data-step1><p class="small muted">Yksi pelaaja per rivi: nimi, DUPR-nelinpeliluku ja luotettavuus %. Esim. <code>Jukka Holopainen; 3,845; 72</code></p>
+          <textarea class="field" data-text spellcheck="false" placeholder="Jukka Holopainen; 3.845; 72&#10;Anna; 3.512; 64"></textarea>
+          <label class="label" for="dpDate">Päivä</label><input id="dpDate" class="field" type="date" value="${today()}">
+          <p class="error" data-err></p><div class="btn-row"><button class="btn ghost" data-close>Peruuta</button><button class="btn" data-next>Jatka</button></div></div>
+        <div data-step2 class="hidden"></div>`;
+      openSheet('Tuo DUPR-luvut', body, api => {
+        const el = api.el;
+        el.querySelector('[data-next]').onclick = () => {
+          const err = el.querySelector('[data-err]');
+          const r = rkParseDupr(el.querySelector('[data-text]').value);
+          if (r.errors.length) { err.textContent = r.errors.slice(0, 5).join('\n'); return; }
+          if (!r.rows.length) { err.textContent = 'Liitä DUPR-luvut tekstikenttään.'; return; }
+          const date = el.querySelector('#dpDate').value;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { err.textContent = 'Anna päivä.'; return; }
+          st.rows = r.rows.map(x => { const sug = rkSuggest(x.name, reg, S.data.aliases || {}); return Object.assign(x, { pid: sug.pid || '__skip', cand: sug.candidates || [], date }); });
+          const s2 = el.querySelector('[data-step2]');
+          s2.innerHTML = `<p class="small muted">Valitse jokaiselle nimelle pelaaja. Uusi pelaaja lisätään rankingiin ilman tapahtumia, ja DUPR toimii hänen lähtötasonaan ensimmäisessä tapahtumassa.</p>
+            <div class="card">${st.rows.map((x, i) => `<div class="map-row"><div class="map-src"><b>${esc(x.name)}</b> <span class="pill">${fmtDupr(x.doubles, 3)} · ${x.reliability} %</span></div>
+              <select class="field" data-sel="${i}"><option value="__skip"${x.pid === '__skip' ? ' selected' : ''}>Ohita</option><option value="__new">+ Uusi pelaaja</option>
+              ${x.cand.filter(p => reg[p]).length ? `<optgroup label="Ehdotukset">${x.cand.filter(p => reg[p]).map(p => `<option value="${esc(p)}"${x.pid === p ? ' selected' : ''}>${esc(reg[p].name)}</option>`).join('')}</optgroup>` : ''}
+              <optgroup label="Kaikki pelaajat">${all.filter(p => !x.cand.includes(p)).map(p => `<option value="${esc(p)}">${esc(reg[p].name)}</option>`).join('')}</optgroup></select></div>`).join('')}</div>
+            <p class="error" data-err2></p><div class="btn-row"><button class="btn ghost" data-close>Peruuta</button><button class="btn" data-save>Tallenna</button></div>`;
+          el.querySelector('[data-step1]').classList.add('hidden'); s2.classList.remove('hidden');
+          s2.querySelectorAll('[data-sel]').forEach(sel => sel.onchange = () => { st.rows[+sel.dataset.sel].pid = sel.value; });
+          s2.querySelector('[data-save]').onclick = async () => {
+            const err2 = s2.querySelector('[data-err2]');
+            const updates = {}, used = {};
+            for (const x of st.rows) {
+              if (x.pid === '__skip') continue;
+              const dupr = { doubles: x.doubles, reliability: x.reliability, date: x.date };
+              if (x.pid === '__new') {
+                if (Object.keys(reg).some(p => rkNorm(reg[p].name) === rkNorm(x.name))) { err2.textContent = `"${x.name}" on jo rankingissa – valitse hänet listasta.`; return; }
+                const id = newId('p');
+                updates['players/' + id] = { name: x.name.trim().slice(0, 40), createdAt: new Date().toISOString(), dupr };
+                updates['aliases/' + rkAliasKey(x.name)] = id;
+              } else {
+                if (used[x.pid]) { err2.textContent = `${reg[x.pid].name} on valittu kahdelle riville.`; return; }
+                used[x.pid] = true;
+                updates['players/' + x.pid + '/dupr'] = dupr;
+              }
+            }
+            if (!Object.keys(updates).length) { err2.textContent = 'Kaikki rivit on ohitettu.'; return; }
+            try { await writeRanking(updates); api.close(); toast('DUPR-luvut tallennettu'); } catch (e) { err2.textContent = errMsg(e); }
+          };
+        };
       });
     }
     async function renamePlayer(pid) {
@@ -1368,6 +1526,7 @@
           Object.entries(m.imports).forEach(([id, imp]) => { updates['imports/' + id] = imp; });
           Object.entries(S.data.aliases || {}).forEach(([k, v]) => { if (v === fromPid) updates['aliases/' + k] = to; });
           updates['aliases/' + rkAliasKey(reg[fromPid].name)] = to;
+          if (reg[fromPid].dupr && !reg[to].dupr) updates['players/' + to + '/dupr'] = reg[fromPid].dupr;
           try { await writeRanking(updates); api.close(); toast('Pelaajat yhdistetty'); } catch (e) { err.textContent = errMsg(e); }
         };
       });
