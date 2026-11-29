@@ -1,8 +1,16 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 4.6.0
+  Versio: 4.7.0
 
+  v4.7: TV-näkymä: kenttäpalsta poistettu. Sijoitusennuste näyttää kaikki pelaajat yhtenä listana
+        (ennustettu kenttä, sen sisällä taso) kahdella tai useammalla palstalla niin, että kaikki mahtuvat näkyviin.
+        Pelaajan aloitustaso: luonnissa "Nimi;taso" (esim. Matti;7). Kentät muodostetaan tasojen mukaan,
+        suurin ylimmälle kentälle; tasottomat tulevat tasollisten jälkeen annetussa järjestyksessä.
+        Tasoa voi muokata nimen korjauksen yhteydessä (Hallinta → Pelaaja tai Pelaajat → Muokkaa).
+        Pelaajat-näkymä: taso näkyy nimen vieressä. Pelaajan voi siirtää vapaasti toiselle kentälle ilman
+        automaattista vaihtoa; kenttä, jolla ei ole 4 tai 5 pelaajaa, näkyy punaisena, eikä muutoksia voi
+        tallentaa ennen kuin kaikilla kentillä on 4 tai 5 pelaajaa. Kentän voi lisätä, tyhjä kenttä poistuu.
   v4.6: Järjestäjä voi poistaa erätuloksen erän muokkaustilassa (Kentät/Kierros, Peli-näkymä ja historia).
         Poisto kysyy vahvistuksen ja sen voi kumota heti. Sijoitukset ja siirtoennusteet lasketaan uudelleen;
         historian kierroksella myös tallennettu kierrossijoitus päivittyy.
@@ -422,6 +430,11 @@
     .pm-grid { flex: 1 0 auto; min-height: 0; display: grid; gap: 8px; grid-auto-rows: minmax(min-content, 1fr); }
     .pm-court { min-height: 0; min-width: 0; border-radius: var(--radius); background: var(--surface); border: 1.5px solid var(--border); padding: 7px 8px; display: flex; flex-direction: column; gap: 4px; }
     .pm-court.reset { border-color: var(--warn-border); background: var(--warn-soft); }
+    .pm-court.bad { border-color: var(--loss); background: var(--loss-soft); box-shadow: inset 0 0 0 1px var(--loss); }
+    .pm-court.empty { border-style: dashed; background: transparent; }
+    .pm-court.target { border-color: var(--primary); cursor: pointer; }
+    .pchip .lv { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); font-size: 0.72rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .pchip.sel .lv { background: rgba(255,255,255,.22); color: inherit; }
     .pm-court .pm-h { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-weight: 850; font-size: 0.85rem; }
     .pm-chips { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
     .pchip { min-height: 30px; padding: 0 10px; border-radius: 10px; border: 1.5px solid var(--border-strong); background: var(--surface-2); font-weight: 700; font-size: 0.82rem; cursor: pointer; max-width: 100%; overflow-wrap: break-word; text-align: left; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
@@ -588,6 +601,26 @@
     .tv-mv { text-align: center; white-space: nowrap; }
     .tv-down { color: #ff8a8a; font-weight: 700; }
     .tv-same { color: #aab1c2; }
+    .tv-main.one { grid-template-columns: minmax(0, 1fr); }
+    .tv-stand-grid { flex: 1; min-height: 0; display: grid; gap: 1.2vw; align-items: start; overflow: hidden; --tvf: 2vh; }
+    .tv-stand-col { background: #171a22; border-radius: 1.2vh; padding: 0.6vh 0.8vw; min-width: 0; overflow: hidden; }
+    .tv-all { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--tvf); line-height: 1.25; }
+    .tv-all th { text-align: left; color: #aab1c2; padding: 0.15em 0.3em; border-bottom: 1px solid #2a2f3c; font-size: 0.72em; font-weight: 700; text-transform: uppercase; white-space: nowrap; }
+    .tv-all td { padding: 0.12em 0.3em; border-bottom: 1px solid #232836; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tv-all col.c-pos { width: 2.4em; color: #aab1c2; font-variant-numeric: tabular-nums; }
+    .tv-all col.c-k { width: 2.6em; text-align: center; color: #aab1c2; }
+    .tv-all col.c-vth { width: 4.8em; text-align: right; font-variant-numeric: tabular-nums; }
+    .tv-all col.c-lvl { width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+    .tv-all col.c-l { width: 1.8em; text-align: center; color: #f5c46b; font-variant-numeric: tabular-nums; }
+    .tv-all col.c-mv { width: 3.8em; text-align: center; }
+    .tv-all td.c-pos { color: #aab1c2; font-variant-numeric: tabular-nums; text-overflow: clip; }
+    .tv-all .c-k, .tv-all .c-mv, .tv-all .c-l { text-align: center; }
+    .tv-all td.c-k { color: #aab1c2; }
+    .tv-all .c-vth, .tv-all .c-lvl { text-align: right; font-variant-numeric: tabular-nums; }
+    .tv-all td.c-l { color: #f5c46b; }
+    .tv-all td.c-mv { text-overflow: clip; }
+    .tv-all tr.grp td { border-top: 0.2em solid #3a4466; }
+    .tv-all tr.alt td { background: #1b1f2b; }
     .tv-flash { position: absolute; left: 50%; bottom: 3vh; transform: translate(-50%, 20px); background: #4a5df9; color: #fff; font-size: 3vh; font-weight: 800; padding: 1.4vh 2.4vw; border-radius: 1.6vh; box-shadow: 0 1vh 4vh rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.3s, transform 0.3s; z-index: 7; max-width: 90vw; text-align: center; pointer-events: none; }
     .tv-flash.show { opacity: 1; transform: translate(-50%, 0); }
   </style>
@@ -629,14 +662,10 @@
         </div>
         <div class="tv-qr" id="tvQr"></div>
       </div>
-      <div class="tv-main">
+      <div class="tv-main one">
         <section class="tv-col">
-          <div class="tv-section-title"><span>Kentät</span><span id="tvCourtsPage"></span></div>
-          <div class="tv-grid" id="tvCourts"></div>
-        </section>
-        <section class="tv-col">
-          <div class="tv-section-title"><span id="tvRightTitle">Sijoitus</span></div>
-          <div class="tv-grid" id="tvStandings"></div>
+          <div class="tv-section-title"><span id="tvRightTitle">Sijoitus</span><span id="tvStandInfo"></span></div>
+          <div class="tv-stand-grid" id="tvStandings"></div>
         </section>
       </div>
       <div class="tv-flash" id="tvFlash" role="status"></div>
@@ -664,7 +693,7 @@
     };
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '4.6.0';
+    const APP_VERSION = '4.7.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -817,9 +846,11 @@
       return { courts, reused };
     }
 
-    function planPlayerChanges(d, list) {
+    // sizes: järjestäjän vapaasti muodostama kenttäjako (jokaisella kentällä 4 tai 5); ilman sitä koot lasketaan
+    function planPlayerChanges(d, list, sizesIn) {
       const oldCourts = d.courts || [];
-      const sizes = sizesForCount(list.length, oldCourts.map(c => c.players.length));
+      const sizes = sizesIn ? (validCourtSizes(sizesIn) && sizesIn.reduce((a, b) => a + b, 0) === list.length ? sizesIn : null)
+        : sizesForCount(list.length, oldCourts.map(c => c.players.length));
       if (!sizes) return null;
       const lastCompleted = (d.previousCycles || []).length - 1;
       const { courts, reused } = buildCourtsFromSizes(list, sizes, getRestState(d), lastCompleted, oldCourts);
@@ -1337,7 +1368,7 @@
     // kentistä, eristä, lepovuoroista, historiasta, sijoituksista, aloitusjärjestyksestä ja lepolaskureista.
     // nameChanges (vanha → uusi) kertoo muille laitteille, että niiden valitsema nimi on vaihtunut.
     function renamePlayerFields(ev, oldName, newName) {
-      const KEYED = { restCounts: 1, lastRestCycle: 1 };
+      const KEYED = { restCounts: 1, lastRestCycle: 1, startLevels: 1 };
       const SKIP = { name: 1, playerCode: 1, createdAt: 1, status: 1, organizerCode: 1, nameChanges: 1, useSeedPrior: 1, seedByCourt: 1 };
       const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
       const walk = (v) => {
@@ -1374,6 +1405,38 @@
       for (let i = 0; i < 20 && n && !names.includes(n); i++) n = Object.prototype.hasOwnProperty.call(nc, n) ? nc[n] : null;
       return n && names.includes(n) ? n : null;
     }
+    // ---------- Pelaajan aloitustaso (järjestäjän antama) ----------
+    // Kenttäkoot kelpaavat, kun kenttiä on vähintään yksi ja jokaisella on 4 tai 5 pelaajaa.
+    function validCourtSizes(sizes) { return Array.isArray(sizes) && sizes.length > 0 && sizes.every(n => n === 4 || n === 5); }
+    // Taso luvuksi: "7", "7,5", "1200". Tyhjä = null, virheellinen = NaN.
+    function parseLevel(raw) {
+      const t = String(raw == null ? '' : raw).trim().replace(',', '.');
+      if (!t) return null;
+      if (!/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return NaN;
+      const v = Number(t);
+      return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+    }
+    // Rivi "Nimi;taso" -> { name, level, error }. Taso on vapaaehtoinen.
+    function parsePlayerEntry(line) {
+      const s = String(line || '');
+      const i = s.indexOf(';');
+      const name = (i >= 0 ? s.slice(0, i) : s).trim();
+      const level = i >= 0 ? parseLevel(s.slice(i + 1)) : null;
+      const error = playerNameError(name) || (Number.isNaN(level) ? `Pelaajan ${name} taso "${s.slice(i + 1).trim()}" ei ole luku.` : null);
+      return { name, level: Number.isNaN(level) ? null : level, error };
+    }
+    // Kenttäjärjestys tasojen mukaan: suurin taso ylimmälle kentälle. Tasattomat pysyvät annetussa
+    // järjestyksessä tasollisten jälkeen. Jos kellään ei ole tasoa, järjestys on annettu järjestys.
+    function orderByStartLevel(entries) {
+      return entries.map((e, i) => ({ e, i })).sort((a, b) => {
+        const la = a.e.level, lb = b.e.level;
+        if (la == null && lb == null) return a.i - b.i;
+        if (la == null) return 1;
+        if (lb == null) return -1;
+        return lb - la || a.i - b.i;
+      }).map(x => x.e);
+    }
+    function levelLabel(v) { return v == null || !Number.isFinite(v) ? '' : String(v).replace('.', ','); }
     // ==== PURE-LOGIC-END
 
     // ---------- Firebase-tietokanta (ladataan vain tuotantotilassa) ----------
@@ -1902,8 +1965,11 @@
       }
       if (!organizerCode) throw new Error('Järjestäjäkoodin luonti epäonnistui.');
       const courts = computeInitialCourts(playerNames);
+      const levels = {};
+      Object.keys(opts.startLevels || {}).forEach(k => { if (playerNames.includes(k) && Number.isFinite(opts.startLevels[k])) levels[k] = opts.startLevels[k]; });
       const eventData = {
         playerCode, name, playerNames, courts,
+        ...(Object.keys(levels).length ? { startLevels: encodeMap(levels) } : {}),
         seedOrder: [...playerNames], useSeedPrior: opts.useSeedPrior !== false, seedByCourt: true,
         rounds: [{ roundIndex: 0, results: {} }, { roundIndex: 1, results: {} }, { roundIndex: 2, results: {} }],
         previousCycles: [], restCounts: {}, lastRestCycle: {}, status: 'active', createdAt: new Date().toISOString()
@@ -2127,6 +2193,14 @@
     // TAPAHTUMAN LUONTI (2 vaihetta)
     // ============================================================
     function parseNames(raw) { return raw.split('\n').map(s => s.trim()).filter(s => s.length > 0); }
+    // Luontilistan rivit "Nimi;taso" -> pelaajat kenttäjärjestyksessä (tasot huomioiden) ja tasot
+    function parseCreateEntries(raw) {
+      const entries = parseNames(raw).map(parsePlayerEntry);
+      const ordered = orderByStartLevel(entries);
+      const levels = {};
+      entries.forEach(e => { if (e.level != null) levels[e.name] = e.level; });
+      return { entries, names: ordered.map(e => e.name), levels, hasLevels: Object.keys(levels).length > 0 };
+    }
 
     function renderCreate() {
       const v = $('view-create');
@@ -2135,9 +2209,9 @@
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i></i></div>
           <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. Kisa ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
-          <div class="row between" style="flex:0 0 auto;"><span class="label">Pelaajat – vahvin ylimpänä</span><span id="cCount" class="count-badge">0</span></div>
-          <textarea id="cNames" class="field grow" placeholder="Matti&#10;Pekka&#10;Juha&#10;Mikko&#10;Kimmo&#10;Sari&#10;Tomi&#10;Eero">${esc(cs.names)}</textarea>
-          <p id="cErr" class="hint">Yksi nimi per rivi. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.</p>
+          <div class="row between" style="flex:0 0 auto;"><span class="label">Pelaajat – vahvin ylimpänä tai Nimi;taso</span><span id="cCount" class="count-badge">0</span></div>
+          <textarea id="cNames" class="field grow" placeholder="Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3">${esc(cs.names)}</textarea>
+          <p id="cErr" class="hint">Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.</p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cCancel" class="btn ghost" type="button">Peruuta</button><button id="cNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
         const upd = () => {
           const names = parseNames($('cNames').value);
@@ -2151,18 +2225,20 @@
         upd();
         $('cCancel').onclick = () => { showView('view-home'); renderHome(); };
         $('cNext').onclick = () => {
-          const names = parseNames($('cNames').value);
+          const pe = parseCreateEntries($('cNames').value);
+          const names = pe.names;
           const err = $('cErr');
           const fail = (m) => { err.textContent = m; err.className = 'hint err'; };
+          for (const e of pe.entries) { if (e.error) return fail(e.error); }
           if (new Set(names).size !== names.length) return fail('Pelaajien nimet eivät saa toistua.');
-          for (const n of names) { const ne = playerNameError(n); if (ne) return fail(ne); }
           if (names.length < 4) return fail('Anna vähintään 4 pelaajaa.');
           if (!isValidPlayerCount(names.length)) return fail(`Pelaajamäärä ${names.length} ei ole tuettu. Käytä 4, 5, 8, 9, 10 tai vähintään 12.`);
           if (cs.self && !names.includes(cs.self)) cs.self = null;
           cs.step = 2; renderCreate();
         };
       } else {
-        const names = parseNames(cs.names);
+        const pe = parseCreateEntries(cs.names);
+        const names = pe.names;
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i class="on"></i></div>
           <div style="flex:0 0 auto;"><h2>Kuka olet?</h2><div class="muted small">Valitse oma nimesi, niin näet oman pelisi. Voit myös vain järjestää.</div></div>
@@ -2179,7 +2255,7 @@
           g.appendChild(none);
           names.forEach(n => {
             const b = el('button', 'name-btn' + (cs.self === n ? ' on' : ''));
-            b.type = 'button'; b.textContent = n;
+            b.type = 'button'; b.textContent = n + (pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : '');
             b.onclick = () => { cs.self = n; draw(); };
             g.appendChild(b);
           });
@@ -2193,7 +2269,7 @@
           showLoading('Luodaan tapahtumaa...');
           try {
             resetEventState();
-            await createAndEnter(name, names, cs.self || null, { useSeedPrior: cs.seed });
+            await createAndEnter(name, names, cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels });
             hideLoading();
           } catch (e) { hideLoading(); $('cErr2').textContent = 'Virhe: ' + e.message; }
         };
@@ -3021,76 +3097,141 @@
       return ordered;
     }
 
+    // Pelaajahallinnan luonnos: pm.groups = kentät pelaajalistoina. Pelaajia voi siirtää vapaasti
+    // kentältä toiselle (ei automaattista vaihtoa). Kentän pelaajamäärä voi olla väliaikaisesti mikä tahansa,
+    // mutta tallentaa voi vasta, kun jokaisella kentällä on 4 tai 5 pelaajaa. Tyhjät kentät poistetaan tallennettaessa.
+    function pmBaseGroups(d) {
+      const groups = (d.courts || []).map(c => [...(c.players || [])]);
+      const seen = new Set(groups.flat());
+      const extra = (d.playerNames || []).filter(p => !seen.has(p));
+      if (extra.length) { if (!groups.length) groups.push([]); groups[groups.length - 1].push(...extra); }
+      return groups;
+    }
+    function pmFind(name) {
+      for (let ci = 0; ci < pm.groups.length; ci++) { const k = pm.groups[ci].indexOf(name); if (k >= 0) return { ci, k }; }
+      return null;
+    }
+    function pmAllNames() { return pm ? pm.groups.flat() : []; }
+    function eventStartLevels(d) { return decodeMap(d && d.startLevels); }
+    function pmLevelOf(d, name) {
+      if (pm && pm.levels && Object.prototype.hasOwnProperty.call(pm.levels, name)) return pm.levels[name];
+      const m = eventStartLevels(d);
+      return Object.prototype.hasOwnProperty.call(m, name) ? m[name] : null;
+    }
+    function pmState(d) {
+      const sizes = pm.groups.filter(g => g.length > 0).map(g => g.length);
+      const list = pm.groups.flat();
+      const ok = validCourtSizes(sizes);
+      return { sizes, list, ok, plan: ok ? planPlayerChanges(d, list, sizes) : null };
+    }
+
     function renderPlayers(v) {
       const d = currentEventData;
-      const base = currentOrder(d);
-      if (!pm || (!pmDirty() && JSON.stringify(pm.base) !== JSON.stringify(base))) pm = { base, list: [...base], sel: null, adding: false };
-      const list = pm.list;
-      const sizes = sizesForCount(list.length, (d.courts || []).map(c => c.players.length));
-      const plan = sizes ? planPlayerChanges(d, list) : null;
+      const base = pmBaseGroups(d);
+      if (!pm || (!pmDirty() && JSON.stringify(pm.base) !== JSON.stringify(base))) pm = { base, groups: base.map(g => [...g]), sel: null, levels: {} };
+      if (pm.sel !== null && !pmFind(pm.sel)) pm.sel = null;
+      const { list, ok, plan } = pmState(d);
       const resetSet = new Set(plan ? plan.resetCourts : []);
       const dirty = pmDirty();
+      const bad = pm.groups.map((g, ci) => ({ ci, n: g.length })).filter(x => x.n > 0 && x.n !== 4 && x.n !== 5);
+      const courtCount = pm.groups.filter(g => g.length).length;
 
       const info = el('div', 'row between');
       info.style.flex = '0 0 auto';
-      info.innerHTML = `<div><h2>${list.length} pelaajaa</h2><div class="muted small">${pm.sel !== null ? (isCompact() ? `Raahaa tai napauta toista` : `Raahaa toiselle kentälle tai napauta toista pelaajaa`) : 'Valitse pelaaja napauttamalla, niin voit siirtää sen'}</div></div>${sizes ? `<span class="count-badge ok">${sizes.length} kenttää</span>` : '<span class="count-badge bad">ei tuettu</span>'}`;
+      info.innerHTML = `<div><h2>${list.length} pelaajaa</h2><div class="muted small">${pm.sel !== null ? (isCompact() ? `Raahaa tai napauta kenttää` : `Raahaa tai napauta kenttää tai pelaajaa, jonka kohdalle siirretään`) : 'Valitse pelaaja napauttamalla, niin voit siirtää sen'}</div></div>${ok ? `<span class="count-badge ok">${courtCount} kenttää</span>` : '<span class="count-badge bad">korjaa kentät</span>'}`;
       v.appendChild(info);
 
       const grid = el('div', 'pm-grid');
-      const groups = [];
-      if (sizes) { let i = 0; sizes.forEach((n, ci) => { groups.push({ ci, names: list.slice(i, i + n), start: i }); i += n; }); }
-      else groups.push({ ci: -1, names: list, start: 0 });
+      const groups = pm.groups;
       grid.style.gridTemplateColumns = groups.length <= 4 ? '1fr' : `repeat(${gridCols(groups.length)}, minmax(0,1fr))`;
-      const origSet = new Set(pm.base);
-      groups.forEach(g => {
-        const box = el('div', 'pm-court' + (resetSet.has(g.ci + 1) ? ' reset' : ''));
-        box.dataset.ci = g.ci; box.dataset.start = g.start; box.dataset.end = g.start + g.names.length;
-        const hadRes = g.ci >= 0 && [0, 1, 2].some(r => getCourtResult(d, r, g.ci));
-        box.innerHTML = `<div class="pm-h"><span>${g.ci >= 0 ? (groups.length <= 4 ? 'Kenttä ' + (g.ci + 1) : courtLabel(g.ci + 1)) : 'Pelaajat'}</span>${resetSet.has(g.ci + 1) ? '<span class="pill rest">nollataan</span>' : (dirty && hadRes ? '<span class="pill win">säilyy</span>' : `<span class="tiny muted">${g.names.length}</span>`)}</div>`;
+      const origSet = new Set(pm.base.flat());
+      // Kenttänumero tallennuksen jälkeen (tyhjät kentät poistuvat)
+      let num = 0;
+      const numOf = groups.map(g => g.length ? ++num : null);
+      groups.forEach((names, ci) => {
+        const n = names.length;
+        const wrong = n > 0 && n !== 4 && n !== 5;
+        const cn = numOf[ci];
+        const box = el('div', 'pm-court' + (wrong ? ' bad' : (n === 0 ? ' empty' : (cn && resetSet.has(cn) ? ' reset' : ''))) + (pm.sel !== null && !names.includes(pm.sel) ? ' target' : ''));
+        box.dataset.ci = ci;
+        const oc = (d.courts || [])[ci];
+        const hadRes = !!oc && [0, 1, 2].some(r => getCourtResult(d, r, oc.courtIndex));
+        const label = groups.length <= 4 ? 'Kenttä ' + (ci + 1) : courtLabel(ci + 1);
+        const pill = wrong ? `<span class="pill loss">${n} pelaajaa</span>`
+          : n === 0 ? '<span class="tiny muted">tyhjä</span>'
+          : (cn && resetSet.has(cn)) ? '<span class="pill rest">nollataan</span>'
+          : (dirty && hadRes && ok) ? '<span class="pill win">säilyy</span>'
+          : `<span class="tiny muted">${n}</span>`;
+        box.innerHTML = `<div class="pm-h"><span>${label}</span>${pill}</div>`;
         const chips = el('div', 'pm-chips');
-        g.names.forEach((name, k) => {
-          const idx = g.start + k;
-          const c = el('button', 'pchip' + (pm.sel === idx ? ' sel' : '') + (!origSet.has(name) ? ' new' : '') + (pm.sel !== null && pm.sel !== idx ? ' target' : ''));
-          c.type = 'button'; c.textContent = name;
-          c.dataset.idx = idx;
-          c.addEventListener('pointerdown', (e) => pmDragStart(e, c, idx, name));
+        names.forEach((name) => {
+          const c = el('button', 'pchip' + (pm.sel === name ? ' sel' : '') + (!origSet.has(name) ? ' new' : '') + (pm.sel !== null && pm.sel !== name ? ' target' : ''));
+          c.type = 'button';
+          const lv = pmLevelOf(d, name);
+          c.innerHTML = `${esc(name)}${lv != null ? `<span class="lv" title="Aloitustaso">${esc(levelLabel(lv))}</span>` : ''}`;
+          c.dataset.name = name;
+          c.addEventListener('pointerdown', (e) => pmDragStart(e, c, name));
           // Osoitin hoitaa napautuksen itse (pointerup); click jää näppäimistölle.
-          c.onclick = () => { if (Date.now() - pmPointerAt > 700) pmTap(idx); };
+          c.onclick = (e) => { e.stopPropagation(); if (Date.now() - pmPointerAt > 700) pmTap(name); };
           chips.appendChild(c);
         });
+        if (n === 0 && pm.sel === null) {
+          const rm = btn('Poista kenttä', 'sm ghost', () => { pm.groups.splice(ci, 1); renderEventView(); }, 'trash');
+          chips.appendChild(rm);
+        }
         box.appendChild(chips);
+        box.onclick = (e) => {
+          if (e.target.closest('.pchip, button') || Date.now() - pmPointerAt < 700) return;
+          if (pm.sel !== null) pmMoveTo(pm.sel, ci, null);
+        };
         grid.appendChild(box);
       });
       v.appendChild(grid);
 
       const bar = el('div', 'action-bar');
-      if (!sizes) bar.appendChild(el('div', 'banner down', icon('info') + `<span>Pelaajamäärä ${list.length} ei ole tuettu (4, 5, 8, 9, 10 tai 12+).</span>`));
+      if (!ok && list.length) {
+        const msg = !isValidPlayerCount(list.length)
+          ? `Pelaajamäärällä ${list.length} kenttiä ei voi jakaa 4 tai 5 pelaajan kentiksi (4, 5, 8, 9, 10 tai 12+).`
+          : `Jokaisella kentällä pitää olla 4 tai 5 pelaajaa ennen tallennusta${bad.length ? ': ' + bad.map(x => `kenttä ${x.ci + 1} (${x.n})`).join(', ') : ''}.`;
+        bar.appendChild(el('div', 'banner down', icon('info') + `<span>${msg}</span>`));
+      }
       if (pm.sel !== null) {
-        const name = list[pm.sel];
+        const name = pm.sel;
         const row = el('div', 'btn-row wrap');
         row.appendChild(btn(isCompact() ? 'Peru' : 'Peru valinta', 'ghost', () => { pm.sel = null; renderEventView(); }));
-        row.appendChild(btn(isCompact() ? 'Nimi' : 'Muokkaa nimeä', 'ghost', () => openPlayerRenameSheet(name), 'edit'));
+        row.appendChild(btn(isCompact() ? 'Muokkaa' : 'Nimi ja taso', 'ghost', () => openPlayerRenameSheet(name), 'edit'));
         row.appendChild(btn('Poista', 'danger-ghost', async () => {
           if (!(await askConfirm(`Poistetaanko ${name} tapahtumasta?`, { ok: 'Poista', danger: true }))) return;
-          list.splice(pm.sel, 1); pm.sel = null; renderEventView();
+          const at = pmFind(name);
+          if (at) pm.groups[at.ci].splice(at.k, 1);
+          delete pm.levels[name];
+          pm.sel = null; renderEventView();
         }, 'trash'));
         bar.appendChild(row);
       } else {
         const row = el('div', 'row');
-        row.innerHTML = `<input id="pmNew" class="field" type="text" maxlength="30" placeholder="Uuden pelaajan nimi" enterkeyhint="done" style="min-height:46px;">`;
+        row.innerHTML = `<input id="pmNew" class="field" type="text" maxlength="40" placeholder="${isCompact() ? 'Nimi;taso' : 'Uusi pelaaja (Nimi;taso)'}" enterkeyhint="done" style="min-height:46px;">`;
         const add = btn('Lisää', 'sm', null, 'plus');
         add.style.minHeight = '46px';
         row.appendChild(add);
+        if (!groups.some(g => g.length === 0)) {
+          const addC = btn(isCompact() ? 'Kenttä' : 'Uusi kenttä', 'sm ghost', () => { pm.groups.push([]); renderEventView(); }, 'plus');
+          addC.style.minHeight = '46px';
+          row.appendChild(addC);
+        }
         const doAdd = () => {
           const inp = $('pmNew');
-          const name = inp.value.trim();
-          if (!name) return;
-          const ne = playerNameError(name);
-          if (ne) { notify(ne); return; }
-          if (list.includes(name)) { notify('Pelaaja on jo listalla.'); return; }
-          list.push(name);
+          if (!inp.value.trim()) return;
+          const pe = parsePlayerEntry(inp.value);
+          if (pe.error) { notify(pe.error); return; }
+          if (pmAllNames().includes(pe.name)) { notify('Pelaaja on jo listalla.'); return; }
+          if (!pm.groups.length) pm.groups.push([]);
+          let ci = pm.groups.length - 1;
+          while (ci > 0 && pm.groups[ci].length === 0) ci--;
+          pm.groups[ci].push(pe.name);
+          if (pe.level != null) pm.levels[pe.name] = pe.level;
           renderEventView();
-          showToast(`${name} lisätty alimmalle kentälle`);
+          showToast(`${pe.name} lisätty kentälle ${ci + 1}`);
         };
         add.onclick = doAdd;
         bar.appendChild(row);
@@ -3100,27 +3241,42 @@
         const row = el('div', 'btn-row');
         row.appendChild(btn('Peru muutokset', 'ghost', () => { pm = null; renderEventView(); }));
         const save = btn('Tallenna', 'success', () => savePlayerChanges(), 'check');
-        if (!sizes) save.disabled = true;
+        if (!ok) save.disabled = true;
         row.appendChild(save);
         bar.appendChild(row);
       }
       v.appendChild(bar);
     }
-    // Raahaus: pelaajan pudotus toisen pelaajan päälle vaihtaa paikat, kentän tyhjään kohtaan
-    // pudotus siirtää pelaajan kentän viimeiseksi (muut siirtyvät yhden paikan). Pointer Events
-    // kattaa hiiren, kosketuksen ja kynän; raahaus alkaa vasta kun sormi liikkuu, joten napautus toimii kuten ennen.
-    // Raahata voi vain valittua pelaajaa (napautus valitsee), jotta puhelimessa vieritys ei siirrä pelaajia vahingossa.
-    function pmTap(idx) {
-      const list = pm.list;
-      if (pm.sel === null) pm.sel = idx;
-      else if (pm.sel === idx) pm.sel = null;
-      else { [list[pm.sel], list[idx]] = [list[idx], list[pm.sel]]; pm.sel = null; }
+    // Siirto: pelaaja kentälle ci. beforeName = pelaaja, jonka kohdalle siirretään (null = kentän viimeiseksi).
+    // Muita pelaajia ei siirretä, joten kenttien pelaajamäärät voivat muuttua.
+    function pmMoveTo(name, ci, beforeName) {
+      const from = pmFind(name);
+      if (!from || !pm.groups[ci]) return;
+      if (beforeName === name) return;
+      if (from.ci === ci && beforeName === null) { pm.sel = null; renderEventView(); return; }
+      pm.groups[from.ci].splice(from.k, 1);
+      const g = pm.groups[ci];
+      let at = beforeName !== null ? g.indexOf(beforeName) : -1;
+      if (at < 0) at = g.length;
+      else if (from.ci === ci && from.k <= at) at++; // saman kentän sisällä: vedetyn paikalle
+      g.splice(at, 0, name);
+      pm.sel = null;
+      if (from.ci !== ci) showToast(`${name} → kenttä ${ci + 1} (${g.length} pelaajaa)`);
+      lastRenderSig = null;
       renderEventView();
     }
-    function pmDragStart(e, chip, idx, name) {
+    // Napautus: valitsee pelaajan; valitun jälkeen toisen pelaajan napautus siirtää valitun sen kohdalle (sen kentälle).
+    // Raahata voi vain valittua pelaajaa, jotta puhelimessa vieritys ei siirrä pelaajia vahingossa.
+    function pmTap(name) {
+      if (pm.sel === null) { pm.sel = name; renderEventView(); return; }
+      if (pm.sel === name) { pm.sel = null; renderEventView(); return; }
+      const t = pmFind(name);
+      if (t) pmMoveTo(pm.sel, t.ci, name);
+    }
+    function pmDragStart(e, chip, name) {
       if (e.button !== undefined && e.button !== 0) return;
       if (pmDrag && pmDrag.active) return;
-      pmDrag = { chip, idx, name, id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, ghost: null, target: null, pending: false, canDrag: !!pm && pm.sel === idx, moved: false };
+      pmDrag = { chip, name, id: e.pointerId, x0: e.clientX, y0: e.clientY, active: false, ghost: null, target: null, pending: false, canDrag: !!pm && pm.sel === name, moved: false };
       const move = (ev) => {
         if (!pmDrag || ev.pointerId !== pmDrag.id) return;
         if (!pmDrag.active) {
@@ -3150,7 +3306,7 @@
         pmDrag = null;
         if (!st.active) {
           if (st.moved) { pmPointerAt = Date.now(); return; }
-          if (ev.type === 'pointerup' && pm && pm.list[st.idx] === st.name) { pmPointerAt = Date.now(); pmTap(st.idx); }
+          if (ev.type === 'pointerup' && pm && pmFind(st.name)) { pmPointerAt = Date.now(); pmTap(st.name); }
           return;
         }
         pmPointerAt = Date.now();
@@ -3158,7 +3314,7 @@
         chip.classList.remove('dragging');
         pmSetDropTarget(null, st);
         const t = ev.type === 'pointerup' ? pmFindTarget(ev.clientX, ev.clientY) : null;
-        if (t && pm && pm.list[st.idx] === st.name) pmApplyDrop(st.idx, t);
+        if (t && pm && pmFind(st.name)) { pmMoveTo(st.name, t.ci, t.kind === 'chip' ? t.name : null); return; }
         lastRenderSig = null;
         renderEventView();
       };
@@ -3169,51 +3325,42 @@
     function pmFindTarget(x, y) {
       const elAt = document.elementFromPoint(x, y);
       if (!elAt) return null;
-      const chip = elAt.closest('.pchip:not(.pchip-ghost)');
-      if (chip && chip.dataset.idx !== undefined) return { kind: 'chip', idx: +chip.dataset.idx, node: chip };
       const box = elAt.closest('.pm-court');
-      if (box && box.dataset.end !== undefined) return { kind: 'court', ci: +box.dataset.ci, start: +box.dataset.start, end: +box.dataset.end, node: box };
-      return null;
+      if (!box || box.dataset.ci === undefined) return null;
+      const chip = elAt.closest('.pchip:not(.pchip-ghost)');
+      if (chip && chip.dataset.name !== undefined) return { kind: 'chip', name: chip.dataset.name, ci: +box.dataset.ci, node: chip };
+      return { kind: 'court', ci: +box.dataset.ci, node: box };
     }
     function pmSetDropTarget(t, st = pmDrag) {
       const prev = st && st.target;
       if (prev && (!t || prev.node !== t.node)) prev.node.classList.remove('drop');
-      if (t && st && ((t.kind === 'chip' && t.idx === st.idx) || (t.kind === 'court' && st.idx >= t.start && st.idx < t.end))) t = null;
+      if (t && st) {
+        const from = pmFind(st.name);
+        if ((t.kind === 'chip' && t.name === st.name) || (t.kind === 'court' && from && from.ci === t.ci)) t = null;
+      }
       if (t) t.node.classList.add('drop');
       if (st) st.target = t;
     }
-    function pmApplyDrop(from, t) {
-      const list = pm.list;
-      const name = list[from];
-      if (t.kind === 'chip') {
-        if (t.idx === from) return;
-        const other = list[t.idx];
-        [list[from], list[t.idx]] = [other, name];
-        pm.sel = null;
-        showToast(`${name} ⇄ ${other}`);
-      } else {
-        // kentän viimeiseksi; jos pelaaja on jo tällä kentällä, ei muutosta
-        if (from >= t.start && from < t.end) return;
-        list.splice(from, 1);
-        list.splice(t.end - 1, 0, name);
-        pm.sel = null;
-        showToast(t.ci >= 0 ? `${name} siirretty kentälle ${t.ci + 1}` : `${name} siirretty`);
-      }
-    }
-    function pmDirty() { return !!pm && JSON.stringify(pm.list) !== JSON.stringify(pm.base); }
+    function pmDirty() { return !!pm && JSON.stringify(pm.groups.filter(g => g.length)) !== JSON.stringify(pm.base.filter(g => g.length)); }
 
     async function savePlayerChanges() {
-      const list = pm.list;
-      const n = list.length;
-      if (!isValidPlayerCount(n)) { notify(`Pelaajamäärä ${n} ei ole tuettu. Käytä 4, 5, 8, 9, 10 tai vähintään 12 pelaajaa.`); return; }
-      const plan = planPlayerChanges(currentEventData, list);
+      const d = currentEventData;
+      const { list, sizes, ok, plan } = pmState(d);
+      if (!ok) { notify('Jokaisella kentällä pitää olla 4 tai 5 pelaajaa ennen tallennusta.'); return; }
       if (!plan) { notify('Kenttäjakoa ei voitu muodostaa.'); return; }
       if (plan.resetCourts.length > 0) {
         if (!(await askConfirm(`Seuraavien kenttien erät nollataan, koska niiden pelaajat tai taukovuorot muuttuvat: kenttä ${plan.resetCourts.join(', ')}.\n\nMuiden kenttien tulokset ja aiempien kierrosten historia säilyvät.`, { ok: 'Tallenna ja nollaa', title: 'Tallennetaanko muutokset?' }))) return;
       }
+      const upd = { playerNames: list, courts: plan.courts, rounds: plan.rounds };
+      const newLevels = Object.keys(pm.levels || {}).filter(n => list.includes(n));
+      if (newLevels.length) {
+        const m = eventStartLevels(d);
+        newLevels.forEach(n => { if (pm.levels[n] == null) delete m[n]; else m[n] = pm.levels[n]; });
+        upd.startLevels = encodeMap(m);
+      }
       showLoading('Tallennetaan...');
       try {
-        await withAuthRetry(() => backend.update('events/' + currentEventId, { playerNames: list, courts: plan.courts, rounds: plan.rounds }), { write: true });
+        await withAuthRetry(() => backend.update('events/' + currentEventId, upd), { write: true });
         scoreDrafts.clear(); editingRounds.clear();
         if (currentPlayerName && !list.includes(currentPlayerName)) {
           currentPlayerName = null;
@@ -3248,7 +3395,7 @@
       const tiles = [
         ['edit', 'Tapahtuman nimi', d.name || 'Ei nimeä', () => openRenameSheet()],
         ['qr', 'Jaa pelaajille', 'QR-koodi ja linkki', () => openShareSheet()],
-        ['rename', 'Pelaajan nimi', 'Korjaa pelaajan nimeä', () => openPlayerRenameSheet()],
+        ['rename', 'Pelaaja', 'Korjaa nimeä tai aloitustasoa', () => openPlayerRenameSheet()],
         ['tv', 'TV-näkymä', 'Isolle näytölle vaakaan', () => {
           const url = window.location.origin + window.location.pathname + '?event=' + encodeURIComponent(currentEventId) + '&tv=1' + (LOCAL_MODE ? '&local=1' : '');
           window.open(url, '_blank', 'noopener');
@@ -3303,14 +3450,15 @@
     function openPlayerRenameSheet(preset) {
       if (!currentEventData) return;
       openSheet({
-        title: 'Pelaajan nimi',
+        title: 'Pelaajan nimi ja taso',
         full: !preset && (currentEventData.playerNames || []).length > 16,
         state: { name: preset || null },
         render(s) {
           const d = currentEventData;
-          const pending = pm && pmDirty() ? pm.list : null;
+          const pending = pm && pmDirty() ? pmAllNames() : null;
           if (!s.state.name) {
-            s.body.appendChild(el('div', 'muted small', 'Valitse pelaaja, jonka nimeä haluat muokata.'));
+            s.body.appendChild(el('div', 'muted small', 'Valitse pelaaja, jonka nimeä tai aloitustasoa haluat muokata.'));
+            const lvMap = eventStartLevels(d);
             const seen = new Set();
             const group = (label, names) => {
               if (!names.length) return;
@@ -3318,7 +3466,8 @@
               const g = el('div', 'name-grid');
               names.forEach(n => {
                 const b = el('button', 'name-btn');
-                b.type = 'button'; b.textContent = n;
+                const lv = pm && Object.prototype.hasOwnProperty.call(pm.levels || {}, n) ? pm.levels[n] : lvMap[n];
+                b.type = 'button'; b.textContent = n + (lv != null ? ` (${levelLabel(lv)})` : '');
                 b.onclick = () => { s.state.name = n; s.refresh(); };
                 g.appendChild(b); seen.add(n);
               });
@@ -3330,25 +3479,45 @@
             return;
           }
           const oldName = s.state.name;
-          s.body.innerHTML = `<div class="muted small">Nykyinen nimi: <b>${esc(oldName)}</b></div><input id="prName" class="field" type="text" maxlength="30" enterkeyhint="done" placeholder="Uusi nimi"><div class="hint" id="prErr" style="text-align:left;">Nimi vaihtuu kaikkialle: kentät, erät, sijoitus ja historia.</div>`;
+          const oldLevel = pmLevelOf(d, oldName);
+          s.body.innerHTML = `<div class="muted small">Nykyinen nimi: <b>${esc(oldName)}</b></div><label class="label" for="prName">Nimi</label><input id="prName" class="field" type="text" maxlength="30" enterkeyhint="next" placeholder="Uusi nimi"><label class="label" for="prLevel">Aloitustaso</label><input id="prLevel" class="field" type="text" inputmode="decimal" maxlength="10" enterkeyhint="done" placeholder="esim. 7 (tyhjä = ei tasoa)"><div class="hint" id="prErr" style="text-align:left;">Nimi vaihtuu kaikkialle: kentät, erät, sijoitus ja historia. Aloitustaso näkyy Pelaajat-näkymässä nimen vieressä.</div>`;
           const inp = s.body.querySelector('#prName');
+          const lvInp = s.body.querySelector('#prLevel');
           inp.value = oldName;
+          lvInp.value = levelLabel(oldLevel);
           const err = (m) => { const e = s.body.querySelector('#prErr'); e.className = 'hint err'; e.style.textAlign = 'left'; e.textContent = m; };
           const save = async () => {
             const newName = inp.value.trim();
-            if (newName === oldName) { s.close(); return; }
+            const newLevel = parseLevel(lvInp.value);
+            if (Number.isNaN(newLevel)) return err(`Taso "${lvInp.value.trim()}" ei ole luku.`);
+            const levelChanged = newLevel !== oldLevel;
+            const ev = currentEventData;
+            const inEvent = (ev.playerNames || []).includes(oldName) || (ev.courts || []).some(c => (c.players || []).includes(oldName));
+            if (newName === oldName) {
+              if (!levelChanged) { s.close(); return; }
+              if (!inEvent) { if (pm) pm.levels[oldName] = newLevel; s.close(); lastRenderSig = null; renderEventView(); showToast(`${oldName}: taso ${levelLabel(newLevel) || 'poistettu'}`); return; }
+              sv.disabled = true;
+              try {
+                await withAuthRetry(() => backend.update('events/' + currentEventId, { ['startLevels/' + encKey(oldName)]: newLevel }), { write: true });
+                s.close(); lastRenderSig = null; renderEventView();
+                showToast(newLevel == null ? `${oldName}: taso poistettu` : `${oldName}: taso ${levelLabel(newLevel)}`, { type: 'success' });
+              } catch (e) { sv.disabled = false; err('Virhe: ' + e.message); }
+              return;
+            }
             const ne = playerNameError(newName);
             if (ne) return err(ne);
-            const ev = currentEventData;
-            const taken = new Set([...(ev.playerNames || []), ...(pm ? pm.list : [])]);
+            const taken = new Set([...(ev.playerNames || []), ...pmAllNames()]);
             (ev.courts || []).forEach(c => (c.players || []).forEach(p => taken.add(p)));
             (ev.previousCycles || []).forEach(pc => (pc.courts || []).forEach(c => (c.players || []).forEach(p => taken.add(p))));
             if (taken.has(newName)) return err(`Nimi "${newName}" on jo käytössä tässä tapahtumassa.`);
-            const inEvent = (ev.playerNames || []).includes(oldName) || (ev.courts || []).some(c => (c.players || []).includes(oldName));
             const fixPm = () => {
               if (!pm) return;
-              pm.list = pm.list.map(n => n === oldName ? newName : n);
-              pm.base = pm.base.map(n => n === oldName ? newName : n);
+              const ren = (g) => g.map(n => n === oldName ? newName : n);
+              pm.groups = pm.groups.map(ren);
+              pm.base = pm.base.map(ren);
+              if (pm.sel === oldName) pm.sel = newName;
+              if (Object.prototype.hasOwnProperty.call(pm.levels, oldName)) { pm.levels[newName] = pm.levels[oldName]; delete pm.levels[oldName]; }
+              if (!inEvent && levelChanged) pm.levels[newName] = newLevel;
             };
             if (!inEvent) { fixPm(); s.close(); lastRenderSig = null; renderEventView(); showToast(`${oldName} → ${newName}`); return; }
             sv.disabled = true;
@@ -3358,6 +3527,11 @@
               if (!(fresh.playerNames || []).includes(oldName)) throw new Error('Pelaajaa ei enää löydy.');
               if ((fresh.playerNames || []).includes(newName)) throw new Error(`Nimi "${newName}" on jo käytössä.`);
               const fields = renamePlayerFields(fresh, oldName, newName);
+              if (levelChanged) {
+                const m = decodeMap(fields.startLevels || fresh.startLevels);
+                if (newLevel == null) delete m[newName]; else m[newName] = newLevel;
+                fields.startLevels = encodeMap(m);
+              }
               await withAuthRetry(() => backend.update('events/' + currentEventId, fields), { write: true });
               fixPm();
               if (currentPlayerName === oldName) {
@@ -3371,7 +3545,8 @@
               showToast(`Nimi vaihdettu: ${newName}`, { type: 'success' });
             } catch (e) { sv.disabled = false; err('Virhe: ' + e.message); }
           };
-          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lvInp.focus(); } });
+          lvInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
           const row = el('div', 'btn-row');
           row.appendChild(btn(preset ? 'Peruuta' : 'Takaisin', 'ghost', () => { if (preset) s.close(); else { s.state.name = null; s.refresh(); } }));
           const sv = btn('Tallenna', '', save, 'check');
@@ -3750,6 +3925,8 @@
       requestWake();
       listenEvent(eventId, (d) => { if (!d) return; currentEventData = d; renderTVView(d); });
       tvTimer = setInterval(() => { if (currentEventData) { tvPage++; renderTVView(currentEventData); } }, 10000);
+      let rt = null;
+      window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (currentEventData) renderTVView(currentEventData); }, 150); });
     }
 
     function renderTVQR(d) {
@@ -3792,53 +3969,54 @@
         : `Kierros <strong>${cycleNum}</strong> · Erä ${st.currentRound}/3 · ${st.totalEntered}/${st.total} tulosta`;
       renderTVQR(d);
 
-      const courts = d.courts || [];
-      const pages = Math.max(1, Math.ceil(courts.length / TV_PER_PAGE));
-      const page = tvPage % pages;
-      const slice = courts.slice(page * TV_PER_PAGE, (page + 1) * TV_PER_PAGE);
-      $('tvCourtsPage').textContent = pages > 1 ? `${page + 1}/${pages}` : '';
-
-      const colsFor = (n) => n <= 1 ? 1 : (n <= 4 ? 2 : 3);
-      const cEl = $('tvCourts');
-      cEl.style.gridTemplateColumns = `repeat(${colsFor(slice.length)}, minmax(0, 1fr))`;
-      cEl.innerHTML = slice.map(court => {
-        const isRest = court.players.length === 5;
-        const curRound = [0, 1, 2].find(r => !d.rounds?.[r]?.results?.[court.courtIndex]);
-        let h = `<div class="tv-court${isRest ? ' rest' : ''}"><div class="tv-court-title">Kenttä ${court.courtNumber}${isRest ? ' · 5P' : ''}</div>`;
-        (court.rounds || []).forEach((pair, rIdx) => {
-          const res = d.rounds?.[rIdx]?.results?.[court.courtIndex];
-          const w1 = res && res.team1Score > res.team2Score, w2 = res && res.team2Score > res.team1Score;
-          h += `<div class="tv-round${res ? ' done' : (rIdx === curRound ? ' pending' : '')}">
-            <div class="tv-round-label">Erä ${rIdx + 1}${pair.resting ? ` · ${esc(pair.resting)} lepää` : ''}</div>
-            <div class="tv-team${w1 ? ' win' : ''}"><span>${teamStr(pair.team1)}</span><span class="sc">${res ? esc(res.team1Score) : ''}</span></div>
-            <div class="tv-team${w2 ? ' win' : ''}"><span>${teamStr(pair.team2)}</span><span class="sc">${res ? esc(res.team2Score) : ''}</span></div>
-          </div>`;
-        });
-        return h + '</div>';
-      }).join('');
-
+      // Sijoitusennuste: kaikki pelaajat yhtenä listana ennustetun kenttäjaon mukaan (ylin kenttä ensin, kentän
+      // sisällä tason mukaan). Lista jaetaan kahdelle tai useammalle palstalle niin, että kaikki mahtuvat näkyviin.
       const rEl = $('tvStandings');
-      rEl.style.gridTemplateColumns = `repeat(${slice.length <= 1 ? 1 : 2}, minmax(0, 1fr))`;
       $('tvRightTitle').textContent = st.completed ? 'Sijoitus · siirrot' : 'Sijoitus · ennuste';
       const byCourt = computeEventStandingsByCourt(d);
       const proj = projectedCourtMap(d);
       const restLive = computeRestCountsLive(d);
+      const rows = [];
+      Object.keys(byCourt).map(Number).sort((a, b) => a - b).forEach(cn => byCourt[cn].forEach((s, i) => rows.push({ s, cn, i })));
+      const target = (r) => proj && proj[r.s.name] != null ? proj[r.s.name] : r.cn;
+      rows.sort((a, b) => target(a) - target(b) || (a.cn - b.cn) || (b.s.rating - a.s.rating) || (a.i - b.i));
+      const n = rows.length;
+      $('tvStandInfo').textContent = n ? `${n} pelaajaa` : '';
+      // Palstojen määrä: suurin fontti, jolla kaikki rivit mahtuvat (vähintään 2 palstaa)
+      const H = Math.max(100, rEl.clientHeight || window.innerHeight * 0.75);
+      const W = Math.max(200, rEl.clientWidth || window.innerWidth * 0.95);
+      let best = { cols: 2, f: 0 };
+      for (let c = 2; c <= 6; c++) {
+        const per = Math.max(1, Math.ceil(n / c));
+        const gap = W * 0.012;
+        const colW = (W - gap * (c - 1)) / c - W * 0.016;
+        const rowH = (H - H * 0.02) / (per + 1.2);      // otsikkorivi ~ 0,9 riviä + palstan reunat
+        const f = Math.min(rowH / 1.5, colW / 24, window.innerHeight * 0.05);
+        if (f > best.f + 0.01) best = { cols: c, f };
+      }
+      const cols = n <= 1 ? 1 : best.cols;
+      const per = Math.max(1, Math.ceil(n / cols));
+      rEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      rEl.style.setProperty('--tvf', Math.max(9, Math.floor(best.f * 10) / 10) + 'px');
+      const head = `<colgroup><col class="c-pos"><col><col class="c-k"><col class="c-vth"><col class="c-lvl"><col class="c-l"><col class="c-mv"></colgroup><thead><tr><th class="c-pos">#</th><th>Nimi</th><th class="c-k" title="Kenttä nyt">K</th><th class="c-vth" title="Voitot–tasapelit–häviöt">VTH</th><th class="c-lvl">Taso</th><th class="c-l" title="Taukojen määrä">L</th><th class="c-mv" title="Ennustettu siirto">↕</th></tr></thead>`;
       let stHtml = '';
-      slice.forEach(court => {
-        const players = byCourt[court.courtNumber];
-        if (!players || !players.length) return;
-        stHtml += `<div class="tv-court-standings"><div class="tv-court-standings-title">K${court.courtNumber}</div>
-          <table class="tv-table"><thead><tr><th>#</th><th>Nimi</th><th class="tv-num" title="Voitot–tasapelit–häviöt">VTH</th><th class="tv-num">Taso</th><th class="tv-rest" title="Taukojen määrä">L</th><th class="tv-mv" title="Ennustettu siirto">↕</th></tr></thead><tbody>`;
-        players.forEach((s, i) => {
-          stHtml += `<tr class="${i === 0 && players.length > 1 ? 'top' : ''}">
-            <td>${i + 1}</td><td>${esc(s.name)}</td>
-            <td class="tv-num">${s.played > 0 ? recordStr(s) : '–'}</td>
-            <td class="tv-num">${ratingLabel(s.rating)}</td>
-            <td class="tv-rest">${restLive[s.name] || '·'}</td>
-            <td class="tv-mv">${moveBadge(court.courtNumber, proj ? proj[s.name] : null, true)}</td></tr>`;
+      for (let c = 0; c < cols; c++) {
+        const part = rows.slice(c * per, (c + 1) * per);
+        if (!part.length) break;
+        stHtml += `<div class="tv-stand-col"><table class="tv-all">${head}<tbody>`;
+        part.forEach((r, k) => {
+          const idx = c * per + k;
+          const t = target(r);
+          const prevT = idx > 0 ? target(rows[idx - 1]) : t;
+          stHtml += `<tr class="${k > 0 && prevT !== t ? 'grp' : ''}${t % 2 === 0 ? ' alt' : ''}">
+            <td class="c-pos">${idx + 1}</td><td>${esc(r.s.name)}</td><td class="c-k">${r.cn < 999 ? 'K' + r.cn : '–'}</td>
+            <td class="c-vth">${r.s.played > 0 ? recordStr(r.s) : '–'}</td>
+            <td class="c-lvl">${ratingLabel(r.s.rating)}</td>
+            <td class="c-l">${restLive[r.s.name] || '·'}</td>
+            <td class="c-mv">${moveBadge(r.cn, proj ? proj[r.s.name] : null, true)}</td></tr>`;
         });
         stHtml += `</tbody></table></div>`;
-      });
+      }
       rEl.innerHTML = stHtml;
 
       const keys = [];
