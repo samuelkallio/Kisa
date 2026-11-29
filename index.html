@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 4.7.0
+  Versio: 4.9.0
 
+  v4.9: Tapahtuman päättäminen. Hallinta → "Päätä tapahtuma": pelaajat eivät enää voi lisätä tai muuttaa
+        tuloksia (lukitus myös Firebase-säännöissä). Järjestäjä voi avata päätetyn tapahtuman uudelleen
+        (Hallinta → "Avaa tapahtuma") ja voi itse korjata tuloksia myös päätetyssä tapahtumassa.
+        Päättämätön tapahtuma päättyy automaattisesti seuraavana päivänä: ensimmäisenä keskiyönä
+        (Suomen aikaa) luonnin tai uudelleenavauksen jälkeen.
+  v4.8: Aloitustaso pelaajan annetusta tasosta; tasoton pelaaja saa kentän keskiarvon.
   v4.7: TV-näkymä: kenttäpalsta poistettu. Sijoitusennuste näyttää kaikki pelaajat yhtenä listana
         (ennustettu kenttä, sen sisällä taso) kahdella tai useammalla palstalla niin, että kaikki mahtuvat näkyviin.
         Pelaajan aloitustaso: luonnissa "Nimi;taso" (esim. Matti;7). Kentät muodostetaan tasojen mukaan,
@@ -693,7 +699,7 @@
     };
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '4.7.0';
+    const APP_VERSION = '4.9.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -1484,6 +1490,36 @@
       }).map(x => x.e);
     }
     function levelLabel(v) { return v == null || !Number.isFinite(v) ? '' : String(v).replace('.', ','); }
+    // ---- Tapahtuman päättäminen ----
+    // Tapahtuma päättyy automaattisesti seuraavana päivänä: ensimmäisenä keskiyönä (Suomen aikaa)
+    // luonnin tai järjestäjän uudelleenavauksen jälkeen. Järjestäjä voi päättää sen myös käsin.
+    const EVENT_TZ = 'Europe/Helsinki';
+    function tzOffsetMs(ms, tz) {
+      const p = {};
+      new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+        .formatToParts(new Date(ms)).forEach(x => { p[x.type] = x.value; });
+      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+    }
+    // Seuraava keskiyö (00:00 Suomen aikaa) hetken ms jälkeen, millisekunteina
+    function nextMidnightMs(ms, tz = EVENT_TZ) {
+      const local = new Date(ms + tzOffsetMs(ms, tz));
+      const guess = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1);
+      let t = guess - tzOffsetMs(guess, tz);
+      t = guess - tzOffsetMs(t, tz); // kesäaikasiirtymän korjaus
+      return t;
+    }
+    function eventAutoCloseAt(d) {
+      if (!d) return null;
+      if (Number.isFinite(d.autoCloseAt)) return d.autoCloseAt;
+      const c = Date.parse(d.createdAt || '');
+      return Number.isFinite(c) ? nextMidnightMs(c) : null;
+    }
+    function isEventClosed(d, now) {
+      if (!d) return false;
+      if (d.status === 'closed') return true;
+      const t = eventAutoCloseAt(d);
+      return t != null && now >= t;
+    }
     // ==== PURE-LOGIC-END
 
     // ---------- Firebase-tietokanta (ladataan vain tuotantotilassa) ----------
@@ -1624,6 +1660,8 @@
       info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
       dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
       flag: '<path d="M4 22V4M4 4h13l-2 4 2 4H4"/>',
+      lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+      unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
       swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
       logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
     };
@@ -1811,6 +1849,65 @@
     let tvQrGenerated = false;
     let deletingNow = false;
     let lastRenderSig = null;
+    // ---- Tapahtuman päättäminen (käyttöliittymä) ----
+    function eventClosed(d = currentEventData) { return isEventClosed(d, Date.now()); }
+    // Pelaajat eivät voi syöttää tuloksia päätettyyn tapahtumaan; järjestäjä voi.
+    function resultsLocked(d = currentEventData) { return currentRole !== 'organizer' && eventClosed(d); }
+    let closeTimer = null, closeTimerAt = null, autoCloseBackfilled = null;
+    function scheduleAutoCloseRender(d) {
+      const at = d && d.status !== 'closed' ? eventAutoCloseAt(d) : null;
+      if (at === closeTimerAt) return;
+      if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+      closeTimerAt = at;
+      if (at == null || at <= Date.now()) return;
+      const fire = () => {
+        closeTimer = null;
+        if (Date.now() < at) { closeTimer = setTimeout(fire, Math.min(at - Date.now() + 500, 6 * 3600e3)); return; }
+        closeTimerAt = null; lastRenderSig = null;
+        if (tvMode && currentEventData) renderTVView(currentEventData); else renderCurrent();
+      };
+      closeTimer = setTimeout(fire, Math.min(at - Date.now() + 500, 6 * 3600e3));
+    }
+    // Vanhoille tapahtumille kirjoitetaan päättymishetki tietokantaan, jotta säännöt voivat valvoa sitä.
+    function backfillAutoClose(d) {
+      if (currentRole !== 'organizer' || !d || Number.isFinite(d.autoCloseAt) || d.status === 'closed') return;
+      if (autoCloseBackfilled === currentEventId) return;
+      const at = eventAutoCloseAt(d);
+      if (at == null) return;
+      autoCloseBackfilled = currentEventId;
+      withAuthRetry(() => backend.update('events/' + currentEventId, { autoCloseAt: at }), { write: true }).catch(() => { autoCloseBackfilled = null; });
+    }
+    function fmtCloseTime(ms) {
+      try { return new Date(ms).toLocaleString('fi-FI', { timeZone: EVENT_TZ, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return new Date(ms).toLocaleString('fi-FI'); }
+    }
+    function closedBanner() {
+      return el('div', 'banner info', icon('lock') + `<span>${currentRole === 'organizer'
+        ? (isCompact() ? 'Tapahtuma päätetty. Avaa: Hallinta.' : 'Tapahtuma on päätetty – pelaajat eivät voi syöttää tuloksia. Avaa: Hallinta.')
+        : (isCompact() ? 'Tapahtuma on päätetty.' : 'Tapahtuma on päätetty – tuloksia ei voi enää lisätä tai muuttaa.')}</span>`);
+    }
+    async function closeEvent() {
+      if (!currentEventId || !currentEventData) return;
+      const ok = await askConfirm('Päätetäänkö tapahtuma?\n\nPelaajat eivät sen jälkeen voi lisätä tai muuttaa tuloksia. Voit avata tapahtuman tarvittaessa uudelleen.',
+        { ok: 'Päätä tapahtuma', title: 'Päätä tapahtuma' });
+      if (!ok) return;
+      try {
+        await withAuthRetry(() => backend.update('events/' + currentEventId, { status: 'closed', closedAt: new Date().toISOString() }), { write: true });
+        lastRenderSig = null; renderEventView();
+        showToast('Tapahtuma päätetty', { type: 'success' });
+      } catch (e) { notify('Päättäminen epäonnistui: ' + (e.message || e)); }
+    }
+    async function reopenEvent() {
+      if (!currentEventId || !currentEventData) return;
+      const at = nextMidnightMs(Date.now());
+      const ok = await askConfirm(`Avataanko tapahtuma uudelleen?\n\nPelaajat voivat taas lisätä ja muuttaa tuloksia. Tapahtuma päättyy automaattisesti ${fmtCloseTime(at)}, ellei sitä päätetä aiemmin.`,
+        { ok: 'Avaa tapahtuma', title: 'Avaa tapahtuma' });
+      if (!ok) return;
+      try {
+        await withAuthRetry(() => backend.update('events/' + currentEventId, { status: 'active', autoCloseAt: at, closedAt: null, reopenedAt: new Date().toISOString() }), { write: true });
+        lastRenderSig = null; renderEventView();
+        showToast('Tapahtuma avattu', { type: 'success' });
+      } catch (e) { notify('Avaaminen epäonnistui: ' + (e.message || e)); }
+    }
     const editingRounds = new Set();   // avain: kierros-kenttä-erä
     const scoreDrafts = new Map();     // kirjoitetut mutta tallentamattomat pisteet
     const pageState = {};              // sivutettujen listojen sivu
@@ -2019,7 +2116,8 @@
         ...(Object.keys(levels).length ? { startLevels: encodeMap(levels) } : {}),
         seedOrder: [...playerNames], useSeedPrior: opts.useSeedPrior !== false, seedByCourt: true,
         rounds: [{ roundIndex: 0, results: {} }, { roundIndex: 1, results: {} }, { roundIndex: 2, results: {} }],
-        previousCycles: [], restCounts: {}, lastRestCycle: {}, status: 'active', createdAt: new Date().toISOString()
+        previousCycles: [], restCounts: {}, lastRestCycle: {}, status: 'active', createdAt: new Date().toISOString(),
+        autoCloseAt: nextMidnightMs(Date.now())
       };
       // Yksi atominen päivitys: tapahtuma, koodit ja järjestäjän oikeus
       await withAuthRetry(() => backend.update('', {
@@ -2449,7 +2547,10 @@
         playSel = { key: null, view: null, manual: false };
       }
       const st = computeRoundStatus(d);
-      const sub = st.completed
+      const closed = eventClosed(d);
+      scheduleAutoCloseRender(d);
+      backfillAutoClose(d);
+      const sub = closed ? `Päätetty · Kierros ${cycleCount + 1}` : st.completed
         ? `Kierros ${cycleCount + 1} valmis · ${st.totalEntered}/${st.total}`
         : (isCompact() ? `Kierros ${cycleCount + 1} · E${st.currentRound}/3 · ${st.totalEntered}/${st.total}` : `Kierros ${cycleCount + 1} · Erä ${st.currentRound}/3 · ${st.totalEntered}/${st.total} tulosta`);
       setTopbar(d.name || d.playerCode || 'Tapahtuma', sub, st.total ? Math.round(100 * st.totalEntered / st.total) : 0);
@@ -2460,12 +2561,13 @@
       if (!ids.includes(activeTab)) activeTab = defaultTab();
 
       const v = $('view-event');
-      const sig = JSON.stringify([d, activeTab, eventMode, currentPlayerName, currentRole, playSel, standView, standCourt, pm, [...editingRounds], pageState, currentOrganizerCode, window.innerHeight, window.innerWidth, updateCompact()]);
+      const sig = JSON.stringify([d, activeTab, eventMode, currentPlayerName, currentRole, playSel, standView, standCourt, pm, [...editingRounds], pageState, currentOrganizerCode, window.innerHeight, window.innerWidth, updateCompact(), closed]);
       renderNav();
       if (sig === lastRenderSig) return;
       lastRenderSig = sig;
       const fs = captureFocus(v);
       v.innerHTML = '';
+      if (closed && eventMode === 'tabs' && (activeTab === 'play' || activeTab === 'courts' || activeTab === 'round')) v.appendChild(closedBanner());
       if (eventMode === 'moves') renderMoves(v);
       else if (activeTab === 'play') renderPlay(v);
       else if (activeTab === 'courts') renderCourts(v, false);
@@ -2595,6 +2697,7 @@
       if (!LOCAL_MODE && connState === 'off') throw new Error('Ei verkkoyhteyttä – tulosta ei ole tallennettu. Yritä uudelleen, kun yhteys palaa.');
       const liveCycle = (currentEventData?.previousCycles || []).length;
       if (cycleAtRender !== liveCycle) throw new Error('Kierros on vaihtunut. Tulosta ei tallennettu – tarkista uusi kenttäjako.');
+      if (resultsLocked()) throw new Error('Tapahtuma on päätetty – tuloksia ei voi enää lisätä tai muuttaa.');
       const data = { team1Score: s1, team2Score: s2, timestamp: new Date().toISOString() };
       await withAuthRetry(() => backend.set(`events/${currentEventId}/rounds/${roundIdx}/results/${courtIdx}`, data), { write: true });
       return true;
@@ -2701,13 +2804,14 @@
       if (!pair) { v.appendChild(el('div', 'empty', 'Erän tiedot puuttuvat.')); return; }
       const res = results[r];
       const key = `${cycle}-${court.courtIndex}-${r}`;
+      if (resultsLocked(d)) editingRounds.delete(key);
       const isEditing = editingRounds.has(key);
       const iRest = pair.resting === currentPlayerName;
 
       // Tilarivi
       const mv = (st.totalEntered === 0 && r === 0) ? movementInfo(d) : null;
       if (mv) v.appendChild(el('div', 'banner ' + mv.tone, icon(mv.ic) + `<span>${esc(mv.text)}</span>`));
-      else if (iRest) v.appendChild(el('div', 'banner rest', icon('coffee') + `<span>Lepäät tämän erän${!res ? ' – voit kirjata tuloksen' : ''}</span>`));
+      else if (iRest) v.appendChild(el('div', 'banner rest', icon('coffee') + `<span>Lepäät tämän erän${!res && !resultsLocked(d) ? ' – voit kirjata tuloksen' : ''}</span>`));
 
       if (res && !isEditing) {
         const me1 = pair.team1.includes(currentPlayerName), me2 = pair.team2.includes(currentPlayerName);
@@ -2725,7 +2829,7 @@
         v.appendChild(el('div', 'rest-line', `${verdict} ${pair.resting && !iRest ? 'Lepovuorossa: ' + esc(pair.resting) : ''}`));
         const row = el('div', 'btn-row');
         row.style.flex = '0 0 auto';
-        row.appendChild(btn('Muokkaa', 'ghost', () => { editingRounds.add(key); renderEventView(); }, 'edit'));
+        if (!resultsLocked(d)) row.appendChild(btn('Muokkaa', 'ghost', () => { editingRounds.add(key); renderEventView(); }, 'edit'));
         if (!allDone) row.appendChild(btn(eraLabel(target), '', () => { playSel = { key: selKey, view: target, manual: false }; renderEventView(); }, 'right'));
         else row.appendChild(btn('Yhteenveto', '', () => { playSel = { key: selKey, view: 'sum', manual: true }; renderEventView(); }, 'trophy'));
         v.appendChild(row);
@@ -2741,6 +2845,17 @@
         v.appendChild(m);
         v.appendChild(el('div', 'rest-line', `Pelataan erän ${target + 1} jälkeen.${pair.resting ? ' Lepovuorossa: ' + esc(pair.resting) : ''}`));
         v.appendChild(btn(`Siirry erään ${target + 1}`, 'ghost', () => { playSel = { key: selKey, view: target, manual: false }; renderEventView(); }));
+        return;
+      }
+
+      if (resultsLocked(d)) {
+        // Päätetty tapahtuma: pelaaja näkee vain parit, syöttö ei ole mahdollista
+        const me1 = pair.team1.includes(currentPlayerName), me2 = pair.team2.includes(currentPlayerName);
+        const m = el('div', 'match');
+        const tag = isCompact() ? 'Sinä' : 'Sinun joukkueesi';
+        m.innerHTML = `${teamResult(pair.team1, me1, '', false, me1 ? tag : '')}<div class="vs">VASTAAN</div>${teamResult(pair.team2, me2, '', false, me2 ? tag : '')}`;
+        v.appendChild(m);
+        v.appendChild(el('div', 'rest-line', 'Tulosta ei kirjattu ennen tapahtuman päättymistä.'));
         return;
       }
 
@@ -2857,7 +2972,7 @@
         if (st.completed) v.appendChild(btn(isCompact() ? `Päätä kierros ${cycleNo(d)}` : `Päätä kierros ${cycleNo(d)} – näytä siirrot`, 'big success', () => { eventMode = 'moves'; renderEventView(); }, 'flag'));
         else if (LOCAL_MODE) v.appendChild(btn(isCompact() ? 'Täytä tulokset (testi)' : 'Täytä puuttuvat tulokset (testi)', 'ghost', () => fillRandomResults(), 'dice'));
       } else {
-        v.appendChild(el('div', 'hint', 'Napauta kenttää nähdäksesi erät ja syöttääksesi tuloksen.'));
+        v.appendChild(el('div', 'hint', resultsLocked(d) ? 'Napauta kenttää nähdäksesi erien tulokset.' : 'Napauta kenttää nähdäksesi erät ja syöttääksesi tuloksen.'));
       }
     }
 
@@ -2875,6 +2990,7 @@
           const target = results.findIndex(x => !x);
           if (s.state.cycle !== undefined && s.state.cycle !== cycle) s.state = { mode: 'list', r: null };
           s.state.cycle = cycle;
+          if (s.state.mode === 'edit' && resultsLocked(d)) s.state.mode = 'list';
           if (s.state.mode === 'edit') {
             const r = s.state.r;
             const pair = getRoundPairing(court, r);
@@ -2897,13 +3013,13 @@
             const pair = getRoundPairing(court, r);
             if (!pair) return;
             const res = results[r];
-            const canEnter = res || r === target || currentRole === 'organizer';
+            const canEnter = currentRole === 'organizer' || (!resultsLocked(d) && (res || r === target));
             const row = el('button', 'erä-row' + (res ? ' done' : (r === target ? ' cur' : '')));
             row.type = 'button';
             const w1 = res && res.team1Score > res.team2Score, w2 = res && res.team2Score > res.team1Score;
             row.innerHTML = `<span class="er-n">${eraLabel(r).toUpperCase()}</span>
               <span class="er-t"><div${w1 ? ' class="up"' : ''}>${teamNames(pair.team1)}</div><div${w2 ? ' class="up"' : ''}>${teamNames(pair.team2)}</div>${pair.resting ? `<div class="tiny muted">Lepo: ${esc(pair.resting)}</div>` : ''}</span>
-              <span class="er-s${res ? '' : ' pend'}">${res ? `${esc(res.team1Score)}–${esc(res.team2Score)}` : (canEnter ? 'Syötä ›' : 'Odottaa')}</span>`;
+              <span class="er-s${res ? '' : ' pend'}">${res ? `${esc(res.team1Score)}–${esc(res.team2Score)}` : (canEnter ? 'Syötä ›' : (resultsLocked(d) ? '–' : 'Odottaa'))}</span>`;
             if (canEnter) row.onclick = () => { if (res) editingRounds.add(`${cycle}-${court.courtIndex}-${r}`); s.state.mode = 'edit'; s.state.r = r; s.refresh(); };
             else row.disabled = true;
             s.body.appendChild(row);
@@ -3450,9 +3566,14 @@
         ['history', 'Historia', `${(d.previousCycles || []).length} päättynyttä kierrosta`, () => openHistorySheet()],
         ['user', currentPlayerName ? 'Pelaan: ' + esc(currentPlayerName) : 'Pelaan itse', currentPlayerName ? 'Vaihda tai poista nimi' : 'Valitse nimesi, niin saat Peli-näkymän', () => askIdentify()]
       ];
+      const closedNow = eventClosed(d);
+      const autoAt = eventAutoCloseAt(d);
+      tiles.splice(4, 0, closedNow
+        ? ['unlock', 'Avaa tapahtuma', d.status === 'closed' ? 'Päätetty · pelaajat voivat taas syöttää' : `Päättyi automaattisesti ${fmtCloseTime(autoAt)}`, () => reopenEvent(), 'warn']
+        : ['lock', 'Päätä tapahtuma', autoAt ? `Pelaajien syöttö lukitaan · muuten ${fmtCloseTime(autoAt)}` : 'Pelaajat eivät voi enää syöttää tuloksia', () => closeEvent()]);
       if (LOCAL_MODE) tiles.push(['dice', 'Täytä tulokset', 'Testi: satunnaiset tulokset', () => fillRandomResults(), 'warn']);
       tiles.push(['trash', 'Poista tapahtuma', 'Pysyvästi kaikilta laitteilta', () => deleteEvent(), 'danger']);
-      tiles.splice(6, 0, ['logout', 'Poistu', 'Takaisin etusivulle', () => leaveEvent()]);
+      tiles.splice(7, 0, ['logout', 'Poistu', 'Takaisin etusivulle', () => leaveEvent()]);
       const grid = el('div', 'launch');
       tiles.forEach(([ic, title, sub, fn, cls]) => {
         const b = el('button', 'launch-btn' + (cls ? ' ' + cls : ''), `<div class="lb-ic">${icon(ic)}</div><div><b>${title}</b><br><span>${esc(sub)}</span></div>`);
@@ -4011,7 +4132,8 @@
       const st = computeRoundStatus(d);
       const cycleCount = (d.previousCycles || []).length;
       const cycleNum = cycleCount + 1;
-      $('tvStatus').innerHTML = st.completed
+      scheduleAutoCloseRender(d);
+      $('tvStatus').innerHTML = eventClosed(d) ? `Tapahtuma päätetty · Kierros ${cycleNum}` : st.completed
         ? `Kierros ${cycleNum} valmis · ${st.totalEntered}/${st.total}`
         : `Kierros <strong>${cycleNum}</strong> · Erä ${st.currentRound}/3 · ${st.totalEntered}/${st.total} tulosta`;
       renderTVQR(d);
