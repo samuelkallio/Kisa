@@ -13,7 +13,7 @@ function block(file, start, end) {
   return src.slice(a, b);
 }
 const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkTableRows, rkMergeImports, rkImportPids })', {});
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('index.html', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
   ';({ computeRatings, computeInitialCourts })', {});
 
@@ -155,4 +155,35 @@ test('Tapahtuman sija ja päivän muutos: järjestys seuraa päivää', () => {
   const r2 = R.rkCompute({ players: registry, imports: { x1: i1, x2: Object.assign({}, i2, { date: '2026-04-20' }) } });
   same(r2.imports.map(i => i.id), ['x2', 'x1']);
   assert.equal(r2.players.a.history[0].iid, 'x2');
+});
+
+test('DUPR: muunnos oletuskertoimella ja datasta sovitettuna', () => {
+  const reg = {}, players = {};
+  for (let i = 0; i < 10; i++) { const v = 3 + i * 0.2; reg['p' + i] = { name: 'P' + i, dupr: { doubles: v, reliability: 80 } }; players['p' + i] = { mu: 1.5 * (v - 4), lambda: 2 }; }
+  const m = R.rkDuprMap(players, reg);
+  assert.ok(m.fitted); assert.ok(Math.abs(m.b - 1.5) < 1e-9); assert.ok(Math.abs(m.d0 - 4) < 1e-9);
+  Object.values(reg).forEach(r => { r.dupr.reliability = 30; });
+  const m2 = R.rkDuprMap(players, reg);
+  assert.ok(!m2.fitted); assert.equal(m2.b, 2.25);
+  assert.ok(Math.abs(R.rkMuToDupr(0, m2) - (3.9 - 0 / 2.25)) < 0.5);
+  assert.equal(R.rkDuprMap(players, {}), null);
+});
+
+test('DUPR uuden pelaajan lähtötasona, vain jos tiedossa tapahtuman päivänä', () => {
+  const g = [];
+  for (let i = 0; i < 6; i++) { g.push([['a', 'b'], ['c', 'd'], 21, 12]); g.push([['a', 'c'], ['b', 'd'], 21, 18]); }
+  const g2 = [[['a', 'n'], ['b', 'c'], 15, 15]];
+  const base = { a: { name: 'A', dupr: { doubles: 4.2, reliability: 80, date: '2026-01-01' } }, b: { name: 'B', dupr: { doubles: 3.8, reliability: 80, date: '2026-01-01' } }, c: { name: 'C' }, d: { name: 'D' } };
+  const run = (nDupr) => R.rkCompute({ players: Object.assign({}, base, { n: Object.assign({ name: 'N' }, nDupr ? { dupr: nDupr } : {}) }),
+    imports: { i1: gamesImport('i1', '2026-02-01', g), i2: gamesImport('i2', '2026-02-08', g2) } }).results.i2.prior.n;
+  const hi = run({ doubles: 5.0, reliability: 90, date: '2026-02-01' }), lo = run({ doubles: 3.0, reliability: 90, date: '2026-02-01' });
+  assert.ok(hi - lo > 3, 'DUPR-ero 2,0 näkyy lähtötasossa (≈ 4,5 yksikköä)');
+  const late = run({ doubles: 5.0, reliability: 90, date: '2026-03-01' }), none = run(null);
+  assert.ok(Math.abs(late - none) < 1e-12, 'myöhemmin syötetty DUPR ei muuta historiaa');
+});
+
+test('DUPR-luvut tekstinä', () => {
+  const r = R.rkParseDupr('Jukka Holopainen; 3,845; 72\nAnna; 3.5\nMikko; 9.5');
+  same(r.rows, [{ name: 'Jukka Holopainen', doubles: 3.845, reliability: 72 }, { name: 'Anna', doubles: 3.5, reliability: 0 }]);
+  assert.equal(r.errors.length, 1);
 });
