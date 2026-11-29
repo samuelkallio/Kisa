@@ -53,3 +53,14 @@ test('Nimi;taso ja kenttäjärjestys', () => {
   assert.deepEqual([...K.orderByStartLevel(e).map(x => x.name)], ['Jussi', 'Matti', 'Ville', 'Pekka']);
   assert.ok(K.parsePlayerEntry('X;abc').error);
 });
+
+test('kentän sisäiset erot puolitettu, kenttien väliset säilyvät', () => {
+  const m = K.startLevelMap(ev({ A: 10, B: 8, C: 7, D: 6, E: 5, F: 4, G: 3, H: 1 }));
+  const raw = { A: 10, B: 8, C: 7, D: 6, E: 5, F: 4, G: 3, H: 1 };
+  const mean = 44 / 8, sd = Math.sqrt(Object.values(raw).reduce((a, v) => a + (v - mean) ** 2, 0) / 8);
+  const z = n => (raw[n] - mean) / sd;
+  const cm1 = ['A', 'B', 'C', 'D'].reduce((a, n) => a + m[n], 0) / 4;
+  const ratio = (m.A - m.D) / (z('A') - z('D'));
+  const zr = (cm1 - ['E', 'F', 'G', 'H'].reduce((a, n) => a + m[n], 0) / 4) / ((z('A') + z('B') + z('C') + z('D') - z('E') - z('F') - z('G') - z('H')) / 4);
+  assert.ok(Math.abs(ratio / zr - 0.5) < 1e-9);
+});

@@ -1039,7 +1039,7 @@
     // joten tasot standardoidaan tapahtuman sisällä (keskiarvo 0) ja skaalataan samaan hajontaan kuin kenttäjärjestyksestä
     // johdettu aloitustaso. Pelaaja ilman tasoa saa aloituskenttänsä muiden pelaajien aloitustasojen keskiarvon; jos kenenkään
     // kentällä ei ole tasoa, käytetään kentän järjestykseen perustuvaa tasoa. null = tasoja ei ole käytettävissä (alle 2 eri tasoa).
-    const LEVEL_Z_CAP = 2.5, LEVEL_WITHIN_W = 1;
+    const LEVEL_Z_CAP = 2.5, LEVEL_WITHIN_W = 0.5;
     function levelPriorMap(eventData) {
       const raw = decodeMap(eventData && eventData.startLevels);
       const first = (eventData.previousCycles || [])[0];
@@ -1069,7 +1069,8 @@
         ps.forEach(() => { qsum += qs[i++] || 0; });
         const fill = withLv.length ? withLv.reduce((a, p) => a + m[p], 0) / withLv.length : (ps.length ? qsum / ps.length : 0);
         ps.forEach(p => { if (m[p] === undefined) m[p] = fill; });
-        // Kentän sisäiset erot painolla LEVEL_WITHIN_W (1 = annetut tasot sellaisenaan)
+        // Kentän sisäiset erot puolella painolla (LEVEL_WITHIN_W): kenttien väliset erot säilyvät, mutta kentän sisällä
+        // tulokset ratkaisevat. Simulaatio: kentän parhaat tulokset tehnyt matalimman tason pelaaja voittaa kentän ~85 % (täysi paino ~70 %).
         if (LEVEL_WITHIN_W !== 1 && ps.length) {
           const cm = ps.reduce((a, p) => a + m[p], 0) / ps.length;
           ps.forEach(p => { m[p] = cm + LEVEL_WITHIN_W * (m[p] - cm); });
