@@ -1011,6 +1011,8 @@
       const m = {};
       if (!eventData) return m;
       if (eventData.seedByCourt) {
+        const lv = levelPriorMap(eventData);
+        if (lv) return lv;
         const first = (eventData.previousCycles || [])[0];
         const courts = ((first && first.courts) || eventData.courts || []).slice().sort((a, b) => a.courtNumber - b.courtNumber);
         const order = [];
@@ -1030,6 +1032,51 @@
       const order = eventData.seedOrder;
       if (!Array.isArray(order) || order.length < 2) return m;
       order.forEach((p, i) => { m[p] = SEED_PRIOR_C * qnormApprox(1 - (i + 0.5) / order.length); });
+      return m;
+    }
+
+    // Järjestäjän antamat aloitustasot (startLevels) luokituksen yksiköiksi. Tasojen asteikko on vapaa (1–10, 1200 …),
+    // joten tasot standardoidaan tapahtuman sisällä (keskiarvo 0) ja skaalataan samaan hajontaan kuin kenttäjärjestyksestä
+    // johdettu aloitustaso. Pelaaja ilman tasoa saa aloituskenttänsä muiden pelaajien aloitustasojen keskiarvon; jos kenenkään
+    // kentällä ei ole tasoa, käytetään kentän järjestykseen perustuvaa tasoa. null = tasoja ei ole käytettävissä (alle 2 eri tasoa).
+    const LEVEL_Z_CAP = 2.5, LEVEL_WITHIN_W = 0.5;
+    function levelPriorMap(eventData) {
+      const raw = decodeMap(eventData && eventData.startLevels);
+      const first = (eventData.previousCycles || [])[0];
+      const courts = ((first && first.courts) || eventData.courts || []).slice().sort((a, b) => a.courtNumber - b.courtNumber);
+      const order = [];
+      courts.forEach(c => (c.players || []).forEach(p => { if (!order.includes(p)) order.push(p); }));
+      (eventData.playerNames || []).forEach(p => { if (!order.includes(p)) order.push(p); });
+      const given = order.filter(p => typeof raw[p] === 'number' && Number.isFinite(raw[p]));
+      if (given.length < 2 || order.length < 2) return null;
+      const mean = given.reduce((a, p) => a + raw[p], 0) / given.length;
+      const sd = Math.sqrt(given.reduce((a, p) => a + (raw[p] - mean) ** 2, 0) / given.length);
+      if (!(sd > 1e-9)) return null;
+      // kenttäjärjestyksen kvantiiliarvojen hajonta (sama kuin vanhassa aloitustasossa)
+      const qs = order.map((_, i) => SEED_PRIOR_C * qnormApprox(1 - (i + 0.5) / order.length));
+      const qm = qs.reduce((a, b) => a + b, 0) / qs.length;
+      const qsd = Math.sqrt(qs.reduce((a, b) => a + (b - qm) ** 2, 0) / qs.length);
+      const m = {};
+      given.forEach(p => { m[p] = qsd * Math.max(-LEVEL_Z_CAP, Math.min(LEVEL_Z_CAP, (raw[p] - mean) / sd)); });
+      // Puuttuvat: kentän muiden (tasollisten) keskiarvo; jos kentällä ei ole yhtään tasoa, kentän järjestystaso
+      let i = 0;
+      const placed = new Set();
+      courts.forEach(c => {
+        const ps = (c.players || []).filter(p => !placed.has(p));
+        ps.forEach(p => placed.add(p));
+        const withLv = ps.filter(p => m[p] !== undefined);
+        let qsum = 0;
+        ps.forEach(() => { qsum += qs[i++] || 0; });
+        const fill = withLv.length ? withLv.reduce((a, p) => a + m[p], 0) / withLv.length : (ps.length ? qsum / ps.length : 0);
+        ps.forEach(p => { if (m[p] === undefined) m[p] = fill; });
+        // Kentän sisäiset erot puolella painolla (LEVEL_WITHIN_W): kenttien väliset erot säilyvät, mutta kentän sisällä
+        // tulokset ratkaisevat. Simulaatio: kentän parhaat tulokset tehnyt matalimman tason pelaaja voittaa kentän ~85 % (täysi paino ~70 %).
+        if (LEVEL_WITHIN_W !== 1 && ps.length) {
+          const cm = ps.reduce((a, p) => a + m[p], 0) / ps.length;
+          ps.forEach(p => { m[p] = cm + LEVEL_WITHIN_W * (m[p] - cm); });
+        }
+      });
+      order.forEach(p => { if (m[p] === undefined) m[p] = 0; });
       return m;
     }
 
@@ -2976,7 +3023,7 @@
       top.appendChild(seg);
       const info = el('button', 'icon-btn', icon('info'));
       info.type = 'button'; info.setAttribute('aria-label', 'Näin sijoitus lasketaan');
-      info.onclick = () => openSheet({ title: 'Näin sijoitus lasketaan', render(s) { s.body.innerHTML = `<p class="info-text"><b>Taso</b> lasketaan kaikista peleistäsi koko tapahtumassa. Se huomioi, kenen kanssa pelasit ja ketä vastaan, ja pelin pistesuhde ratkaisee (tasapeli = ½ voittoa).</p><p class="info-text">Kierroksen lopussa kentän paras nousee ylemmälle kentälle ja heikoin putoaa alemmalle. <b>Ennuste</b> (▲ ▼ →) päivittyy jokaisen tuloksen jälkeen.</p><p class="info-text"><b>Alku</b> on aloitustaso, josta taso lähti liikkeelle. Saman aloituskentän pelaajilla se on sama.</p><p class="info-text"><b>V–T–H</b> = voitot, tasapelit ja häviöt.</p>`; } });
+      info.onclick = () => openSheet({ title: 'Näin sijoitus lasketaan', render(s) { s.body.innerHTML = `<p class="info-text"><b>Taso</b> lasketaan kaikista peleistäsi koko tapahtumassa. Se huomioi, kenen kanssa pelasit ja ketä vastaan, ja pelin pistesuhde ratkaisee (tasapeli = ½ voittoa).</p><p class="info-text">Kierroksen lopussa kentän paras nousee ylemmälle kentälle ja heikoin putoaa alemmalle. <b>Ennuste</b> (▲ ▼ →) päivittyy jokaisen tuloksen jälkeen.</p><p class="info-text"><b>Alku</b> on aloitustaso, josta taso lähti liikkeelle. Jos järjestäjä on antanut pelaajille tasot, alku perustuu niihin (tasoton pelaaja saa aloituskenttänsä muiden keskiarvon); muuten saman aloituskentän pelaajilla se on sama.</p><p class="info-text"><b>V–T–H</b> = voitot, tasapelit ja häviöt.</p>`; } });
       top.appendChild(info);
       v.appendChild(top);
       const proj = projectedCourtMap(d);
@@ -3817,7 +3864,7 @@
       else delete rounds[rIdx].results[courtIdx];
       const cycPlayers = [];
       (pc.courts || []).forEach(c => (c.players || []).forEach(p => cycPlayers.push(p)));
-      const newStandings = computeStandings({ courts: pc.courts, rounds, playerNames: cycPlayers, previousCycles: (fresh.previousCycles || []).slice(0, cycIdx), seedOrder: fresh.seedOrder, useSeedPrior: fresh.useSeedPrior, seedByCourt: fresh.seedByCourt });
+      const newStandings = computeStandings({ courts: pc.courts, rounds, playerNames: cycPlayers, previousCycles: (fresh.previousCycles || []).slice(0, cycIdx), seedOrder: fresh.seedOrder, useSeedPrior: fresh.useSeedPrior, seedByCourt: fresh.seedByCourt, startLevels: fresh.startLevels });
       // Yksi atominen päivitys: tulos ja sijoitukset
       await withAuthRetry(() => backend.update('events/' + currentEventId, {
         [`previousCycles/${cycIdx}/rounds/${rIdx}/results/${courtIdx}`]: newRes,
