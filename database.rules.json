@@ -4,11 +4,13 @@
       "$eventId": {
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.child('playerCode').val() === $eventId && newData.parent().parent().child('organizerSecret').child($eventId).exists() && newData.parent().parent().child('organizerClaims').child($eventId).child(auth.uid).val() === newData.parent().parent().child('organizerSecret').child($eventId).val()) || (data.exists() && root.child('organizerSecret').child($eventId).exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === root.child('organizerSecret').child($eventId).val()))",
+        "status": { ".validate": "newData.isString() && newData.val().matches(/^(active|closed)$/)" },
+        "autoCloseAt": { ".validate": "newData.isNumber()" },
         "rounds": {
           "$round": {
             "results": {
               "$court": {
-                ".write": "auth != null && $round.matches(/^[0-2]$/) && root.child('events').child($eventId).child('courts').child($court).exists()",
+                ".write": "auth != null && $round.matches(/^[0-2]$/) && root.child('events').child($eventId).child('courts').child($court).exists() && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val())",
                 ".validate": "newData.hasChildren(['team1Score', 'team2Score', 'timestamp'])",
                 "team1Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
                 "team2Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
