@@ -187,3 +187,27 @@ test('DUPR-luvut tekstinä', () => {
   same(r.rows, [{ name: 'Jukka Holopainen', doubles: 3.845, reliability: 72 }, { name: 'Anna', doubles: 3.5, reliability: 0 }]);
   assert.equal(r.errors.length, 1);
 });
+
+test('DUPR tapahtumana syöttöpäivänä: vaikuttaa rankattuun pelaajaan ja luo pelaajan ilman pelejä', () => {
+  const g = [];
+  for (let i = 0; i < 6; i++) { g.push([['a', 'b'], ['c', 'd'], 21, 12]); g.push([['a', 'c'], ['b', 'd'], 21, 18]); }
+  const base = { a: { name: 'A', dupr: { doubles: 4.2, reliability: 80, date: '2026-01-01' } }, b: { name: 'B', dupr: { doubles: 3.8, reliability: 80, date: '2026-01-01' } }, c: { name: 'C' }, d: { name: 'D' } };
+  const imports = { i1: gamesImport('i1', '2026-02-01', g) };
+  const ref = R.rkCompute({ players: base, imports });
+  // c saa korkean DUPRin tapahtuman jälkeen: taso nousee, historiaan tulee DUPR-rivi, tapahtumamäärä ei muutu
+  const withC = R.rkCompute({ players: Object.assign({}, base, { c: { name: 'C', dupr: { doubles: 5.5, reliability: 100, date: '2026-03-01' } } }), imports });
+  assert.ok(withC.players.c.mu > ref.players.c.mu + 0.3);
+  const h = withC.players.c.history;
+  assert.equal(h[h.length - 1].iid, 'dupr:c'); assert.equal(h[h.length - 1].date, '2026-03-01');
+  assert.equal(withC.players.c.events, 1); assert.equal(withC.players.c.lastPlay, '2026-02-01');
+  // luotettavuus 0 % ei muuta tasoa
+  const rel0 = R.rkCompute({ players: Object.assign({}, base, { c: { name: 'C', dupr: { doubles: 5.5, reliability: 0, date: '2026-03-01' } } }), imports });
+  assert.ok(Math.abs(rel0.players.c.mu - ref.players.c.mu) < 1e-12);
+  // uusi pelaaja pelkällä DUPRilla saa tason muunnoksesta, mutta ei vaikuta muunnokseen
+  const withN = R.rkCompute({ players: Object.assign({}, base, { n: { name: 'N', dupr: { doubles: 4.2, reliability: 90, date: '2026-03-01' } } }), imports });
+  assert.equal(withN.players.n.events, 0);
+  assert.ok(Math.abs(withN.players.n.mu - withN.duprMap.b * (4.2 - withN.duprMap.d0)) < 1e-9);
+  same(withN.duprMap, JSON.parse(JSON.stringify(ref.duprMap)));
+  const rows = R.rkTableRows(withN, withN.P.reg, '2026-03-02');
+  assert.equal(rows.find(r => r.pid === 'n').last, null);
+});
