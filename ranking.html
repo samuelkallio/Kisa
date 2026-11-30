@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.3.0
+  Versio: 1.4.0
+
+  v1.4.0: Taulukon valintatila: valituista pelaajista kopioidaan leikepöydälle lista "nimimerkki;taso"
+          (nimimerkki tai etunimi), rivinvaihdoin erotettuna. Sopii Kisan lähtötasoiksi.
 
   v1.3.0: DUPR lasketaan rankingiin yhtenä tapahtumana syöttöpäivänä (paino luotettavuuden mukaan). Taulukossa
           syötetty DUPR, luotettavuus ja päivä sekä erikseen laskennallinen arvio. Pelaajakortilla nimen,
@@ -173,6 +176,13 @@
     .rank-list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
     .rank-row { display: grid; grid-template-columns: 2.4em 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; text-align: left; cursor: pointer; width: 100%; }
     .rank-row:last-child { border-bottom: 0; }
+    .rank-list.selecting .rank-row { grid-template-columns: 1.6em 2.4em 1fr auto; }
+    .rank-row.sel { background: var(--primary-soft); }
+    .rk-check { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; color: var(--on-primary); }
+    .rank-row.sel .rk-check { background: var(--primary); border-color: var(--primary); }
+    .rk-check .ic { width: 16px; height: 16px; }
+    .sel-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+    .sel-bar .btn { width: auto; min-height: 40px; }
     .rank-row:active { background: var(--surface-2); }
     .rank-row.dim { opacity: .62; }
     .rk-pos { font-weight: 900; font-size: 1.1rem; color: var(--text-muted); text-align: center; font-variant-numeric: tabular-nums; }
@@ -193,7 +203,8 @@
     .stat.est { border-style: dashed; }
     .stat.est b { font-style: italic; color: var(--text-muted); }
     .nick-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-    .nick { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--surface-2); font-size: 0.86rem; font-weight: 650; }
+    .nick { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px; border-radius: 999px; background: var(--surface-2); font-size: 0.86rem; font-weight: 650; }
+    .nick.is-main, .nick.is-main button:first-child { background: var(--primary-soft); color: var(--primary); }
     .nick button { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
     .rk-val span { font-size: 0.76rem; }
 
@@ -255,7 +266,7 @@
       appId: "1:305285451356:web:1073e301fca718d273a099"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.3.0';
+    const RANK_VERSION = '1.4.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -758,6 +769,27 @@
       return { rows, errors };
     }
 
+    // Kopiolista "Nimimerkki;taso" (Kisan lähtötasojen muoto). Nimeksi pelaajan päänimimerkki (players/{pid}/nick),
+    // muuten etunimi. Jos sama nimi toistuu valituissa, lisätään sukunimen alkukirjain (tai koko nimi).
+    function rkShortName(p) {
+      const nick = p && typeof p.nick === 'string' ? p.nick.trim() : '';
+      return nick || String((p && p.name) || '').trim().split(/\s+/)[0];
+    }
+    function rkCopyList(rows, reg) {
+      const items = rows.map(r => ({ r, p: reg[r.pid] || { name: '?' } }));
+      items.forEach(x => { x.n = rkShortName(x.p); });
+      const count = n => items.filter(x => rkNorm(x.n) === rkNorm(n)).length;
+      items.forEach(x => {
+        if (count(x.n) < 2) return;
+        const parts = String(x.p.name).trim().split(/\s+/);
+        x.alt = parts.length > 1 && rkNorm(x.n) === rkNorm(parts[0]) ? parts[0] + ' ' + parts[parts.length - 1][0] : x.p.name;
+      });
+      items.forEach(x => { if (x.alt) x.n = x.alt; });
+      const dup = items.map(x => count(x.n) > 1);
+      items.forEach((x, i) => { if (dup[i]) x.n = x.p.name; });
+      return items.map(x => `${x.n.replace(/;/g, ',')};${x.r.label}`).join('\n');
+    }
+
     // Pelaajan yhdistäminen: korvaa pid:n kaikissa tuonneissa. Palauttaa päivitetyt tuonnit tai virheen.
     function rkMergeImports(imports, fromPid, toPid) {
       const out = {};
@@ -978,6 +1010,9 @@
       settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/>',
       close: '<path d="M6 6l12 12M18 6L6 18"/>',
       plus: '<path d="M12 5v14M5 12h14"/>',
+      star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+      starFill: '<path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z" fill="currentColor"/>',
+      check: '<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="3"/>',
       upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
       share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
       users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M17 4.5a3.5 3.5 0 0 1 0 7M22 20c0-2.5-1.5-4.5-4-5.5"/>',
@@ -1068,7 +1103,7 @@
     }
 
     // ---------- Tila ----------
-    const S = { rid: null, data: null, comp: null, admin: false, adminCode: null, tab: 'table', showInactive: false, search: '', unsub: null, imp: null, loading: false };
+    const S = { rid: null, data: null, comp: null, admin: false, adminCode: null, tab: 'table', showInactive: false, search: '', selecting: false, sel: new Set(), unsub: null, imp: null, loading: false };
     const RECENT_KEY = 'RANK_recent';
     function getRecent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { return []; } }
     function saveRecent(entry) {
@@ -1095,7 +1130,7 @@
 
     async function openRanking(rid, adminCode) {
       leaveRanking(true);
-      S.rid = rid; S.data = null; S.comp = null; S.admin = false; S.adminCode = null; S.tab = 'table'; S.loading = true;
+      S.rid = rid; S.sel = new Set(); S.selecting = false; S.data = null; S.comp = null; S.admin = false; S.adminCode = null; S.tab = 'table'; S.loading = true;
       render();
       const rec = getRecent().find(r => r.id === rid);
       const code = adminCode || (rec && rec.admin) || null;
@@ -1260,9 +1295,12 @@
         <div class="row wrap">
           <input id="searchIn" class="field" style="flex:1;min-width:10em;min-height:40px" placeholder="Hae pelaajaa" value="${esc(S.search)}">
           ${nInactive ? `<button class="chip${S.showInactive ? ' on' : ''}" id="btnInactive">Passiiviset (${nInactive})</button>` : ''}
+          <button class="chip${S.selecting ? ' on' : ''}" id="btnSelect">${icon('copy')}<span>${S.selecting ? 'Lopeta valinta' : 'Valitse listaan'}</span></button>
         </div>
-        <div class="rank-list">${shown.map(r => `
-          <button class="rank-row${r.inactive ? ' dim' : ''}" data-pid="${esc(r.pid)}">
+        ${S.selecting ? `<p class="tiny muted" style="margin:0">Valitse pelaajat, joista tehdään lista <b>nimimerkki;taso</b> (nimimerkki tai etunimi ja voimassa oleva taso). Valinta säilyy haun ja suodatuksen yli.</p>` : ''}
+        <div class="rank-list${S.selecting ? ' selecting' : ''}">${shown.map(r => `
+          <button class="rank-row${r.inactive ? ' dim' : ''}${S.selecting && S.sel.has(r.pid) ? ' sel' : ''}" data-pid="${esc(r.pid)}">
+            ${S.selecting ? `<span class="rk-check">${S.sel.has(r.pid) ? icon('check') : ''}</span>` : ''}
             <span class="rk-pos">${r.rank}</span>
             <span><span class="rk-name">${esc(r.name)}</span>
               <span class="rk-meta"><span>${r.events} ${r.events === 1 ? 'tapahtuma' : 'tapahtumaa'}</span>${r.last ? `<span>· ${fmtDate(r.last)}</span>` : ''}
@@ -1270,11 +1308,15 @@
               ${duprRealHtml(r.dupr)}</span>
             <span class="rk-val"><b>${r.label}</b>${changeHtml(r.isNew ? null : r.change)}${duprEstHtml(r.duprEq)}</span>
           </button>`).join('')}${unranked.map(p => `
-          <button class="rank-row dim" data-pid="${esc(p)}">
-            <span class="rk-pos">–</span>
+          <button class="rank-row dim" data-pid="${esc(p)}"${S.selecting ? ' data-nosel' : ''}>
+            ${S.selecting ? '<span></span>' : ''}<span class="rk-pos">–</span>
             <span><span class="rk-name">${esc(reg[p].name)}</span><span class="rk-meta"><span>ei vielä tasoa</span></span>${duprRealHtml(rkDupr(reg, p))}</span>
             <span class="rk-val"><b>–</b></span>
           </button>`).join('')}${shown.length || unranked.length ? '' : '<p class="muted" style="padding:14px">Ei osumia.</p>'}</div>
+        ${S.selecting ? `<div class="sel-bar"><b class="grow">${S.sel.size} valittu</b>
+          <button class="btn ghost sm" id="btnSelAll">Kaikki näkyvät</button>
+          <button class="btn ghost sm" id="btnSelNone"${S.sel.size ? '' : ' disabled'}>Tyhjennä</button>
+          <button class="btn sm" id="btnSelCopy"${S.sel.size ? '' : ' disabled'}>${icon('copy')}<span>Kopioi lista</span></button></div>` : ''}
         <p class="tiny muted">Taso lasketaan samalla mallilla kuin Kisan tapahtumataso (1000 = keskitaso). Muutos on viimeisimmästä tapahtumasta. <b>Alustava</b> = vähän pelejä, taso voi vielä muuttua paljon. <b>Passiivinen</b> = ei pelannut ${Math.round(comp.P.inactiveDays / 30)} kuukauteen.</p>
         <p class="tiny muted"><span class="dupr-real" style="margin:0"><b>DUPR</b> <span>3,845</span> · <span>72 %</span> · <span>1.11.2026</span></span> = pelaajan oma DUPR-nelinpeliluku, luotettavuus ja syöttöpäivä. Se lasketaan rankingiin yhtenä tapahtumana syöttöpäivänä.
           <span class="dupr-est" style="display:inline-block;margin:0">≈ 3,62<small>laskennallinen</small></span> = ranking muunnettuna DUPR-asteikolle. Se on vain arvio, <b>ei voimassa oleva DUPR</b>.${comp.duprMap ? ' ' + duprMapText(comp.duprMap) + '.' : ''}</p>`;
@@ -1284,7 +1326,19 @@
       const si = $('searchIn');
       if (si) si.oninput = () => { S.search = si.value; const pos = si.selectionStart; render(); const n = $('searchIn'); n.focus(); n.setSelectionRange(pos, pos); };
       const bi = $('btnInactive'); if (bi) bi.onclick = () => { S.showInactive = !S.showInactive; render(); };
-      document.querySelectorAll('.rank-row[data-pid]').forEach(b => b.onclick = () => openPlayer(b.dataset.pid));
+      document.querySelectorAll('.rank-row[data-pid]').forEach(b => b.onclick = () => {
+        if (!S.selecting) return openPlayer(b.dataset.pid);
+        if (b.hasAttribute('data-nosel')) { toast('Pelaajalla ei ole vielä tasoa.'); return; }
+        const p = b.dataset.pid; S.sel.has(p) ? S.sel.delete(p) : S.sel.add(p); render();
+      });
+      const bs = $('btnSelect'); if (bs) bs.onclick = () => { S.selecting = !S.selecting; render(); };
+      const sa = $('btnSelAll'); if (sa) sa.onclick = () => { document.querySelectorAll('.rank-row[data-pid]:not([data-nosel])').forEach(b => S.sel.add(b.dataset.pid)); render(); };
+      const sn = $('btnSelNone'); if (sn) sn.onclick = () => { S.sel.clear(); render(); };
+      const sc = $('btnSelCopy'); if (sc) sc.onclick = () => {
+        const rows = rkTableRows(S.comp, registry(), today(), { showInactive: true }).filter(r => S.sel.has(r.pid));
+        if (!rows.length) return;
+        copyText(rkCopyList(rows, registry()), `${rows.length} riviä kopioitu leikepöydälle`);
+      };
     }
 
     function duprRealHtml(d) {
@@ -1358,7 +1412,7 @@
         ${hist.length ? `<div class="card"><table class="tbl"><thead><tr><th>Tapahtuma</th><th class="num">Ennen</th><th class="num">Jälkeen</th><th class="num">Muutos</th></tr></thead><tbody>
           ${hist.map(histRow).join('')}
         </tbody></table></div>` : ''}
-        ${nicks.length ? `<p class="tiny muted">Nimimerkit: ${nicks.map(n => esc(n.text)).join(', ')}</p>` : ''}
+        ${nicks.length ? `<p class="tiny muted">Nimimerkit: ${nicks.map(n => esc(n.text) + (p.nick && rkNorm(p.nick) === rkNorm(n.text) ? ' ★' : '')).join(', ')}</p>` : ''}
         ${used.length ? `<p class="tiny muted">Nimet tapahtumissa: ${used.map(esc).join(', ')}</p>` : ''}
         ${S.admin ? `<div class="btn-row"><button class="btn ghost sm" data-editp>${icon('edit')}<span>Muokkaa pelaajaa</span></button><button class="btn ghost sm" data-merge>${icon('merge')}<span>Yhdistä toiseen</span></button></div>` : ''}`;
       openSheet(p.name, body, api => {
@@ -1523,7 +1577,7 @@
       const body = `
         <label class="label" for="pfName">Nimi rankingissa</label><input id="pfName" class="field" maxlength="40" placeholder="Etunimi Sukunimi" value="${esc(p ? p.name : '')}">
         <label class="label" for="pfNick">Nimimerkit</label>
-        <p class="tiny muted" style="margin:0">Nimet, joilla pelaaja esiintyy tapahtumissa (esim. JukkaH, Jukka). Tuonnissa ne kohdistetaan automaattisesti tähän pelaajaan.</p>
+        <p class="tiny muted" style="margin:0">Nimet, joilla pelaaja esiintyy tapahtumissa (esim. JukkaH, Jukka). Tuonnissa ne kohdistetaan automaattisesti tähän pelaajaan. Tähdellä merkitty päänimimerkki näkyy kopiolistassa, muuten etunimi.</p>
         <div class="nick-list" data-nicks></div>
         <div class="row"><input id="pfNick" class="field" maxlength="40" placeholder="Lisää nimimerkki" style="flex:1"><button class="btn ghost sm" data-addnick style="width:auto">${icon('plus')}<span>Lisää</span></button></div>
         <h3 style="margin:14px 0 0">DUPR (nelinpeli)</h3>
@@ -1536,9 +1590,12 @@
       openSheet(pid ? 'Muokkaa pelaajaa' : 'Luo pelaaja', body, api => {
         const el = api.el, err = el.querySelector('[data-err]');
         const list = nicks.slice();
+        // Päänimimerkki (tähti) näkyy kopiolistassa; ilman sitä käytetään etunimeä
+        let main = p && p.nick ? (list.find(n => rkNorm(n) === rkNorm(p.nick)) || '') : '';
         const draw = () => {
-          el.querySelector('[data-nicks]').innerHTML = list.length ? list.map((n, i) => `<span class="nick">${esc(n)}<button data-rmnick="${i}" aria-label="Poista ${esc(n)}">${icon('close')}</button></span>`).join('') : '<span class="tiny muted">Ei nimimerkkejä.</span>';
-          el.querySelectorAll('[data-rmnick]').forEach(b => b.onclick = () => { list.splice(+b.dataset.rmnick, 1); draw(); });
+          el.querySelector('[data-nicks]').innerHTML = list.length ? list.map((n, i) => `<span class="nick${n === main ? ' is-main' : ''}"><button data-mainnick="${i}" aria-label="${n === main ? 'Päänimimerkki' : 'Aseta päänimimerkiksi'}" title="Päänimimerkki kopiolistaan">${icon(n === main ? 'starFill' : 'star')}</button>${esc(n)}<button data-rmnick="${i}" aria-label="Poista ${esc(n)}">${icon('close')}</button></span>`).join('') : '<span class="tiny muted">Ei nimimerkkejä.</span>';
+          el.querySelectorAll('[data-rmnick]').forEach(b => b.onclick = () => { const [r] = list.splice(+b.dataset.rmnick, 1); if (r === main) main = ''; draw(); });
+          el.querySelectorAll('[data-mainnick]').forEach(b => b.onclick = () => { const n = list[+b.dataset.mainnick]; main = main === n ? '' : n; draw(); });
         };
         draw();
         const add = () => {
@@ -1547,7 +1604,7 @@
           if (!v) return;
           const e = rkNameError(v); if (e) { err.textContent = e; return; }
           if (list.some(n => rkNorm(n) === rkNorm(v))) { err.textContent = `"${v}" on jo listalla.`; return; }
-          list.push(v); inp.value = ''; draw(); inp.focus();
+          list.push(v); if (!main) main = v; inp.value = ''; draw(); inp.focus();
         };
         el.querySelector('[data-addnick]').onclick = add;
         el.querySelector('#pfNick').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
@@ -1561,7 +1618,7 @@
         el.querySelector('[data-ok]').onclick = async () => {
           err.textContent = '';
           const pend = el.querySelector('#pfNick').value.trim();
-          if (pend && !list.some(n => rkNorm(n) === rkNorm(pend))) list.push(pend);
+          if (pend && !list.some(n => rkNorm(n) === rkNorm(pend))) { list.push(pend); if (!main) main = pend; }
           const name = el.querySelector('#pfName').value.trim().replace(/\s+/g, ' ');
           const ne = rkNameError(name); if (ne) { err.textContent = ne; return; }
           const clash = Object.keys(reg).find(x => x !== pid && rkNorm(reg[x].name) === rkNorm(name));
@@ -1599,8 +1656,9 @@
             // vanha nimi säilyy nimimerkkinä vain, jos se on listalla
             if (oldKey !== nameKey && aliases[oldKey] === id && !(oldKey in want)) updates['aliases/' + oldKey] = null;
             updates['players/' + id + '/nicks'] = Object.keys(want).length ? want : null;
+            updates['players/' + id + '/nick'] = main || null;
           } else {
-            updates['players/' + id] = Object.assign({ name, createdAt: new Date().toISOString() }, dupr ? { dupr } : {}, Object.keys(want).length ? { nicks: want } : {});
+            updates['players/' + id] = Object.assign({ name, createdAt: new Date().toISOString() }, dupr ? { dupr } : {}, Object.keys(want).length ? { nicks: want } : {}, main ? { nick: main } : {});
           }
           Object.keys(want).forEach(k => { updates['aliases/' + k] = id; });
           updates['aliases/' + nameKey] = id;
@@ -1685,6 +1743,7 @@
           const nk = Object.assign({}, reg[to].nicks || {}, reg[fromPid].nicks || {}, { [rkAliasKey(reg[fromPid].name)]: reg[fromPid].name });
           delete nk[rkAliasKey(reg[to].name)];
           updates['players/' + to + '/nicks'] = nk;
+          if (!reg[to].nick && reg[fromPid].nick) updates['players/' + to + '/nick'] = reg[fromPid].nick;
           try { await writeRanking(updates); api.close(); toast('Pelaajat yhdistetty'); } catch (e) { err.textContent = errMsg(e); }
         };
       });

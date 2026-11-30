@@ -13,7 +13,7 @@ function block(file, start, end) {
   return src.slice(a, b);
 }
 const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr })', {});
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('index.html', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
   ';({ computeRatings, computeInitialCourts })', {});
 
@@ -210,4 +210,20 @@ test('DUPR tapahtumana syöttöpäivänä: vaikuttaa rankattuun pelaajaan ja luo
   same(withN.duprMap, JSON.parse(JSON.stringify(ref.duprMap)));
   const rows = R.rkTableRows(withN, withN.P.reg, '2026-03-02');
   assert.equal(rows.find(r => r.pid === 'n').last, null);
+});
+
+test('Kopiolista: nimimerkki tai etunimi ja taso, samat nimet erotetaan', () => {
+  const reg = {
+    a: { name: 'Jukka Holopainen', nick: 'Hoppe', nicks: { jukkah: 'JukkaH', hoppe: 'Hoppe' } },
+    f: { name: 'Pekka Puu', nicks: { pp: 'PP' } },
+    b: { name: 'Anna Virtanen' },
+    c: { name: 'Jukka Mäki' },
+    d: { name: 'Jukka Mänty' },
+    e: { name: 'Madonna' }
+  };
+  const rows = [{ pid: 'a', label: 1120 }, { pid: 'b', label: 1040 }, { pid: 'c', label: 1001 }, { pid: 'd', label: 990 }, { pid: 'e', label: 950 }];
+  assert.equal(R.rkCopyList(rows, reg), 'Hoppe;1120\nAnna;1040\nJukka Mäki;1001\nJukka Mänty;990\nMadonna;950');
+  assert.equal(R.rkCopyList([{ pid: 'c', label: 1001 }, { pid: 'b', label: 1040 }, { pid: 'f', label: 900 }], reg), 'Jukka;1001\nAnna;1040\nPekka;900');
+  reg.d.name = 'Jukka Nieminen';
+  assert.equal(R.rkCopyList(rows.slice(2, 4), reg), 'Jukka M;1001\nJukka N;990');
 });
