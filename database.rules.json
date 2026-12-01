@@ -76,7 +76,7 @@
               ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
             },
             "source": {
-              ".validate": "newData.isString() && newData.val().matches(/^(kisa|games|levels|placement)$/)"
+              ".validate": "newData.isString() && newData.val().matches(/^(kisa|mexi|games|levels|placement)$/)"
             }
           }
         }

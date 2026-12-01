@@ -13,7 +13,7 @@ function block(file, start, end) {
   return src.slice(a, b);
 }
 const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList })', {});
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('index.html', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
   ';({ computeRatings, computeInitialCourts })', {});
 
@@ -226,4 +226,47 @@ test('Kopiolista: nimimerkki tai etunimi ja taso, samat nimet erotetaan', () => 
   assert.equal(R.rkCopyList([{ pid: 'c', label: 1001 }, { pid: 'b', label: 1040 }, { pid: 'f', label: 900 }], reg), 'Jukka;1001\nAnna;1040\nPekka;900');
   reg.d.name = 'Jukka Nieminen';
   assert.equal(R.rkCopyList(rows.slice(2, 4), reg), 'Jukka M;1001\nJukka N;990');
+});
+
+// ---------- Mexi-tuonti ----------
+function mexiEvent(scoringMode, matches, extra = {}) {
+  return { createdAt: Date.parse('2026-11-20T17:00:00Z'), state: Object.assign({
+    players: ['Anna', 'Bea', 'Cia', 'Dan', 'Eki'].map(name => ({ name, active: true })),
+    scoringMode, winningScore: 0, courts: 1,
+    rounds: [{ sitOuts: [4], matches }], currentRound: null }, extra) };
+}
+
+test('Mexi: pisteillä pelatut erät tuodaan pisteinä, keskeneräiset ohitetaan', () => {
+  const ev = mexiEvent('score', [{ p1: [0, 1], p2: [2, 3], winner: 0, score1: 21, score2: 14 }],
+    { currentRound: { sitOuts: [0], matches: [{ p1: [1, 4], p2: [2, 3], winner: 2, score1: 15, score2: 15 }, { p1: [0, 4], p2: [1, 2], winner: null, score1: null, score2: null }] } });
+  const k = R.rkFromMexiEvent(ev, 'ABCDE');
+  same(k.games, [{ t1: ['Anna', 'Bea'], t2: ['Cia', 'Dan'], a: 21, b: 14 }, { t1: ['Bea', 'Eki'], t2: ['Cia', 'Dan'], a: 15, b: 15 }]);
+  assert.equal(k.name, 'Mexi ABCDE');
+  assert.equal(k.date, '2026-11-20');
+});
+
+test('Mexi: voitto-tilan erät merkitään wo:ksi ja tasapeli 1–1', () => {
+  const ev = mexiEvent('win', [
+    { p1: [0, 1], p2: [2, 3], winner: 1, score1: 0, score2: 1 },
+    { p1: [0, 2], p2: [1, 3], winner: 2, score1: 1, score2: 1 }]);
+  same(R.rkFromMexiEvent(ev, 'X').games, [
+    { t1: ['Anna', 'Bea'], t2: ['Cia', 'Dan'], a: 0, b: 1, wo: true },
+    { t1: ['Anna', 'Cia'], t2: ['Bea', 'Dan'], a: 1, b: 1, wo: true }]);
+});
+
+test('Mexi: saman nimen toinen esiintymä erotetaan numerolla', () => {
+  const ev = mexiEvent('win', [{ p1: [0, 1], p2: [2, 3], winner: 0 }]);
+  ev.state.players[1].name = 'anna';
+  same(R.rkFromMexiEvent(ev, 'X').games[0].t1, ['Anna', 'anna (2)']);
+});
+
+test('wo-erä liikuttaa tasoa kuin pistesuhde 0,6 eikä kuin 1–0', () => {
+  const P = R.rkParams({});
+  const run = g => { const st = { players: {} }; R.rkApply(st, { id: 'i', source: 'mexi', date: '2026-11-20', games: [g] }, P); return st.players.a.mu - st.players.c.mu; };
+  const base = { t1: ['a', 'b'], t2: ['c', 'd'] };
+  const wo = run(Object.assign({ a: 1, b: 0, wo: true }, base));
+  const pts = run(Object.assign({ a: 6, b: 4 }, base));
+  const crush = run(Object.assign({ a: 1, b: 0 }, base));
+  assert.ok(Math.abs(wo - pts) < 1e-9, `${wo} vs ${pts}`);
+  assert.ok(crush > wo * 2);
 });
