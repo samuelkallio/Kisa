@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.4.0
+  Versio: 1.5.0
+
+  v1.5.0: Uusi tuontilähde Mexi: Mexi-sovelluksen tapahtuma tuodaan koodilla (Mexin oma Firebase-projekti,
+          vain luku). Pelkän voittajan erät (Mexin "voitto"-tila) lasketaan selväksi voitoksi (pistesuhde 0,6)
+          eikä murskavoitoksi; pisteillä pelatut erät tuodaan pisteinä.
 
   v1.4.0: Taulukon valintatila: valituista pelaajista kopioidaan leikepöydälle lista "nimimerkki;taso"
           (nimimerkki tai etunimi), rivinvaihdoin erotettuna. Sopii Kisan lähtötasoiksi.
@@ -265,8 +269,16 @@
       messagingSenderId: "305285451356",
       appId: "1:305285451356:web:1073e301fca718d273a099"
     };
+    // Mexi-sovelluksen (github.com/samuelkallio/mexi) Firebase-projekti: tapahtumat luetaan Mexi-tuontiin
+    const mexiFirebaseConfig = {
+      apiKey: "AIzaSyBQNAcWHutRLIiekLURf9aqkdLICLxo7e0",
+      authDomain: "mexicano-app.firebaseapp.com",
+      databaseURL: "https://mexicano-app-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "mexicano-app",
+      appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
+    };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.4.0';
+    const RANK_VERSION = '1.5.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -292,7 +304,7 @@
       inactiveDays: 183,  // passiivinen, jos ei pelannut näin moneen päivään
       seedC: 0.5          // aloituskenttien kvantiilikerroin (sama kuin Kisan SEED_PRIOR_C)
     };
-    const RANK_SOURCES = { kisa: 'Kisa', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
+    const RANK_SOURCES = { kisa: 'Kisa', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
 
     function rkParams(r) { return Object.assign({}, RANK_DEFAULTS, (r && r.params) || {}); }
     function rkLabel(mu) { return Math.round(1000 + 100 * (mu || 0)); }
@@ -444,6 +456,35 @@
       return { name: (ev && (ev.name || ev.playerCode)) || 'Kisa-tapahtuma', date: rkLocalDate(ev && ev.createdAt), games, starts };
     }
 
+    // Mexi-tapahtuma (events/{koodi}) -> erät nimillä. Mexissä pelaajat ovat indeksejä state.players-listaan,
+    // erä: { p1: [i, j], p2: [k, l], winner: 0 | 1 | 2 (tasan) | null, score1, score2 }. Pelkän voittajan
+    // erät ("voitto"-tila tai pisteet puuttuvat) merkitään wo: true, jolloin pistesuhde on PLACE_Y eikä 1–0.
+    function rkFromMexiEvent(ev, code) {
+      const st = (ev && ev.state) || {};
+      const raw = rkArr(st.players).map(p => String((p && p.name) || '').trim());
+      // Sama nimi kahdesti samassa tapahtumassa: jälkimmäinen erotetaan numerolla
+      const names = [], seen = {};
+      raw.forEach((n, i) => {
+        let nm = n || `Pelaaja ${i + 1}`;
+        const k = nm.toLowerCase();
+        if (seen[k]) { seen[k]++; nm = `${nm} (${seen[k]})`; } else seen[k] = 1;
+        names.push(nm);
+      });
+      const winOnly = (st.scoringMode || 'win') === 'win';
+      const games = [];
+      const rounds = rkArr(st.rounds).concat(st.currentRound ? [st.currentRound] : []);
+      rounds.forEach(r => rkArr(r && r.matches).forEach(m => {
+        if (!m || ![0, 1, 2].includes(m.winner)) return;
+        const t1 = rkArr(m.p1).map(i => names[i]), t2 = rkArr(m.p2).map(i => names[i]);
+        if (!t1.length || t1.length !== t2.length || t1.concat(t2).some(n => n === undefined)) return;
+        const s1 = Number(m.score1), s2 = Number(m.score2);
+        const hasScores = !winOnly && m.score1 != null && m.score2 != null && isFinite(s1) && isFinite(s2) && s1 >= 0 && s2 >= 0;
+        if (hasScores) games.push({ t1, t2, a: s1, b: s2 });
+        else games.push({ t1, t2, a: m.winner === 0 ? 1 : m.winner === 1 ? 0 : 1, b: m.winner === 1 ? 1 : m.winner === 0 ? 0 : 1, wo: true });
+      }));
+      return { name: 'Mexi ' + (code || ''), date: rkLocalDate(ev && ev.createdAt), games };
+    }
+
     // ---------- Laskenta ----------
     function rkDays(a, b) {
       const t = d => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
@@ -525,7 +566,9 @@
     function rkImportGames(imp) {
       return rkArr(imp.games).map(g => {
         const a = Number(g.a), b = Number(g.b);
-        return { t1: rkArr(g.t1), t2: rkArr(g.t2), y: a + b > 0 ? a / (a + b) : 0.5, w: 1 };
+        // wo = pelkkä voittaja tiedossa: selvä voitto (kuten sijoitustuonnissa), ei täyttä 1–0
+        const y = g.wo ? (a > b ? PLACE_Y : a < b ? 1 - PLACE_Y : 0.5) : a + b > 0 ? a / (a + b) : 0.5;
+        return { t1: rkArr(g.t1), t2: rkArr(g.t2), y, w: 1 };
       });
     }
     function rkImportPids(imp) {
@@ -886,6 +929,8 @@
         async reauth() {},
         uid() { return LOCAL_UID; },
         async get(path) { const w = delay(); if (w) await w; return JSON.parse(JSON.stringify(readNorm(path))); },
+        // Paikallisessa testitilassa Mexi-tapahtumat luetaan polusta mexiEvents/{koodi}
+        async getMexi(code) { return this.get('mexiEvents/' + code); },
         async set(path, val) {
           const w = delay(); if (w) await w;
           return withLock(() => {
@@ -939,7 +984,7 @@
           import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js")
         ]);
         const app = appM.initializeApp(firebaseConfig);
-        M = { dbM, authM, db: dbM.getDatabase(app), auth: authM.getAuth(app) };
+        M = { appM, dbM, authM, db: dbM.getDatabase(app), auth: authM.getAuth(app) };
         return M;
       }
       const refOf = (m, path) => path ? m.dbM.ref(m.db, path) : m.dbM.ref(m.db);
@@ -961,6 +1006,13 @@
         },
         uid() { return M && M.auth.currentUser ? M.auth.currentUser.uid : null; },
         async get(path) { const m = await load(); const s = await m.dbM.get(refOf(m, path)); return s.exists() ? s.val() : null; },
+        // Mexi-tapahtuma Mexin omasta Firebase-projektista (erillinen sovellusinstanssi, ei kirjautumista)
+        async getMexi(code) {
+          const m = await load();
+          if (!m.mexiDb) m.mexiDb = m.dbM.getDatabase(m.appM.initializeApp(mexiFirebaseConfig, 'mexi'));
+          const s = await m.dbM.get(m.dbM.ref(m.mexiDb, 'events/' + code));
+          return s.exists() ? s.val() : null;
+        },
         async set(path, val) { const m = await load(); return m.dbM.set(refOf(m, path), val); },
         async update(path, obj) { const m = await load(); return m.dbM.update(refOf(m, path), obj); },
         async remove(path) { const m = await load(); return m.dbM.remove(refOf(m, path)); },
@@ -1771,6 +1823,9 @@
           ${src === 'kisa' ? `<label class="label" for="kisaCode">Kisa-tapahtuman pelaajakoodi</label>
             <input id="kisaCode" class="field code-input" maxlength="20" placeholder="KOODI" value="${esc(I.code)}">
             <p class="tiny muted">Kaikki tapahtuman erät, parit ja aloituskentät tuodaan. Tapahtuman voi tuoda kesken tai lopuksi; samaa tapahtumaa ei voi tuoda kahdesti.</p>`
+          : src === 'mexi' ? `<label class="label" for="kisaCode">Mexi-tapahtuman koodi</label>
+            <input id="kisaCode" class="field code-input" maxlength="5" placeholder="KOODI" value="${esc(I.code)}">
+            <p class="tiny muted">Kaikki Mexi-tapahtuman kirjatut erät ja parit tuodaan. Jos Mexissä kirjattiin vain voittaja, erä lasketaan selväksi voitoksi (kuten 21–14). Samaa tapahtumaa ei voi tuoda kahdesti.</p>`
           : `${src === 'games' ? '<p class="small muted">Yksi erä per rivi: neljä nimeä (1+2 vastaan 3+4) ja pisteet, tai kaksinpelissä kaksi nimeä ja pisteet. Erottimeksi käy puolipiste, sarkain tai pilkku.</p>'
             : src === 'levels' ? `<p class="small muted">Yksi pelaaja per rivi: nimi ja tapahtuman lopputaso tai pisteet. Luvut siirretään ranking-asteikolle tapahtuman rankattujen pelaajien avulla.</p>
               <div class="seg"><button data-scale="kisa" class="${I.scale === 'kisa' ? 'on' : ''}">Kisan taso (1000 = keskitaso)</button><button data-scale="points" class="${I.scale === 'points' ? 'on' : ''}">Muut pisteet</button></div>`
@@ -1825,7 +1880,7 @@
       const cancel = $('btnCancel'); if (cancel) cancel.onclick = () => { S.imp = null; render(); };
       const back = $('btnBack'); if (back) back.onclick = () => { readStep2Inputs(); I.step--; I.err = ''; render(); };
       if (I.step === 1) {
-        document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { readStep1Inputs(); I.source = b.dataset.src; I.err = ''; render(); });
+        document.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { readStep1Inputs(); if (I.source !== b.dataset.src) { I.name = ''; I.date = ''; } I.source = b.dataset.src; I.err = ''; render(); });
         document.querySelectorAll('[data-scale]').forEach(b => b.onclick = () => { readStep1Inputs(); I.scale = b.dataset.scale; render(); });
         const f = $('impFile');
         if (f) f.onchange = () => { const file = f.files[0]; if (!file) return; const rd = new FileReader(); rd.onload = () => { I.text = String(rd.result || ''); render(); }; rd.readAsText(file); };
@@ -1882,6 +1937,20 @@
         const k = rkFromKisaEvent(ev);
         if (!k.games.length) throw new Error('Tapahtumassa ei ole vielä tuloksia.');
         I.games = k.games; I.starts = k.starts;
+        if (!I.name) I.name = k.name;
+        if (!I.date) I.date = k.date;
+        k.games.forEach(g => g.t1.concat(g.t2).forEach(n => { if (!names.includes(n)) names.push(n); }));
+      } else if (I.source === 'mexi') {
+        if (!/^[A-Z0-9]{5}$/.test(I.code)) throw new Error('Anna Mexi-tapahtuman viisimerkkinen koodi.');
+        const dup = S.comp.imports.find(i => i.source === 'mexi' && i.sourceRef === I.code);
+        if (dup) throw new Error(`Tämä tapahtuma on jo tuotu ("${dup.name}", ${fmtDate(dup.date)}). Poista vanha tuonti ensin, jos haluat tuoda sen uudelleen.`);
+        let ev;
+        try { ev = await withTimeout(backend.getMexi(I.code)); }
+        catch (e) { throw new Error(isPermissionError(e) ? 'Mexin tietokanta ei salli lukemista.' : 'Mexi-tapahtuman haku epäonnistui: ' + ((e && e.message) || e)); }
+        if (!ev) throw new Error('Koodilla ei löytynyt Mexi-tapahtumaa.');
+        const k = rkFromMexiEvent(ev, I.code);
+        if (!k.games.length) throw new Error('Tapahtumassa ei ole vielä kirjattuja eriä.');
+        I.games = k.games;
         if (!I.name) I.name = k.name;
         if (!I.date) I.date = k.date;
         k.games.forEach(g => g.t1.concat(g.t2).forEach(n => { if (!names.includes(n)) names.push(n); }));
@@ -1943,7 +2012,8 @@
       const pidOf = n => I.map[n].pid === '__new' ? I.newIds[n] : I.map[n].pid;
       const imp = { name: (I.name || `Tapahtuma ${fmtDate(I.date)}`).slice(0, 60), date: I.date, source: I.source, importedAt: new Date().toISOString(), names: {} };
       I.srcNames.forEach(n => { imp.names[pidOf(n)] = n; });
-      if (I.games) imp.games = I.games.map(g => ({ t1: g.t1.map(pidOf), t2: g.t2.map(pidOf), a: g.a, b: g.b }));
+      if (I.games) imp.games = I.games.map(g => Object.assign({ t1: g.t1.map(pidOf), t2: g.t2.map(pidOf), a: g.a, b: g.b }, g.wo ? { wo: true } : {}));
+      if (I.source === 'mexi') imp.sourceRef = I.code;
       if (I.source === 'kisa') {
         imp.sourceRef = I.code;
         imp.starts = {};
@@ -1969,7 +2039,7 @@
     async function saveImport() {
       const I = S.imp;
       const { imp, newPlayers, pidOf } = buildImport();
-      if (I.source === 'kisa' && S.comp.imports.some(i => i.source === 'kisa' && i.sourceRef === I.code)) throw new Error('Tämä tapahtuma on jo tuotu.');
+      if ((I.source === 'kisa' || I.source === 'mexi') && S.comp.imports.some(i => i.source === I.source && i.sourceRef === I.code)) throw new Error('Tämä tapahtuma on jo tuotu.');
       const iid = newId('i');
       const updates = { ['imports/' + iid]: imp };
       Object.entries(newPlayers).forEach(([p, v]) => { updates['players/' + p] = v; });
