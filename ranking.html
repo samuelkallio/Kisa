@@ -278,7 +278,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.5.0';
+    const RANK_VERSION = '1.6.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -305,6 +305,7 @@
       seedC: 0.5          // aloituskenttien kvantiilikerroin (sama kuin Kisan SEED_PRIOR_C)
     };
     const RANK_SOURCES = { kisa: 'Kisa', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
+    const RANK_PLACE_HOW = { kisa: 'tapahtuman oma luokitus kuten Kisan loppusijoituksessa', mexi: 'tapahtuman erien perusteella laskettu luokitus', games: 'tapahtuman erien perusteella laskettu luokitus', levels: 'tuotu lopputaso', placement: 'tuotu loppusijoitus' };
 
     function rkParams(r) { return Object.assign({}, RANK_DEFAULTS, (r && r.params) || {}); }
     function rkLabel(mu) { return Math.round(1000 + 100 * (mu || 0)); }
@@ -579,6 +580,42 @@
       return [...s];
     }
 
+    // Pelaajan sija tapahtumassa (ei ranking-sija): sijoitustuonnissa annettu sija, tasotuonnissa taso suurin ensin,
+    // erätuonneissa (Kisa, Mexi, CSV) tapahtuman oma luokitus kuten Kisan loppusijoituksessa: vain tämän tapahtuman
+    // erät, lähtöarvona aloituskentät (jos tiedossa), tasatilanteessa voitto-% ja pisteosuus. Tasasijat jaetaan.
+    const EVENT_LAMBDA = 0.02, EVENT_SEED_LAMBDA = 0.5;
+    function rkEventPlaces(imp, P) {
+      const pids = rkImportPids(imp);
+      const place = {};
+      if (!pids.length) return { place, total: 0 };
+      let rows;
+      if (imp.source === 'placement') {
+        rows = pids.map(p => ({ p, k: [-Number(imp.places[p])] }));
+      } else if (imp.source === 'levels') {
+        rows = pids.map(p => ({ p, k: [Number(imp.levels[p])] }));
+      } else {
+        const games = rkImportGames(imp);
+        const q = rkStartPriors(imp.starts, pids, P);
+        const prior = {}, lam = {};
+        pids.forEach(p => { prior[p] = q && q[p] != null ? q[p] : 0; lam[p] = q ? EVENT_SEED_LAMBDA : EVENT_LAMBDA; });
+        const { r } = rkFit(pids, prior, lam, games, P.K);
+        const st = {};
+        pids.forEach(p => { st[p] = { w: 0, n: 0, pf: 0, pa: 0 }; });
+        const raws = rkArr(imp.games);
+        games.forEach((g, gi) => {
+          const raw = raws[gi] || {};
+          const a = Number(raw.a) || 0, b = Number(raw.b) || 0, w1 = g.y > 0.5 ? 1 : g.y < 0.5 ? 0 : 0.5;
+          g.t1.forEach(p => { const x = st[p]; x.n++; x.w += w1; x.pf += a; x.pa += b; });
+          g.t2.forEach(p => { const x = st[p]; x.n++; x.w += 1 - w1; x.pf += b; x.pa += a; });
+        });
+        rows = pids.map(p => { const x = st[p]; return { p, k: [Math.round(r[p] * 1e6) / 1e6, x.n ? x.w / x.n : 0, x.pf + x.pa > 0 ? x.pf / (x.pf + x.pa) : 0.5] }; });
+      }
+      const cmp = (a, b) => { for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return b.k[i] - a.k[i]; return 0; };
+      rows.sort(cmp);
+      rows.forEach((row, i) => { place[row.p] = i > 0 && cmp(rows[i - 1], row) === 0 ? place[rows[i - 1].p] : i + 1; });
+      return { place, total: rows.length };
+    }
+
     // ---------- DUPR (nelinpeli) ----------
     // DUPRin esimerkki: 0,5:n ero -> odotettu tulos 11–5 (pisteosuus 31 %). Rankingin mallissa nelinpelin joukkueiden
     // summien erotus 2 × u antaa saman osuuden, kun u = ln(11/5) / (2 × 0,35) ≈ 1,13 yksikköä per 0,5 DUPR.
@@ -769,7 +806,9 @@
         const order = Object.keys(state.players).sort((a, b) => state.players[b].mu - state.players[a].mu);
         res.rank = {}; res.total = order.length;
         order.forEach((p, i) => { if (res.pids.includes(p)) res.rank[p] = i + 1; });
-        res.pids.forEach(p => { const h = state.players[p].history; h[h.length - 1].rank = res.rank[p]; h[h.length - 1].total = order.length; });
+        if (imp.source !== 'dupr') { const ev = rkEventPlaces(imp, P); res.place = ev.place; res.placeTotal = ev.total; }
+        res.pids.forEach(p => { const h = state.players[p].history; h[h.length - 1].rank = res.rank[p]; h[h.length - 1].total = order.length;
+          if (res.place) { h[h.length - 1].place = res.place[p]; h[h.length - 1].placeTotal = res.placeTotal; } });
         results[imp.id] = res;
       });
       return { P, imports, duprEvents, players: state.players, results, duprMap: rkDuprMap(state.players, P.reg) };
@@ -1443,7 +1482,7 @@
         if (h.dupr) return `<tr><td><b>DUPR-luku ${fmtDupr(h.dupr.v, 3)}</b><div class="tiny muted">${fmtDate(h.date)} · luotettavuus ${h.dupr.rel} % · vastaa rankingia ${rkLabel(h.dupr.eq)}</div><div class="tiny"><span class="pill primary">ranking ${rkLabel(h.after)} · sija ${h.rank}/${h.total}</span></div></td>
           <td class="num">${h.before === null ? '–' : rkLabel(h.before)}</td><td class="num"><b>${rkLabel(h.after)}</b></td><td class="num">${changeHtml(h.before === null ? null : rkLabel(h.after) - rkLabel(h.before))}</td></tr>`;
         const imp = impById[h.iid] || {}; const src = imp.names && imp.names[pid];
-        return `<tr><td><b>${esc(imp.name || '')}</b><div class="tiny muted">${fmtDate(h.date)} · ${esc(RANK_SOURCES[imp.source] || '')}${src && src !== p.name ? ' · nimellä ' + esc(src) : ''}</div><div class="tiny"><span class="pill primary">ranking ${rkLabel(h.after)} · sija ${h.rank}/${h.total}</span></div></td>
+        return `<tr><td><b>${esc(imp.name || '')}</b><div class="tiny muted">${fmtDate(h.date)} · ${esc(RANK_SOURCES[imp.source] || '')}${src && src !== p.name ? ' · nimellä ' + esc(src) : ''}</div><div class="tiny">${h.place ? `<span class="pill primary">sija tapahtumassa ${h.place}/${h.placeTotal}</span> ` : ''}<span class="pill">ranking-sija ${h.rank}/${h.total}</span></div></td>
           <td class="num">${h.before === null ? '–' : rkLabel(h.before)}</td><td class="num"><b>${rkLabel(h.after)}</b></td><td class="num">${changeHtml(h.before === null ? null : rkLabel(h.after) - rkLabel(h.before))}</td></tr>`;
       };
       const body = `
@@ -1495,22 +1534,23 @@
       const imp = S.comp.imports.find(i => i.id === iid);
       const res = S.comp.results[iid];
       if (!imp || !res) return;
-      const rows = res.pids.map(p => ({ p, b: res.before[p], a: res.after[p] })).sort((x, y) => y.a - x.a);
+      const pl = res.place || {};
+      const rows = res.pids.map(p => ({ p, b: res.before[p], a: res.after[p] })).sort((x, y) => (pl[x.p] ?? 1e9) - (pl[y.p] ?? 1e9) || y.a - x.a);
       const body = `
         <p class="muted small">${fmtDate(imp.date)} · ${esc(RANK_SOURCES[imp.source] || imp.source)}${imp.sourceRef ? ' · koodi ' + esc(imp.sourceRef) : ''} · ${res.pids.length} pelaajaa, joista ${res.ranked} rankattuja ennen tapahtumaa</p>
         <div class="card"><table class="tbl"><thead><tr><th>Pelaaja</th><th class="num">Ennen</th><th class="num">Jälkeen</th><th class="num">Muutos</th></tr></thead><tbody>
         ${rows.map(r => { const src = imp.names && imp.names[r.p];
-          return `<tr><td><b>${esc(pname(r.p))}</b>${src && src !== pname(r.p) ? `<div class="tiny muted">${esc(src)}</div>` : ''}<div class="tiny"><span class="pill primary">ranking ${rkLabel(r.a)} · sija ${res.rank[r.p]}/${res.total}</span></div></td>
+          return `<tr><td><b>${esc(pname(r.p))}</b>${src && src !== pname(r.p) ? `<div class="tiny muted">${esc(src)}</div>` : ''}${pl[r.p] ? `<div class="tiny"><span class="pill primary">sija tapahtumassa ${pl[r.p]}/${res.placeTotal}</span></div>` : ''}</td>
             <td class="num">${r.b === undefined ? '–' : rkLabel(r.b)}</td><td class="num"><b>${rkLabel(r.a)}</b></td><td class="num">${changeHtml(r.b === undefined ? null : rkLabel(r.a) - rkLabel(r.b))}</td></tr>`; }).join('')}
         </tbody></table></div>
-        <p class="tiny muted">Ranking-arvo ja sija ovat tilanne heti tämän tapahtuman jälkeen. Tapahtumat lasketaan päivämääräjärjestyksessä, joten päivän muuttaminen tai aiemman tapahtuman tuonti päivittää luvut.</p>
+        <p class="tiny muted">Sija on pelaajan sijoitus tässä tapahtumassa (${RANK_PLACE_HOW[imp.source] || 'tapahtuman tulosten perusteella'}). Ranking-arvo on tilanne heti tämän tapahtuman jälkeen. Tapahtumat lasketaan päivämääräjärjestyksessä, joten päivän muuttaminen tai aiemman tapahtuman tuonti päivittää luvut.</p>
         ${S.admin ? `<div class="btn-row"><button class="btn ghost" data-edit>${icon('edit')}<span>Muokkaa nimeä ja päivää</span></button><button class="btn danger-ghost" data-del>${icon('trash')}<span>Poista tuonti</span></button></div>` : ''}`;
       openSheet(imp.name, body, api => {
         const ed = api.el.querySelector('[data-edit]');
         if (ed) ed.onclick = () => { api.close(); editImport(iid); };
         const d = api.el.querySelector('[data-del]');
         if (d) d.onclick = async () => {
-          if (!(await askConfirm('Poista tuonti', `Poistetaanko "${imp.name}" rankingista? Ranking lasketaan uudelleen ilman sitä. Pelaajat, joilla ei ole muita tapahtumia, poistetaan.`, 'Poista', true))) return;
+          if (!(await askConfirm('Poista tuonti', `Poistetaanko "${imp.name}" rankingista? Ranking lasketaan uudelleen ilman sitä. Pelaajat, heidän nimensä, nimimerkkinsä ja DUPR-lukunsa säilyvät.`, 'Poista', true))) return;
           try { await deleteImport(iid); api.close(); toast('Tuonti poistettu'); } catch (e) { toast(errMsg(e), 'error'); }
         };
       });
@@ -1533,17 +1573,10 @@
         };
       });
     }
+    // Poistaa vain tuonnin (sen erät, tasot ja sijat). Pelaajat, nimet, nimimerkit, aliakset ja DUPR säilyvät,
+    // vaikka pelaajalle ei jäisi yhtään tapahtumaa.
     async function deleteImport(iid) {
-      const imps = S.data.imports || {};
-      const imp = imps[iid];
-      const pids = rkImportPids(imp);
-      const updates = { ['imports/' + iid]: null };
-      const stillUsed = new Set();
-      Object.keys(imps).forEach(id => { if (id !== iid) rkImportPids(imps[id]).forEach(p => stillUsed.add(p)); });
-      const gone = pids.filter(p => !stillUsed.has(p) && !rkDupr(registry(), p));
-      gone.forEach(p => { updates['players/' + p] = null; });
-      Object.entries(S.data.aliases || {}).forEach(([k, v]) => { if (gone.includes(v)) updates['aliases/' + k] = null; });
-      await writeRanking(updates);
+      await writeRanking({ ['imports/' + iid]: null });
     }
 
     // ----- Hallinta / Jaa -----
