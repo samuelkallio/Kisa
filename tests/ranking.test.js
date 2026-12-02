@@ -13,9 +13,9 @@ function block(file, start, end) {
   return src.slice(a, b);
 }
 const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList })', {});
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('index.html', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
-  ';({ computeRatings, computeInitialCourts })', {});
+  ';({ computeRatings, computeInitialCourts, computeOverallStandings })', {});
 
 function rng(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
 function kisaEvent(names, seed, createdAt = '2026-11-01T16:00:00Z') {
@@ -270,3 +270,33 @@ test('wo-erä liikuttaa tasoa kuin pistesuhde 0,6 eikä kuin 1–0', () => {
   assert.ok(Math.abs(wo - pts) < 1e-9, `${wo} vs ${pts}`);
   assert.ok(crush > wo * 2);
 });
+
+test('Sija tapahtumassa: Kisa-tuonti vastaa Kisan loppusijoitusta, ei ranking-sijaa', () => {
+  const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
+  const ev = kisaEvent(names, 11);
+  const kisaOrder = K.computeOverallStandings(ev).map(r => r.name);
+  const imp = Object.assign(R.rkFromKisaEvent(ev), { id: 'i1', source: 'kisa' });
+  const ep = R.rkEventPlaces(imp, R.rkParams({}));
+  assert.equal(ep.total, names.length);
+  same(names.slice().sort((a, b) => ep.place[a] - ep.place[b]), JSON.parse(JSON.stringify(kisaOrder)));
+  // Aiempi tapahtuma muuttaa ranking-sijoja, mutta ei tämän tapahtuman sijoja
+  const ev0 = kisaEvent(names, 3, '2026-10-01T16:00:00Z');
+  const ranking = { players: Object.fromEntries(names.map(n => [n, { name: n }])), imports: {
+    i0: Object.assign(R.rkFromKisaEvent(ev0), { source: 'kisa' }), i1: Object.assign(R.rkFromKisaEvent(ev), { source: 'kisa' }) } };
+  const comp = R.rkCompute(ranking);
+  same(comp.results.i1.place, JSON.parse(JSON.stringify(ep.place)));
+  assert.equal(comp.results.i1.placeTotal, names.length);
+  const h = comp.players.A.history.find(x => x.iid === 'i1');
+  assert.equal(h.place, ep.place.A);
+});
+
+test('Sija tapahtumassa: sijoitus- ja tasotuonti, tasasijat', () => {
+  const P = R.rkParams({});
+  const pl = R.rkEventPlaces({ source: 'placement', places: { a: 2, b: 1, c: 2, d: 4 } }, P);
+  same(pl.place, { b: 1, a: 2, c: 2, d: 4 }); assert.equal(pl.total, 4);
+  const lv = R.rkEventPlaces({ source: 'levels', levels: { a: 1100, b: 1250, c: 1100 } }, P);
+  same(lv.place, { b: 1, a: 2, c: 2 });
+  const gm = R.rkEventPlaces({ source: 'games', games: [{ t1: ['a', 'b'], t2: ['c', 'd'], a: 21, b: 10 }] }, P);
+  assert.equal(gm.place.a, 1); assert.equal(gm.place.b, 1); assert.equal(gm.place.c, 3); assert.equal(gm.place.d, 3);
+});
+
