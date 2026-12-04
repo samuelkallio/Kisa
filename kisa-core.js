@@ -1,0 +1,967 @@
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 4.10.0).
+// Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
+// määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
+// käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
+// Testit (tests/load-logic.js) lukevat PURE-LOGIC-START/END-merkkien välisen osan suoraan tästä tiedostosta,
+// joten sen sisällä ei saa käyttää DOMia eikä tämän tiedoston muita osia (vain LOCAL_LATENCY annetaan).
+'use strict';
+
+    // ============================================================
+    // ASETUKSET
+    // ============================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyCh1kTTHGf5cgwT1ybPsTFE8LUniaKjkU8",
+      authDomain: "kisa-1a5b7.firebaseapp.com",
+      databaseURL: "https://kisa-1a5b7-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "kisa-1a5b7",
+      storageBucket: "kisa-1a5b7.firebasestorage.app",
+      messagingSenderId: "305285451356",
+      appId: "1:305285451356:web:1073e301fca718d273a099"
+    };
+
+    const OP_TIMEOUT_MS = 12000;
+    const URL_PARAMS = new URLSearchParams(window.location.search);
+    const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
+      (URL_PARAMS.get('local') !== '0' && ['localhost', '127.0.0.1', '[::1]', ''].includes(window.location.hostname));
+    const LOCAL_LATENCY = Number(URL_PARAMS.get('latency')) || 0;
+
+    // ==== PURE-LOGIC-START
+    const MAX_POINT_DIFF = 5;
+    const ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function teamStr(arr) { return (arr || []).map(esc).join(' &amp; '); }
+
+    // Firebase-avaimet: pelaajien nimet koodataan, jotta . $ # [ ] / % eivät riko tallennusta
+    const FORBIDDEN_KEY_RE = /[%.$#\[\]\/\u0000-\u001f\u007f]/g;
+    function encKey(s) { return String(s).replace(FORBIDDEN_KEY_RE, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')); }
+    function decKey(s) { return String(s).replace(/%([0-9a-fA-F]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16))); }
+    function encodeMap(o) { const r = {}; Object.keys(o || {}).forEach(k => { r[encKey(k)] = o[k]; }); return r; }
+    function decodeMap(o) { const r = {}; Object.keys(o || {}).forEach(k => { r[decKey(k)] = o[k]; }); return r; }
+    function getRestState(d) { return { restCounts: decodeMap(d && d.restCounts), lastRestCycle: decodeMap(d && d.lastRestCycle) }; }
+
+    function playerNameError(n) {
+      if (!n) return 'Pelaajan nimi on tyhjä.';
+      if (n.length > 30) return `Nimi "${n}" on liian pitkä (enintään 30 merkkiä).`;
+      if (n in {}) return `Nimi "${n}" ei ole sallittu.`;
+      if (/[\u0000-\u001f\u007f]/.test(n)) return `Nimessä "${n}" on kiellettyjä merkkejä.`;
+      return null;
+    }
+
+    function isValidPlayerCount(n) {
+      if (!Number.isInteger(n) || n < 4) return false;
+      const N = Math.floor(n / 4);
+      return (n - 4 * N) <= N;
+    }
+
+    // Kenttäkoot annetulle pelaajamäärälle; suosii aiempia 5 pelaajan kenttiä (pref)
+    function sizesForCount(n, prefSizes = []) {
+      if (!isValidPlayerCount(n)) return null;
+      const N = Math.floor(n / 4), k = n - 4 * N;
+      const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => {
+        const pa = prefSizes[a] === 5 ? 0 : 1, pb = prefSizes[b] === 5 ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return b - a;
+      });
+      const five = new Set(order.slice(0, k));
+      return Array.from({ length: N }, (_, i) => five.has(i) ? 5 : 4);
+    }
+
+    function generateId() { let id = ''; for (let i = 0; i < 5; i++) id += ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]; return id; }
+    function normalizeCode(s) { return String(s || '').trim().toUpperCase().replace(/\s+/g, ''); }
+    function isValidCodeFormat(s) { return /^[A-Z0-9]{3,20}$/.test(s); }
+    function capDiff(d) { return Math.sign(d) * Math.min(MAX_POINT_DIFF, Math.abs(d)); }
+    function getCourtResult(eventData, r, c) { const rd = eventData?.rounds?.[r]; if (!rd || !rd.results) return null; return rd.results[c] || null; }
+    function getRoundPairing(court, r) { return court?.rounds?.[r] || null; }
+
+    // ---------- Kenttien ja taukojen logiikka ----------
+    function getCombinations(arr, k) {
+      if (k === 0) return [[]];
+      if (k < 0 || arr.length < k) return [];
+      const [first, ...rest] = arr;
+      const withFirst = getCombinations(rest, k - 1).map(c => [first, ...c]);
+      const withoutFirst = getCombinations(rest, k);
+      return [...withFirst, ...withoutFirst];
+    }
+
+    function selectRestersForCycle(players, restCounts, lastRestCycle, lastCompletedCycleIndex) {
+      const available = players.filter(p => (lastRestCycle[p] ?? -1000) !== lastCompletedCycleIndex);
+      const recently = players.filter(p => (lastRestCycle[p] ?? -1000) === lastCompletedCycleIndex);
+      const sortFn = (a, b) => {
+        const ca = restCounts[a] || 0, cb = restCounts[b] || 0;
+        if (ca !== cb) return ca - cb;
+        const la = lastRestCycle[a] ?? -1000, lb = lastRestCycle[b] ?? -1000;
+        if (la !== lb) return la - lb;
+        return players.indexOf(a) - players.indexOf(b);
+      };
+      available.sort(sortFn);
+      recently.sort(sortFn);
+      return [...available, ...recently].slice(0, 3);
+    }
+
+    function generateCourtRounds4p(players) {
+      const [a, b, c, d] = players;
+      return [
+        { roundIndex: 0, team1: [a, d], team2: [b, c], resting: null },
+        { roundIndex: 1, team1: [a, c], team2: [b, d], resting: null },
+        { roundIndex: 2, team1: [a, b], team2: [c, d], resting: null }
+      ];
+    }
+
+    function generateCourtRounds5p(players, resters) {
+      const [r0, r1, r2] = resters;
+      const non = players.filter(p => !resters.includes(p));
+      const [A, B] = non;
+      return [
+        { roundIndex: 0, team1: [A, r2], team2: [B, r1], resting: r0 },
+        { roundIndex: 1, team1: [A, r0], team2: [B, r2], resting: r1 },
+        { roundIndex: 2, team1: [A, B], team2: [r0, r1], resting: r2 }
+      ];
+    }
+
+    function makeCourt(i, players, restCounts, lastRestCycle, lastCompletedCycleIndex) {
+      let rounds, resters = [];
+      if (players.length === 5) {
+        resters = selectRestersForCycle(players, restCounts, lastRestCycle, lastCompletedCycleIndex);
+        rounds = generateCourtRounds5p(players, resters);
+      } else {
+        rounds = generateCourtRounds4p(players);
+      }
+      return { courtIndex: i, courtNumber: i + 1, players, rounds, resters };
+    }
+
+    function computeInitialCourts(playerNames, restCounts = {}, lastRestCycle = {}, lastCompletedCycleIndex = -1) {
+      const n = playerNames.length;
+      let remaining = n;
+      const sizes = [];
+      while (remaining > 0) {
+        if (remaining % 4 === 0) { sizes.push(4); remaining -= 4; }
+        else { sizes.push(5); remaining -= 5; }
+      }
+      sizes.reverse();
+      const courts = [];
+      let idx = 0;
+      for (let i = 0; i < sizes.length; i++) {
+        const players = playerNames.slice(idx, idx + sizes[i]);
+        idx += sizes[i];
+        courts.push(makeCourt(i, players, restCounts, lastRestCycle, lastCompletedCycleIndex));
+      }
+      return courts;
+    }
+
+    // Pelaajalista kenttiin annetuilla koilla; muuttumattomien kenttien erät ja taukovuorot säilytetään
+    function buildCourtsFromSizes(list, sizes, restState, lastCompletedCycleIndex, oldCourts = []) {
+      let idx = 0;
+      const courts = [], reused = [];
+      sizes.forEach((size, i) => {
+        const players = list.slice(idx, idx + size);
+        idx += size;
+        const old = oldCourts[i];
+        const same = !!old && old.players.length === size && (old.rounds || []).length === 3 &&
+          old.players.every(p => players.includes(p));
+        if (same) {
+          courts.push({ courtIndex: i, courtNumber: i + 1, players, rounds: old.rounds, resters: old.resters || [] });
+        } else {
+          courts.push(makeCourt(i, players, restState.restCounts, restState.lastRestCycle, lastCompletedCycleIndex));
+        }
+        reused.push(same);
+      });
+      return { courts, reused };
+    }
+
+    // sizes: järjestäjän vapaasti muodostama kenttäjako (jokaisella kentällä 4 tai 5); ilman sitä koot lasketaan
+    function planPlayerChanges(d, list, sizesIn) {
+      const oldCourts = d.courts || [];
+      const sizes = sizesIn ? (validCourtSizes(sizesIn) && sizesIn.reduce((a, b) => a + b, 0) === list.length ? sizesIn : null)
+        : sizesForCount(list.length, oldCourts.map(c => c.players.length));
+      if (!sizes) return null;
+      const lastCompleted = (d.previousCycles || []).length - 1;
+      const { courts, reused } = buildCourtsFromSizes(list, sizes, getRestState(d), lastCompleted, oldCourts);
+      const oldRounds = d.rounds || [];
+      const rounds = [0, 1, 2].map(r => ({ roundIndex: r, results: {} }));
+      const resetCourts = [];
+      courts.forEach((nc, i) => {
+        const oc = oldCourts[i];
+        if (!oc) return;
+        let hadResults = false;
+        for (let r = 0; r < 3; r++) {
+          const oldRes = oldRounds[r]?.results?.[oc.courtIndex];
+          if (!oldRes) continue;
+          hadResults = true;
+          if (reused[i]) rounds[r].results[nc.courtIndex] = oldRes;
+        }
+        if (hadResults && !reused[i]) resetCourts.push(nc.courtNumber);
+      });
+      return { courts, rounds, resetCourts };
+    }
+
+    // Rajasiirrot: palauttaa uudet listat ja siirtyneet pelaajat
+    function boundaryExchangePlayers(oldCourts, standings) {
+      const N = oldCourts.length;
+      const rank = {};
+      standings.forEach((s, i) => { rank[s.name] = i; });
+      const sends = oldCourts.map(() => []);
+      const receives = oldCourts.map(() => []);
+      const moved = new Set();
+      for (let i = 0; i < N - 1; i++) {
+        const upper = oldCourts[i], lower = oldCourts[i + 1];
+        const both5p = upper.players.length === 5 && lower.players.length === 5;
+        const count = both5p ? 2 : 1;
+        const upS = [...upper.players].sort((a, b) => (rank[a] ?? 999) - (rank[b] ?? 999));
+        const loS = [...lower.players].sort((a, b) => (rank[a] ?? 999) - (rank[b] ?? 999));
+        const drops = upS.slice(-count);
+        const rises = loS.slice(0, count);
+        sends[i].push(...drops); receives[i + 1].push(...drops);
+        sends[i + 1].push(...rises); receives[i].push(...rises);
+        drops.forEach(p => moved.add(p)); rises.forEach(p => moved.add(p));
+      }
+      const lists = oldCourts.map((c, i) => {
+        const remaining = c.players.filter(p => !sends[i].includes(p));
+        return [...remaining, ...receives[i]];
+      });
+      return { lists, moved };
+    }
+
+    // seed: (vanha kenttä, sija kentällä) -> vertailukelpoinen järjestys; moved-pelaajia ei siirretä uudelleen jos on vaihtoehto
+    function rebalanceCourtSizes(lists, targetSizes, seed, moved = new Set()) {
+      const N = lists.length;
+      const working = lists.map(l => [...l]);
+      const deltas = targetSizes.map((t, i) => t - working[i].length);
+      const byBest = (a, b) => (seed[a] ?? 1e9) - (seed[b] ?? 1e9);
+      const pick = (pool, count, fromBest) => {
+        const stay = pool.filter(p => !moved.has(p)).sort(byBest);
+        const mv = pool.filter(p => moved.has(p)).sort(byBest);
+        const ordered = fromBest ? [...stay, ...mv] : [...stay.reverse(), ...mv.reverse()];
+        return ordered.slice(0, count);
+      };
+      for (let i = 0; i < N - 1; i++) {
+        if (deltas[i] > 0) {
+          const need = deltas[i];
+          const toMove = pick(working[i + 1], need, true);
+          working[i + 1] = working[i + 1].filter(p => !toMove.includes(p));
+          working[i].push(...toMove);
+          deltas[i] -= need; deltas[i + 1] += need;
+        } else if (deltas[i] < 0) {
+          const excess = -deltas[i];
+          const toMove = pick(working[i], excess, false);
+          working[i] = working[i].filter(p => !toMove.includes(p));
+          working[i + 1].push(...toMove);
+          deltas[i] += excess; deltas[i + 1] -= excess;
+        }
+      }
+      return working;
+    }
+
+    function determineTargetSizes(exchangedLists, N, seed, moved, restCounts, lastRestCycle, lastCompletedCycleIndex) {
+      const n = exchangedLists.reduce((s, l) => s + l.length, 0);
+      const k = n - 4 * N;
+      if (k <= 0) return Array(N).fill(4);
+      if (k >= N) return Array(N).fill(5);
+      const combos = getCombinations(Array.from({ length: N }, (_, i) => i), k);
+      let bestScore = -Infinity, bestSizes = null;
+      for (const combo of combos) {
+        const is5p = new Set(combo);
+        const targetSizes = Array.from({ length: N }, (_, i) => is5p.has(i) ? 5 : 4);
+        const rebalanced = rebalanceCourtSizes(exchangedLists, targetSizes, seed, moved);
+        let score = 0, tiebreak = 0, hardViolations = 0;
+        for (let i = 0; i < N; i++) {
+          if (!is5p.has(i)) continue;
+          const players = rebalanced[i];
+          score += players.filter(p => !restCounts[p] || restCounts[p] === 0).length * 100;
+          const hardOkCount = players.filter(p => (lastRestCycle[p] ?? -1000) !== lastCompletedCycleIndex).length;
+          hardViolations += Math.max(0, 3 - hardOkCount);
+          for (const p of players) tiebreak -= (lastRestCycle[p] ?? -1);
+        }
+        score -= hardViolations * 10000;
+        const total = score + tiebreak * 0.001;
+        if (total > bestScore) { bestScore = total; bestSizes = targetSizes; }
+      }
+      return bestSizes || Array.from({ length: N }, (_, i) => i >= N - k ? 5 : 4);
+    }
+
+    function computeNextCycle(eventData) {
+      const lastCompletedCycleIndex = (eventData.previousCycles || []).length;
+      const standings = computeStandings(eventData);
+      const rankMap = {};
+      standings.forEach((s, i) => { rankMap[s.name] = i; });
+
+      const rs = getRestState(eventData);
+      const restCounts = { ...rs.restCounts };
+      const lastRestCycle = { ...rs.lastRestCycle };
+      (eventData.courts || []).forEach(court => {
+        (court.rounds || []).forEach(round => {
+          if (round.resting) {
+            restCounts[round.resting] = (restCounts[round.resting] || 0) + 1;
+            lastRestCycle[round.resting] = lastCompletedCycleIndex;
+          }
+        });
+      });
+
+      const { lists: exchangedLists, moved } = boundaryExchangePlayers(eventData.courts, standings);
+      const N = eventData.courts.length;
+      const seed = {};
+      eventData.courts.forEach((c, ci) => {
+        [...c.players].sort((a, b) => (rankMap[a] ?? 999) - (rankMap[b] ?? 999)).forEach((p, i) => { seed[p] = ci * 1000 + i; });
+      });
+      const targetSizes = determineTargetSizes(exchangedLists, N, seed, moved, restCounts, lastRestCycle, lastCompletedCycleIndex);
+      const rebalanced = rebalanceCourtSizes(exchangedLists, targetSizes, seed, moved);
+      const newCourts = rebalanced.map((players, i) => makeCourt(i, players, restCounts, lastRestCycle, lastCompletedCycleIndex));
+      return { courts: newCourts, restCounts, lastRestCycle };
+    }
+
+    // ---------- Tilastot ja luokitus ----------
+    // Luokitus on koko tapahtuman pelitulosten pienimmän neliösumman/logistinen malli: jokaisella pelaajalla on taso,
+    // pelin odotettu pistesuhde riippuu joukkueiden tasojen erotuksesta. Tasapeli = pistesuhde 0,5. Huomioi parit ja vastustajat.
+    const RATING_K = 0.35, RATING_ITERS = 300, RATING_STEP = 0.8, RATING_LAMBDA = 0.02;
+    const SEED_PRIOR_C = 0.5, SEED_PRIOR_LAMBDA = 0.5;
+
+    function qnormApprox(p) {
+      const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+      const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+      const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+      const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+      const pl = 0.02425;
+      if (p < pl) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+      if (p > 1 - pl) { const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+      const q = p - 0.5, r = q * q;
+      return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+    }
+
+    // Aloitustaso (luokituksen yksikköinä). Alkujärjestys (vahvin ensin) muutetaan normaalijakauman kvantiileiksi.
+    // seedByCourt: saman aloituskentän pelaajat saavat saman tason (kentän pelaajien keskiarvo), koska kentän sisäistä
+    // paremmuutta ei alussa tiedetä. Kenttien välinen ero säilyy. Aloituskentät = ensimmäisen kierroksen kenttäjako.
+    function startLevelMap(eventData) {
+      const m = {};
+      if (!eventData) return m;
+      if (eventData.seedByCourt) {
+        const lv = levelPriorMap(eventData);
+        if (lv) return lv;
+        const first = (eventData.previousCycles || [])[0];
+        const courts = ((first && first.courts) || eventData.courts || []).slice().sort((a, b) => a.courtNumber - b.courtNumber);
+        const order = [];
+        courts.forEach(c => (c.players || []).forEach(p => { if (!order.includes(p)) order.push(p); }));
+        if (order.length < 2) return m;
+        const q = i => SEED_PRIOR_C * qnormApprox(1 - (i + 0.5) / order.length);
+        let i = 0;
+        courts.forEach(c => {
+          const ps = (c.players || []).filter(p => m[p] === undefined);
+          if (!ps.length) return;
+          let sum = 0;
+          ps.forEach(() => { sum += q(i++); });
+          ps.forEach(p => { m[p] = sum / ps.length; });
+        });
+        return m;
+      }
+      const order = eventData.seedOrder;
+      if (!Array.isArray(order) || order.length < 2) return m;
+      order.forEach((p, i) => { m[p] = SEED_PRIOR_C * qnormApprox(1 - (i + 0.5) / order.length); });
+      return m;
+    }
+
+    // Järjestäjän antamat aloitustasot (startLevels) luokituksen yksiköiksi. Tasojen asteikko on vapaa (1–10, 1200 …),
+    // joten tasot standardoidaan tapahtuman sisällä (keskiarvo 0) ja skaalataan samaan hajontaan kuin kenttäjärjestyksestä
+    // johdettu aloitustaso. Pelaaja ilman tasoa saa aloituskenttänsä muiden pelaajien aloitustasojen keskiarvon; jos kenenkään
+    // kentällä ei ole tasoa, käytetään kentän järjestykseen perustuvaa tasoa. null = tasoja ei ole käytettävissä (alle 2 eri tasoa).
+    const LEVEL_Z_CAP = 2.5, LEVEL_WITHIN_W = 0.5;
+    function levelPriorMap(eventData) {
+      const raw = decodeMap(eventData && eventData.startLevels);
+      const first = (eventData.previousCycles || [])[0];
+      const courts = ((first && first.courts) || eventData.courts || []).slice().sort((a, b) => a.courtNumber - b.courtNumber);
+      const order = [];
+      courts.forEach(c => (c.players || []).forEach(p => { if (!order.includes(p)) order.push(p); }));
+      (eventData.playerNames || []).forEach(p => { if (!order.includes(p)) order.push(p); });
+      const given = order.filter(p => typeof raw[p] === 'number' && Number.isFinite(raw[p]));
+      if (given.length < 2 || order.length < 2) return null;
+      const mean = given.reduce((a, p) => a + raw[p], 0) / given.length;
+      const sd = Math.sqrt(given.reduce((a, p) => a + (raw[p] - mean) ** 2, 0) / given.length);
+      if (!(sd > 1e-9)) return null;
+      // kenttäjärjestyksen kvantiiliarvojen hajonta (sama kuin vanhassa aloitustasossa)
+      const qs = order.map((_, i) => SEED_PRIOR_C * qnormApprox(1 - (i + 0.5) / order.length));
+      const qm = qs.reduce((a, b) => a + b, 0) / qs.length;
+      const qsd = Math.sqrt(qs.reduce((a, b) => a + (b - qm) ** 2, 0) / qs.length);
+      const m = {};
+      given.forEach(p => { m[p] = qsd * Math.max(-LEVEL_Z_CAP, Math.min(LEVEL_Z_CAP, (raw[p] - mean) / sd)); });
+      // Puuttuvat: kentän muiden (tasollisten) keskiarvo; jos kentällä ei ole yhtään tasoa, kentän järjestystaso
+      let i = 0;
+      const placed = new Set();
+      courts.forEach(c => {
+        const ps = (c.players || []).filter(p => !placed.has(p));
+        ps.forEach(p => placed.add(p));
+        const withLv = ps.filter(p => m[p] !== undefined);
+        let qsum = 0;
+        ps.forEach(() => { qsum += qs[i++] || 0; });
+        const fill = withLv.length ? withLv.reduce((a, p) => a + m[p], 0) / withLv.length : (ps.length ? qsum / ps.length : 0);
+        ps.forEach(p => { if (m[p] === undefined) m[p] = fill; });
+        // Kentän sisäiset erot puolella painolla (LEVEL_WITHIN_W): kenttien väliset erot säilyvät, mutta kentän sisällä
+        // tulokset ratkaisevat. Simulaatio: kentän parhaat tulokset tehnyt matalimman tason pelaaja voittaa kentän ~85 % (täysi paino ~70 %).
+        if (LEVEL_WITHIN_W !== 1 && ps.length) {
+          const cm = ps.reduce((a, p) => a + m[p], 0) / ps.length;
+          ps.forEach(p => { m[p] = cm + LEVEL_WITHIN_W * (m[p] - cm); });
+        }
+      });
+      order.forEach(p => { if (m[p] === undefined) m[p] = 0; });
+      return m;
+    }
+
+    // Aloitustaso kevyeksi lähtöarvoksi luokitukselle (ellei lähtötieto ole pois käytöstä)
+    function seedPriorOf(eventData) {
+      if (!eventData || eventData.useSeedPrior === false) return null;
+      const pr = startLevelMap(eventData);
+      return Object.keys(pr).length ? pr : null;
+    }
+
+    // Kaikki pelatut pelit: aiemmat kierrokset + käynnissä oleva (valinnaisesti vain erään maxRound asti)
+    function collectGames(eventData, opts = {}) {
+      const g = [];
+      const add = (courts, rounds, maxRound, cycle) => {
+        (rounds || []).forEach((round, rIdx) => {
+          if (maxRound !== undefined && rIdx > maxRound) return;
+          (courts || []).forEach(court => {
+            const res = round && round.results && round.results[court.courtIndex];
+            const pair = getRoundPairing(court, rIdx);
+            if (!res || !pair) return;
+            g.push({ t1: pair.team1 || [], t2: pair.team2 || [], a: Number(res.team1Score), b: Number(res.team2Score), cycle });
+          });
+        });
+      };
+      if (!opts.currentOnly) (eventData.previousCycles || []).forEach((c, i) => add(c.courts, c.rounds, undefined, i));
+      add(eventData.courts, eventData.rounds, opts.maxRound, (eventData.previousCycles || []).length);
+      return g;
+    }
+
+    function computeRatings(eventData, opts = {}) {
+      const games = collectGames(eventData, opts);
+      const names = new Set(eventData.playerNames || []);
+      games.forEach(x => { x.t1.concat(x.t2).forEach(p => names.add(p)); });
+      const prior = opts.noPrior ? null : seedPriorOf(eventData);
+      const r = {}, pr = {};
+      names.forEach(p => { pr[p] = prior && prior[p] !== undefined ? prior[p] : 0; r[p] = pr[p]; });
+      if (!games.length) return r;
+      const lam = prior ? SEED_PRIOR_LAMBDA : RATING_LAMBDA;
+      for (let it = 0; it < RATING_ITERS; it++) {
+        const gr = {};
+        names.forEach(p => { gr[p] = -lam * (r[p] - pr[p]); });
+        games.forEach(x => {
+          const dd = x.t1.reduce((q, p) => q + (r[p] || 0), 0) - x.t2.reduce((q, p) => q + (r[p] || 0), 0);
+          const tot = x.a + x.b;
+          const y = tot > 0 ? x.a / tot : 0.5;
+          const e = 1 / (1 + Math.exp(-RATING_K * dd));
+          const er = y - e;
+          x.t1.forEach(p => { gr[p] += er; }); x.t2.forEach(p => { gr[p] -= er; });
+        });
+        names.forEach(p => { r[p] += RATING_STEP * gr[p]; });
+      }
+      return r;
+    }
+    function ratingLabel(r) { return Math.round(1000 + 100 * (r || 0)); }
+
+    function gameStats(games, names) {
+      const st = {};
+      names.forEach(p => { st[p] = { wins: 0, ties: 0, losses: 0, played: 0, pf: 0, pa: 0 }; });
+      games.forEach(x => {
+        const w1 = x.a > x.b ? 1 : (x.a === x.b ? 0.5 : 0);
+        const upd = (team, sc, opp, w) => team.forEach(p => {
+          if (!st[p]) st[p] = { wins: 0, ties: 0, losses: 0, played: 0, pf: 0, pa: 0 };
+          const q = st[p]; q.played++; q.pf += sc; q.pa += opp;
+          if (w === 1) q.wins++; else if (w === 0) q.losses++; else q.ties++;
+        });
+        upd(x.t1, x.a, x.b, w1); upd(x.t2, x.b, x.a, 1 - w1);
+      });
+      return st;
+    }
+    function statsRow(name, q, rating) {
+      const tot = q.pf + q.pa;
+      return {
+        name, rating, wins: q.wins, ties: q.ties, losses: q.losses, played: q.played,
+        winRate: q.played ? (q.wins + 0.5 * q.ties) / q.played : 0,
+        share: tot > 0 ? q.pf / tot : 0.5,
+        pointsFor: q.pf, pointsAgainst: q.pa,
+        pointDiffSum: q.pf - q.pa,
+        avgPointDiff: q.played ? (q.pf - q.pa) / q.played : 0
+      };
+    }
+    function sortByRating(rows, order) {
+      const idx = {}; (order || []).forEach((p, i) => { idx[p] = i; });
+      rows.sort((a, b) => {
+        if (Math.abs(b.rating - a.rating) > 1e-9) return b.rating - a.rating;
+        if (Math.abs(b.winRate - a.winRate) > 1e-9) return b.winRate - a.winRate;
+        if (Math.abs(b.share - a.share) > 1e-9) return b.share - a.share;
+        return (idx[a.name] ?? 1e9) - (idx[b.name] ?? 1e9);
+      });
+      return rows;
+    }
+
+    // Käynnissä olevan kierroksen tilasto (V/T/H, pistesuhde) + luokitus koko tapahtumasta. Järjestys = luokitus.
+    // Tämän järjestyksen perusteella ratkaistaan kenttäkohtaiset nousijat ja putoajat.
+    function computeStandings(eventData) {
+      const names = Array.from(new Set((eventData.playerNames || []).concat(
+        (eventData.courts || []).flatMap(c => c.players || []))));
+      const rating = computeRatings(eventData);
+      const st = gameStats(collectGames(eventData, { currentOnly: true }), names);
+      const rows = names.map(p => statsRow(p, st[p] || { wins: 0, ties: 0, losses: 0, played: 0, pf: 0, pa: 0 }, rating[p] || 0));
+      return sortByRating(rows, eventData.playerNames);
+    }
+
+    // Koko tapahtuman tilasto kentittäin (live). upToEräIdx: lasketaan vain tämän erän asti (erä-kohtainen kehitys).
+    function computeEventStandingsByCourt(eventData, upToEräIdx) {
+      const names = Array.from(new Set((eventData.playerNames || []).concat(
+        (eventData.courts || []).flatMap(c => c.players || []))));
+      const opts = upToEräIdx !== undefined ? { maxRound: upToEräIdx } : {};
+      const rating = computeRatings(eventData, opts);
+      const st = gameStats(collectGames(eventData, opts), names);
+      const courtOf = {};
+      (eventData.courts || []).forEach(c => (c.players || []).forEach(p => { courtOf[p] = c.courtNumber; }));
+      const byCourt = {};
+      names.forEach(p => {
+        const cNum = courtOf[p] || 999;
+        (byCourt[cNum] = byCourt[cNum] || []).push(Object.assign(
+          statsRow(p, st[p] || { wins: 0, ties: 0, losses: 0, played: 0, pf: 0, pa: 0 }, rating[p] || 0), { court: cNum }));
+      });
+      Object.keys(byCourt).forEach(k => sortByRating(byCourt[k], eventData.playerNames));
+      return byCourt;
+    }
+
+    // Koko tapahtuman yleisluokitus (kaikki pelaajat, paras ensin)
+    function computeOverallStandings(eventData) {
+      const names = Array.from(new Set((eventData.playerNames || []).concat(
+        (eventData.courts || []).flatMap(c => c.players || []))));
+      const rating = computeRatings(eventData);
+      const st = gameStats(collectGames(eventData), names);
+      const courtOf = {};
+      (eventData.courts || []).forEach(c => (c.players || []).forEach(p => { courtOf[p] = c.courtNumber; }));
+      const rows = names.map(p => Object.assign(statsRow(p, st[p], rating[p] || 0), { court: courtOf[p] || null }));
+      return sortByRating(rows, eventData.playerNames);
+    }
+
+    // Ennustettu siirto: nimi -> kenttänumero seuraavalla kierroksella (null jos ei vielä tuloksia)
+    function projectedCourtMap(eventData) {
+      if (!eventData || !eventData.courts || !eventData.courts.length) return null;
+      const any = (eventData.rounds || []).some(r => r && r.results && Object.keys(r.results).length > 0);
+      if (!any) return null;
+      try {
+        const { courts } = computeNextCycle(eventData);
+        const m = {};
+        courts.forEach(c => c.players.forEach(p => { m[p] = c.courtNumber; }));
+        return m;
+      } catch (e) { return null; }
+    }
+
+    // Pelaajan taukojen lukumäärä: päättyneet kierrokset + käynnissä olevan kierroksen jo pelatut erät
+    function computeRestCountsLive(eventData) {
+      const rc = {};
+      (eventData.previousCycles || []).forEach(c => (c.courts || []).forEach(court => (court.rounds || []).forEach(r => {
+        if (r && r.resting) rc[r.resting] = (rc[r.resting] || 0) + 1;
+      })));
+      (eventData.courts || []).forEach(court => (court.rounds || []).forEach((r, rIdx) => {
+        if (r && r.resting && eventData.rounds && eventData.rounds[rIdx] && eventData.rounds[rIdx].results && eventData.rounds[rIdx].results[court.courtIndex]) rc[r.resting] = (rc[r.resting] || 0) + 1;
+      }));
+      return rc;
+    }
+    // Aloitustaso näytettäväksi, vaikka lähtötieto ei olisi käytössä luokituksessa
+    function seedRatingMap(eventData) { return startLevelMap(eventData); }
+
+    function recordStr(s) {
+      if (s.ties === undefined && s.losses === undefined) return `${s.wins}/${s.played}`;
+      return `${s.wins}–${s.ties || 0}–${s.losses || 0}`;
+    }
+
+    function computePlacementProgression(eventData) {
+      const { playerNames } = eventData;
+      const result = {};
+      (playerNames || []).forEach(p => { result[p] = [null, null, null]; });
+      for (let eräIdx = 0; eräIdx < 3; eräIdx++) {
+        if (!hasAnyEräResults(eventData, eräIdx)) continue;
+        const byCourt = computeEventStandingsByCourt(eventData, eräIdx);
+        Object.values(byCourt).forEach(courtPlayers => {
+          if (!Array.isArray(courtPlayers)) return;
+          courtPlayers.forEach((s, i) => { if (result[s.name]) result[s.name][eräIdx] = i + 1; });
+        });
+      }
+      return result;
+    }
+
+    function hasAnyEräResults(eventData, eräIdx) {
+      const round = eventData?.rounds?.[eräIdx];
+      if (!round?.results) return false;
+      return Object.keys(round.results).length > 0;
+    }
+
+    function isCycleComplete(eventData) {
+      if (!eventData || !eventData.rounds || !eventData.courts) return false;
+      if (eventData.courts.length === 0) return false;
+      for (let r = 0; r < 3; r++) {
+        const round = eventData.rounds[r];
+        if (!round || !round.results) return false;
+        for (const court of eventData.courts) {
+          if (!round.results[court.courtIndex]) return false;
+        }
+      }
+      return true;
+    }
+
+    function computeRoundStatus(data) {
+      if (!data || !data.courts || !data.rounds) return { totalEntered: 0, total: 0, currentRound: 1, completed: false, hasAny: false };
+      const numCourts = data.courts.length;
+      const total = 3 * numCourts;
+      let totalEntered = 0, currentRound = 3, completed = true;
+      for (let r = 0; r < 3; r++) {
+        let roundEntered = 0;
+        for (const court of data.courts) {
+          if (data.rounds[r]?.results?.[court.courtIndex]) { roundEntered++; totalEntered++; }
+        }
+        if (roundEntered < numCourts) { if (completed) currentRound = r + 1; completed = false; }
+      }
+      return { totalEntered, total, currentRound, completed, hasAny: totalEntered > 0 };
+    }
+
+    // ---------- Paikallinen tietokanta (localStorage) ----------
+    // Jäljittelee Firebase Realtime Databasen käyttäytymistä: tyhjät objektit/taulukot
+    // katoavat, kielletyt avaimet aiheuttavat virheen, numeroavaimiset objektit palaavat taulukoina.
+    function createLocalBackend() {
+      const KEY = 'APPL_localdb';
+      const LOCAL_UID = 'local-user';
+      const listeners = new Set();
+      const BAD_KEY = /[.$#\[\]\/]/;
+      // Serialisoi luku-muokkaus-kirjoitus -kierrokset välilehtien välillä (kuten Firebasen atomiset kirjoitukset)
+      const withLock = (fn) => (typeof navigator !== 'undefined' && navigator.locks && window.isSecureContext)
+        ? navigator.locks.request('APPL_localdb_lock', async () => fn())
+        : Promise.resolve().then(fn);
+      const delay = () => LOCAL_LATENCY > 0 ? new Promise(r => setTimeout(r, LOCAL_LATENCY)) : null;
+
+      function readDb() { try { const r = localStorage.getItem(KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; } }
+      function writeDb(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
+      function parts(path) { return String(path || '').split('/').filter(Boolean); }
+      function getAt(root, p) {
+        let cur = root;
+        for (const k of p) { if (cur == null || typeof cur !== 'object') return undefined; cur = cur[k]; }
+        return cur;
+      }
+      function clean(v) {
+        if (v === undefined || v === null) return undefined;
+        if (typeof v === 'number' && !isFinite(v)) return undefined;
+        if (Array.isArray(v)) { const out = v.map(clean); return out.every(x => x === undefined) ? undefined : out; }
+        if (typeof v === 'object') {
+          const out = {}; let any = false;
+          for (const k of Object.keys(v)) {
+            if (k === '' || BAD_KEY.test(k)) throw new Error(`Firebase: virheellinen avain "${k}"`);
+            const c = clean(v[k]);
+            if (c !== undefined) { out[k] = c; any = true; }
+          }
+          return any ? out : undefined;
+        }
+        return v;
+      }
+      function setIn(node, p, val) {
+        if (p.length === 0) return val;
+        const [k, ...rest] = p;
+        const base = (node && typeof node === 'object') ? (Array.isArray(node) ? node.slice() : { ...node }) : {};
+        const child = setIn(base[k], rest, val);
+        if (child === undefined) { if (Array.isArray(base)) base[k] = undefined; else delete base[k]; }
+        else base[k] = child;
+        return clean(base);
+      }
+      function norm(v) {
+        if (v === null || typeof v !== 'object') return v;
+        if (Array.isArray(v)) return v.map(x => (x === undefined || x === null) ? null : norm(x));
+        const keys = Object.keys(v);
+        const out = {};
+        keys.forEach(k => { out[k] = norm(v[k]); });
+        if (keys.length && keys.every(k => /^(0|[1-9]\d*)$/.test(k))) {
+          const max = Math.max(...keys.map(Number));
+          if (max < keys.length * 2) {
+            const arr = [];
+            for (let i = 0; i <= max; i++) arr.push(String(i) in out ? out[String(i)] : null);
+            return arr;
+          }
+        }
+        return out;
+      }
+      function readNorm(path) {
+        const raw = getAt(readDb(), parts(path));
+        return raw === undefined ? null : norm(raw);
+      }
+      function notify() { [...listeners].forEach(l => l.check(false)); }
+
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('storage', (e) => { if (e.key === KEY) notify(); });
+      }
+
+      return {
+        mode: 'local',
+        async ensureAuth() { return LOCAL_UID; },
+        async reauth() {},
+        uid() { return LOCAL_UID; },
+        async get(path) { const w = delay(); if (w) await w; return JSON.parse(JSON.stringify(readNorm(path))); },
+        async set(path, val) {
+          const w = delay(); if (w) await w;
+          return withLock(() => {
+            const nd = setIn(readDb(), parts(path), clean(val));
+            writeDb(nd || {}); notify();
+          });
+        },
+        async update(path, obj) {
+          const w = delay(); if (w) await w;
+          return withLock(() => {
+            let db = readDb();
+            for (const [k, v] of Object.entries(obj)) {
+              db = setIn(db, [...parts(path), ...parts(k)], clean(v)) || {};
+            }
+            writeDb(db); notify();
+          });
+        },
+        async remove(path) {
+          const w = delay(); if (w) await w;
+          return withLock(() => {
+            const nd = setIn(readDb(), parts(path), undefined);
+            writeDb(nd || {}); notify();
+          });
+        },
+        listen(path, cb) {
+          const l = { active: true, last: undefined };
+          l.check = (force) => {
+            if (!l.active) return;
+            const s = JSON.stringify(readNorm(path));
+            if (force || s !== l.last) {
+              l.last = s;
+              try { cb(JSON.parse(s)); } catch (e) { console.error('Kuuntelija epäonnistui', e); }
+            }
+          };
+          listeners.add(l);
+          setTimeout(() => l.check(true), 0);
+          return () => { l.active = false; listeners.delete(l); };
+        },
+        onConnection(cb) { cb(true); },
+        async refresh(path) { return this.get(path); },
+        _reset() { localStorage.removeItem(KEY); notify(); }
+      };
+    }
+    // Pelaajan nimen vaihto. Palauttaa muuttuvat juuritason kentät (backend.update-muodossa): nimi vaihdetaan
+    // kentistä, eristä, lepovuoroista, historiasta, sijoituksista, aloitusjärjestyksestä ja lepolaskureista.
+    // nameChanges (vanha → uusi) kertoo muille laitteille, että niiden valitsema nimi on vaihtunut.
+    function renamePlayerFields(ev, oldName, newName) {
+      const KEYED = { restCounts: 1, lastRestCycle: 1, startLevels: 1 };
+      const SKIP = { name: 1, playerCode: 1, createdAt: 1, status: 1, organizerCode: 1, nameChanges: 1, useSeedPrior: 1, seedByCourt: 1 };
+      const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+      const walk = (v) => {
+        if (typeof v === 'string') return v === oldName ? newName : v;
+        if (Array.isArray(v)) return v.map(walk);
+        if (v && typeof v === 'object') { const r = {}; Object.keys(v).forEach(k => { r[k] = walk(v[k]); }); return r; }
+        return v;
+      };
+      const out = {};
+      Object.keys(ev || {}).forEach(k => {
+        if (own(SKIP, k)) return;
+        if (own(KEYED, k)) {
+          const m = decodeMap(ev[k]);
+          if (!own(m, oldName)) return;
+          m[newName] = m[oldName]; delete m[oldName];
+          out[k] = encodeMap(m);
+          return;
+        }
+        const nv = walk(ev[k]);
+        if (JSON.stringify(nv) !== JSON.stringify(ev[k])) out[k] = nv;
+      });
+      const nc = decodeMap(ev && ev.nameChanges);
+      Object.keys(nc).forEach(k => { if (nc[k] === oldName) nc[k] = newName; });
+      nc[oldName] = newName;
+      delete nc[newName];
+      out.nameChanges = encodeMap(nc);
+      return out;
+    }
+    // Seuraa nimenvaihtoja (nameChanges) nykyiseen nimeen; null jos nimeä ei enää ole.
+    function resolveRenamedPlayer(ev, name) {
+      const names = (ev && ev.playerNames) || [];
+      const nc = decodeMap(ev && ev.nameChanges);
+      let n = name;
+      for (let i = 0; i < 20 && n && !names.includes(n); i++) n = Object.prototype.hasOwnProperty.call(nc, n) ? nc[n] : null;
+      return n && names.includes(n) ? n : null;
+    }
+    // ---------- Pelaajan aloitustaso (järjestäjän antama) ----------
+    // Kenttäkoot kelpaavat, kun kenttiä on vähintään yksi ja jokaisella on 4 tai 5 pelaajaa.
+    function validCourtSizes(sizes) { return Array.isArray(sizes) && sizes.length > 0 && sizes.every(n => n === 4 || n === 5); }
+    // Taso luvuksi: "7", "7,5", "1200". Tyhjä = null, virheellinen = NaN.
+    function parseLevel(raw) {
+      const t = String(raw == null ? '' : raw).trim().replace(',', '.');
+      if (!t) return null;
+      if (!/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return NaN;
+      const v = Number(t);
+      return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+    }
+    // Rivi "Nimi;taso" -> { name, level, error }. Taso on vapaaehtoinen.
+    function parsePlayerEntry(line) {
+      const s = String(line || '');
+      const i = s.indexOf(';');
+      const name = (i >= 0 ? s.slice(0, i) : s).trim();
+      const level = i >= 0 ? parseLevel(s.slice(i + 1)) : null;
+      const error = playerNameError(name) || (Number.isNaN(level) ? `Pelaajan ${name} taso "${s.slice(i + 1).trim()}" ei ole luku.` : null);
+      return { name, level: Number.isNaN(level) ? null : level, error };
+    }
+    // Kenttäjärjestys tasojen mukaan: suurin taso ylimmälle kentälle. Tasattomat pysyvät annetussa
+    // järjestyksessä tasollisten jälkeen. Jos kellään ei ole tasoa, järjestys on annettu järjestys.
+    function orderByStartLevel(entries) {
+      return entries.map((e, i) => ({ e, i })).sort((a, b) => {
+        const la = a.e.level, lb = b.e.level;
+        if (la == null && lb == null) return a.i - b.i;
+        if (la == null) return 1;
+        if (lb == null) return -1;
+        return lb - la || a.i - b.i;
+      }).map(x => x.e);
+    }
+    function levelLabel(v) { return v == null || !Number.isFinite(v) ? '' : String(v).replace('.', ','); }
+    // ---- Tapahtuman päättäminen ----
+    // Tapahtuma päättyy automaattisesti seuraavana päivänä: ensimmäisenä keskiyönä (Suomen aikaa)
+    // luonnin tai järjestäjän uudelleenavauksen jälkeen. Järjestäjä voi päättää sen myös käsin.
+    const EVENT_TZ = 'Europe/Helsinki';
+    function tzOffsetMs(ms, tz) {
+      const p = {};
+      new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+        .formatToParts(new Date(ms)).forEach(x => { p[x.type] = x.value; });
+      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+    }
+    // Seuraava keskiyö (00:00 Suomen aikaa) hetken ms jälkeen, millisekunteina
+    function nextMidnightMs(ms, tz = EVENT_TZ) {
+      const local = new Date(ms + tzOffsetMs(ms, tz));
+      const guess = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1);
+      let t = guess - tzOffsetMs(guess, tz);
+      t = guess - tzOffsetMs(t, tz); // kesäaikasiirtymän korjaus
+      return t;
+    }
+    function eventAutoCloseAt(d) {
+      if (!d) return null;
+      if (Number.isFinite(d.autoCloseAt)) return d.autoCloseAt;
+      const c = Date.parse(d.createdAt || '');
+      return Number.isFinite(c) ? nextMidnightMs(c) : null;
+    }
+    function isEventClosed(d, now) {
+      if (!d) return false;
+      if (d.status === 'closed') return true;
+      const t = eventAutoCloseAt(d);
+      return t != null && now >= t;
+    }
+    // Kirjoitusten seuranta: backendin set/update/remove-kutsut lasketaan, kunnes palvelin vahvistaa ne (tai ne
+    // epäonnistuvat). Heikolla verkolla Firebase pitää kirjoitukset jonossa sivun ollessa auki, joten tästä nähdään,
+    // onko lähettämättömiä tuloksia. onPending(cb) kutsuu cb(määrä) aina, kun määrä muuttuu.
+    function trackPendingWrites(b) {
+      let pending = 0;
+      const subs = new Set();
+      const emit = () => subs.forEach(f => { try { f(pending); } catch (e) {} });
+      const wrap = (fn) => function (...args) {
+        pending++; emit();
+        let p;
+        try { p = Promise.resolve(fn.apply(b, args)); } catch (e) { p = Promise.reject(e); }
+        const done = () => { pending--; emit(); };
+        p.then(done, done);
+        return p;
+      };
+      return Object.assign(Object.create(b), {
+        set: wrap(b.set), update: wrap(b.update), remove: wrap(b.remove),
+        pendingWrites() { return pending; },
+        onPending(cb) { subs.add(cb); return () => subs.delete(cb); }
+      });
+    }
+    // ==== PURE-LOGIC-END
+
+    // ---------- Firebase-tietokanta (ladataan vain tuotantotilassa) ----------
+    function createFirebaseBackend() {
+      let M = null;
+      async function load() {
+        if (M) return M;
+        const [appM, dbM, authM] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js"),
+          import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js")
+        ]);
+        const app = appM.initializeApp(firebaseConfig);
+        M = { dbM, authM, db: dbM.getDatabase(app), auth: authM.getAuth(app) };
+        return M;
+      }
+      const refOf = (m, path) => path ? m.dbM.ref(m.db, path) : m.dbM.ref(m.db);
+      return {
+        mode: 'firebase',
+        async ensureAuth() {
+          const m = await load();
+          if (m.auth.currentUser) return m.auth.currentUser.uid;
+          return new Promise((resolve, reject) => {
+            let resolved = false;
+            const unsub = m.authM.onAuthStateChanged(m.auth, (user) => { if (user && !resolved) { resolved = true; unsub(); resolve(user.uid); } });
+            m.authM.signInAnonymously(m.auth).catch((error) => { if (!resolved) { resolved = true; unsub(); reject(error); } });
+          });
+        },
+        async reauth() {
+          const m = await load();
+          if (m.auth.currentUser) { try { await m.auth.currentUser.getIdToken(true); return; } catch (_) {} }
+          await m.authM.signInAnonymously(m.auth);
+        },
+        uid() { return M && M.auth.currentUser ? M.auth.currentUser.uid : null; },
+        async get(path) { const m = await load(); const s = await m.dbM.get(refOf(m, path)); return s.exists() ? s.val() : null; },
+        async set(path, val) { const m = await load(); return m.dbM.set(refOf(m, path), val); },
+        async update(path, obj) { const m = await load(); return m.dbM.update(refOf(m, path), obj); },
+        async remove(path) { const m = await load(); return m.dbM.remove(refOf(m, path)); },
+        // Päivitä: yhteys katkaistaan ja avataan uudelleen, sitten tila haetaan palvelimelta. Jonossa olevat
+        // kirjoitukset säilyvät (ne lähetetään, kun yhteys palaa), toisin kuin sivun uudelleenlatauksessa.
+        async refresh(path) {
+          const m = await load();
+          m.dbM.goOffline(m.db);
+          m.dbM.goOnline(m.db);
+          const s = await m.dbM.get(refOf(m, path));
+          return s.exists() ? s.val() : null;
+        },
+        onConnection(cb) {
+          load().then(m => m.dbM.onValue(m.dbM.ref(m.db, '.info/connected'), (s) => cb(!!s.val()))).catch(() => {});
+        },
+        listen(path, cb, errCb) {
+          let unsub = null, cancelled = false;
+          load().then(m => {
+            if (cancelled) return;
+            unsub = m.dbM.onValue(refOf(m, path), (s) => cb(s.exists() ? s.val() : null), (e) => { if (errCb) errCb(e); });
+          }).catch(e => { if (errCb) errCb(e); });
+          return () => { cancelled = true; if (unsub) unsub(); };
+        }
+      };
+    }
+
+    const backend = trackPendingWrites(LOCAL_MODE ? createLocalBackend() : createFirebaseBackend());
+
+    // ---------- Verkko-operaatiot: aikakatkaisu ja uudelleenyritys ----------
+    function isPermissionError(e) {
+      if (!e) return false;
+      const code = String(e.code || '').toUpperCase();
+      const msg = String(e.message || '').toLowerCase();
+      return code.includes('PERMISSION') || msg.includes('permission_denied') || msg.includes('permission denied');
+    }
+    function isTimeoutError(e) { return !!(e && e.message && e.message.indexOf('Aikakatkaisu') === 0); }
+
+    function withTimeout(promise, timeoutMs = OP_TIMEOUT_MS, isWrite = false) {
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            reject(new Error(isWrite
+              ? 'Aikakatkaisu – tallennus voi silti onnistua, kun yhteys palaa. Tarkista tilanne ennen kuin yrität uudelleen.'
+              : 'Aikakatkaisu – yhteys ei vastaa. Tarkista verkkoyhteys ja yritä uudelleen.'));
+          }
+        }, timeoutMs);
+        Promise.resolve(promise).then(
+          (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } },
+          (e) => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } }
+        );
+      });
+    }
+
+    // Luku: yritetään uudelleen oikeusvirheellä ja aikakatkaisulla.
+    // Kirjoitus: vain oikeusvirheellä (aikakatkaisun jälkeen kirjoitus voi olla jonossa -> ei tuplakirjoitusta).
+    async function withAuthRetry(fn, opts = {}) {
+      const { write = false, timeoutMs = OP_TIMEOUT_MS } = opts;
+      try {
+        return await withTimeout(Promise.resolve().then(fn), timeoutMs, write);
+      } catch (e) {
+        if (isPermissionError(e) || (!write && isTimeoutError(e))) {
+          try { await backend.reauth(); } catch (_) {}
+          return await withTimeout(Promise.resolve().then(fn), timeoutMs, write);
+        }
+        throw e;
+      }
+    }

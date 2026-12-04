@@ -1,20 +1,20 @@
-// Loads the pure tournament logic straight out of index.html (between the
+// Loads the pure tournament logic straight out of kisa-core.js (between the
 // PURE-LOGIC-START / PURE-LOGIC-END markers) into a sandbox, so the app keeps
-// working as a single file with no build step and the tests always run
-// against the exact code the browser runs.
+// working with no build step and the tests always run against the exact code
+// the browser runs.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const HTML_PATH = path.join(__dirname, '..', 'index.html');
+const HTML_PATH = path.join(__dirname, '..', 'kisa-core.js');
 const START = '// ==== PURE-LOGIC-START';
 const END = '// ==== PURE-LOGIC-END';
 
 function extractLogicSource(html) {
   const s = html.indexOf(START);
   const e = html.indexOf(END);
-  if (s < 0 || e < 0 || e < s) throw new Error('PURE-LOGIC markers not found in index.html');
+  if (s < 0 || e < 0 || e < s) throw new Error('PURE-LOGIC markers not found in kisa-core.js');
   return html.slice(s + START.length, e);
 }
 

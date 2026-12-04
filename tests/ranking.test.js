@@ -1,5 +1,5 @@
 // Ranking-laskennan testit. Ajo: node --test tests/
-// Lataa ranking.html:n RANKING-LOGIC-lohkon (ja vertailua varten index.html:n PURE-LOGIC-lohkon) ilman build-vaihetta.
+// Lataa ranking.html:n RANKING-LOGIC-lohkon (ja vertailua varten kisa-core.js:n PURE-LOGIC-lohkon) ilman build-vaihetta.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,7 +14,7 @@ function block(file, start, end) {
 }
 const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
   ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces })', {});
-const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('index.html', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
+const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('kisa-core.js', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
   ';({ computeRatings, computeInitialCourts, computeOverallStandings })', {});
 
 function rng(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
