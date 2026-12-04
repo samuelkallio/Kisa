@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.0.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.1.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -621,16 +621,17 @@
     // ---------- Paikallinen tietokanta (localStorage) ----------
     // Jäljittelee Firebase Realtime Databasen käyttäytymistä: tyhjät objektit/taulukot
     // katoavat, kielletyt avaimet aiheuttavat virheen, numeroavaimiset objektit palaavat taulukoina.
-    function createLocalBackend() {
-      const KEY = 'APPL_localdb';
+    // key: localStorage-avain. Testitila käyttää oletusta, "Vain tällä laitteella" -tapahtumat omaa avaintaan.
+    function createLocalBackend(key = 'APPL_localdb', opts = {}) {
+      const KEY = key;
       const LOCAL_UID = 'local-user';
       const listeners = new Set();
       const BAD_KEY = /[.$#\[\]\/]/;
       // Serialisoi luku-muokkaus-kirjoitus -kierrokset välilehtien välillä (kuten Firebasen atomiset kirjoitukset)
       const withLock = (fn) => (typeof navigator !== 'undefined' && navigator.locks && window.isSecureContext)
-        ? navigator.locks.request('APPL_localdb_lock', async () => fn())
+        ? navigator.locks.request(KEY + '_lock', async () => fn())
         : Promise.resolve().then(fn);
-      const delay = () => LOCAL_LATENCY > 0 ? new Promise(r => setTimeout(r, LOCAL_LATENCY)) : null;
+      const delay = () => !opts.noLatency && LOCAL_LATENCY > 0 ? new Promise(r => setTimeout(r, LOCAL_LATENCY)) : null;
 
       function readDb() { try { const r = localStorage.getItem(KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; } }
       function writeDb(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -691,7 +692,7 @@
       }
 
       return {
-        mode: 'local',
+        mode: opts.mode || 'local',
         async ensureAuth() { return LOCAL_UID; },
         async reauth() {},
         uid() { return LOCAL_UID; },
@@ -1155,6 +1156,58 @@
         onPending(cb) { subs.add(cb); return () => subs.delete(cb); }
       });
     }
+
+    // Kaksi tietokantaa: verkko (Firebase tai testitilan paikallinen) ja tämä laite ("Vain tällä laitteella" -tapahtumat).
+    // Sovellus käyttää aina backend-oliota; useDevice(true) ohjaa kaikki kutsut laitteen tietokantaan avatun
+    // tapahtuman ajaksi. Yhteyden tila kerrotaan vain verkkotietokannasta (laitteella tallennus onnistuu aina).
+    function createRoutedBackend(net, device) {
+      let cur = net, netConn = true;
+      const subs = new Set();
+      const fwd = (name) => (...args) => cur[name](...args);
+      return {
+        get mode() { return cur === device ? 'device' : net.mode; },
+        net, device,
+        isDevice() { return cur === device; },
+        useDevice(on) {
+          const next = on ? device : net;
+          if (next === cur) return;
+          cur = next;
+          subs.forEach(cb => { try { cb(on ? true : netConn); } catch (e) {} });
+        },
+        ensureAuth: fwd('ensureAuth'), reauth: fwd('reauth'), uid: fwd('uid'),
+        get: fwd('get'), set: fwd('set'), update: fwd('update'), remove: fwd('remove'),
+        listen: fwd('listen'), refresh: fwd('refresh'),
+        onConnection(cb) {
+          subs.add(cb);
+          if (net.onConnection) net.onConnection((c) => { netConn = c; if (cur === net) cb(c); });
+          if (cur === device) cb(true);
+        }
+      };
+    }
+
+    // Laitteen tapahtuman koodi: 6 merkkiä, jotta se ei voi sekoittua verkon 5-merkkisiin koodeihin
+    // viimeisimpien tapahtumien listassa.
+    function generateDeviceId() { return generateId() + ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]; }
+
+    // Tiedostoon vienti ja tuonti (varmuuskopio tai siirto toiselle laitteelle)
+    const EXPORT_KIND = 'kisa-event';
+    function eventExportData(ev, now = Date.now()) {
+      const e = JSON.parse(JSON.stringify(ev || {}));
+      delete e.upload;
+      return { kind: EXPORT_KIND, version: 1, exportedAt: new Date(now).toISOString(), event: e };
+    }
+    function parseEventImport(text) {
+      let o;
+      try { o = JSON.parse(text); } catch (e) { throw new Error('Tiedosto ei ole tapahtuman vientitiedosto.'); }
+      const ev = o && o.kind === EXPORT_KIND ? o.event : null;
+      if (!ev || typeof ev !== 'object') throw new Error('Tiedosto ei ole tapahtuman vientitiedosto.');
+      const names = Array.isArray(ev.playerNames) ? ev.playerNames : [];
+      if (names.length < 4 || names.some(n => typeof n !== 'string' || playerNameError(n))) throw new Error('Tiedoston pelaajalista on virheellinen.');
+      const type = ev.type || 'kisa';
+      if (!EVENT_TYPES.includes(type)) throw new Error('Tuntematon pelimuoto: ' + type);
+      if (type === 'kisa' ? !(ev.courts && ev.rounds) : !ev.games) throw new Error('Tiedostosta puuttuu tapahtuman kierrokset.');
+      return ev;
+    }
     // ==== PURE-LOGIC-END
 
     // ---------- Firebase-tietokanta (ladataan vain tuotantotilassa) ----------
@@ -1216,7 +1269,9 @@
       };
     }
 
-    const backend = trackPendingWrites(LOCAL_MODE ? createLocalBackend() : createFirebaseBackend());
+    const backend = trackPendingWrites(createRoutedBackend(
+      LOCAL_MODE ? createLocalBackend() : createFirebaseBackend(),
+      createLocalBackend('APPL_devicedb', { noLatency: true, mode: 'device' })));
 
     // ---------- Verkko-operaatiot: aikakatkaisu ja uudelleenyritys ----------
     function isPermissionError(e) {
@@ -1259,3 +1314,88 @@
         throw e;
       }
     }
+
+// ---------- "Vain tällä laitteella" -tapahtumat: luonti, tuonti ja Lähetä verkkoon ----------
+// Uusi tapahtuma laitteen tietokantaan samoilla poluilla kuin verkossa (järjestäjäkoodi mukana, jotta
+// hallinta ja poisto toimivat samalla koodilla). Palauttaa { playerCode, organizerCode }.
+async function writeDeviceEvent(ev) {
+  const dev = backend.device;
+  let playerCode = null, organizerCode = null;
+  for (let i = 0; i < 20 && !(playerCode && organizerCode); i++) {
+    const c = generateDeviceId();
+    if (c === playerCode || await dev.get('events/' + c) || await dev.get('organizerCodes/' + c)) continue;
+    if (!playerCode) playerCode = c; else organizerCode = c;
+  }
+  if (!playerCode || !organizerCode) throw new Error('Koodin luonti epäonnistui.');
+  const uid = await dev.ensureAuth();
+  await dev.update('', {
+    ['events/' + playerCode]: Object.assign({}, ev, { playerCode }),
+    ['organizerCodes/' + organizerCode]: playerCode,
+    ['organizerSecret/' + playerCode]: organizerCode,
+    [`organizerClaims/${playerCode}/${uid}`]: organizerCode
+  });
+  return { playerCode, organizerCode };
+}
+
+// Lähetä verkkoon: laitteen tapahtuma kopioidaan verkkoon tavallisena tapahtumana uusilla koodeilla.
+// Koodit tallennetaan ensin laitteen tapahtumaan (upload), jotta keskeytynyt lähetys jatkuu samoilla koodeilla
+// eikä tapahtuma päädy verkkoon kahdesti. Laitteen kopio poistetaan vasta, kun palvelin on vahvistanut tallennuksen.
+async function uploadDeviceEvent(deviceCode) {
+  const dev = backend.device, net = backend.net;
+  const ev = await dev.get('events/' + deviceCode);
+  if (!ev) throw new Error('Tapahtumaa ei löytynyt tältä laitteelta.');
+  const T = 20000;
+  const uid = await withTimeout(net.ensureAuth(), T);
+  let codes = ev.upload && ev.upload.playerCode && ev.upload.organizerCode ? ev.upload : null;
+  let done = false;
+  if (codes) {
+    const [onNet, sec] = await Promise.all([
+      withTimeout(net.get('events/' + codes.playerCode), T),
+      withTimeout(net.get('organizerCodes/' + codes.organizerCode), T)
+    ]);
+    if (onNet && sec === codes.playerCode) done = true;        // edellinen lähetys ehti perille
+    else if (onNet || sec) codes = null;                        // koodit ehti käyttää joku muu
+  }
+  if (!codes) {
+    const fresh = [];
+    for (let i = 0; i < 20 && fresh.length < 2; i++) {
+      const c = generateId();
+      if (fresh.includes(c)) continue;
+      const [a, b] = await Promise.all([withTimeout(net.get('events/' + c), T), withTimeout(net.get('organizerCodes/' + c), T)]);
+      if (!a && !b) fresh.push(c);
+    }
+    if (fresh.length < 2) throw new Error('Koodin luonti epäonnistui.');
+    codes = { playerCode: fresh[0], organizerCode: fresh[1] };
+    await dev.set(`events/${deviceCode}/upload`, codes);
+  }
+  if (!done) {
+    const data = JSON.parse(JSON.stringify(ev));
+    delete data.upload;
+    data.playerCode = codes.playerCode;
+    data.uploadedAt = new Date().toISOString();
+    await withTimeout(net.update('', {
+      ['events/' + codes.playerCode]: data,
+      ['organizerCodes/' + codes.organizerCode]: codes.playerCode,
+      ['organizerSecret/' + codes.playerCode]: codes.organizerCode,
+      [`organizerClaims/${codes.playerCode}/${uid}`]: codes.organizerCode
+    }), T, true);
+  }
+  const devOrg = await dev.get('organizerSecret/' + deviceCode);
+  const duid = await dev.ensureAuth();
+  await dev.update('', {
+    ['events/' + deviceCode]: null, ['organizerSecret/' + deviceCode]: null, [`organizerClaims/${deviceCode}/${duid}`]: null,
+    ...(devOrg ? { ['organizerCodes/' + devOrg]: null } : {})
+  });
+  return { playerCode: codes.playerCode, organizerCode: codes.organizerCode };
+}
+
+// Vientitiedoston lataus selaimeen
+function downloadEventFile(ev) {
+  const blob = new Blob([JSON.stringify(eventExportData(ev), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const safe = String(ev.name || ev.playerCode || 'tapahtuma').replace(/[^\wåäöÅÄÖ-]+/g, '_').slice(0, 40);
+  a.href = URL.createObjectURL(blob);
+  a.download = `${safe}_${(ev.createdAt || new Date().toISOString()).slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

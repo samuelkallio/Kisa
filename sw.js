@@ -6,7 +6,16 @@ const CACHE_PREFIX = '3era-';
 const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = CACHE_PREFIX + VERSION;
 
-self.addEventListener('install', () => self.skipWaiting());
+// Sovelluksen tiedostot tallennetaan heti asennuksessa, jotta sovellus (myös peli.html ja ranking) aukeaa ilman
+// verkkoa, vaikka sivua ei olisi vielä avattu. kisa-core.js ja americano.js ladataan sivuilla ?v=VERSIO-muodossa.
+const PRECACHE = ['./', 'index.html', 'peli.html', 'ranking.html', 'manifest.webmanifest', 'icon.svg',
+  'kisa-core.js?v=' + VERSION, 'americano.js?v=' + VERSION];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE)
+    .then(c => Promise.all(PRECACHE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {}))))
+    .then(() => self.skipWaiting()));
+});
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -28,6 +37,9 @@ self.addEventListener('fetch', (e) => {
         caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
         return res;
       })
-      .catch(() => caches.match(req).then(m => m || caches.match('./')))
+      .catch(() => caches.match(req)
+        // Sivu kyselyparametreilla (peli.html?event=…) löytyy välimuistista ilman parametreja
+        .then(m => m || (req.mode === 'navigate' ? caches.match(req, { ignoreSearch: true }) : null))
+        .then(m => m || caches.match('./')))
   );
 });

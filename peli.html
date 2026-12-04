@@ -148,11 +148,11 @@
   <div id="sheetHost"></div>
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="kisa-core.js?v=5.0.0"></script>
-  <script src="americano.js?v=5.0.0"></script>
+  <script src="kisa-core.js?v=5.1.0"></script>
+  <script src="americano.js?v=5.1.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.0.0';
+    const PELI_VERSION = '5.1.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     const ICONS = {
       home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
@@ -233,6 +233,7 @@
     function setConn(state) {
       connState = state;
       const b = $('connBadge');
+      if (backend.isDevice()) { b.className = 'conn'; b.title = 'Vain tällä laitteella – tallentuu heti, verkkoa ei tarvita'; b.setAttribute('aria-label', b.title); return; }
       const shown = state === 'ok' && pendingShown > 0 ? 'wait' : state;
       b.className = 'conn' + (shown === 'ok' ? '' : shown === 'wait' ? ' wait' : ' off');
       const pend = pendingShown > 0 ? `${pendingShown} tallennus${pendingShown > 1 ? 'ta' : ''} odottaa vahvistusta` : '';
@@ -443,8 +444,17 @@
       const s = mxSettings(ev), type = eventType(ev), ina = decodeMap(ev.inactive);
       const hasResults = mxGames(ev).length > 0;
       m.innerHTML = `<h2>Hallinta</h2>`;
+      if (backend.isDevice()) {
+        const dc = document.createElement('div'); dc.className = 'card col';
+        dc.innerHTML = `<div class="label">Vain tällä laitteella</div>
+          <div class="small muted">Tapahtuma on tallessa vain tällä laitteella, eikä pelaajat näe sitä omilla puhelimillaan. Kun verkko on käytössä, lähetä tapahtuma verkkoon: se saa koodit, ja pelaajat ja ranking löytävät sen.</div>
+          <div class="btn-row"><button class="btn ghost" type="button" id="dvExport">Vie tiedostoon</button><button class="btn" type="button" id="dvUpload">Lähetä verkkoon</button></div>`;
+        m.appendChild(dc);
+        dc.querySelector('#dvExport').onclick = () => downloadEventFile(ev);
+        dc.querySelector('#dvUpload').onclick = sendOnline;
+      }
       // Koodit
-      const codes = document.createElement('div'); codes.className = 'card col';
+      const codes = document.createElement('div'); codes.className = 'card col' + (backend.isDevice() ? ' hidden' : '');
       codes.innerHTML = `<div class="label">Koodit</div><div class="row">
         <button class="code-box" type="button" id="cpP"><div class="tiny muted">Pelaajakoodi</div><div class="cv">${esc(CODE)}</div></button>
         <button class="code-box" type="button" id="cpO"><div class="tiny muted">Järjestäjäkoodi</div><div class="cv">${esc(organizerCode || '–')}</div></button></div>
@@ -511,8 +521,28 @@
       m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Versio ${PELI_VERSION}${LOCAL_MODE ? ' · paikallinen' : ''}</div>`);
     }
 
+    async function sendOnline() {
+      if (!navigator.onLine) { showToast('Ei verkkoyhteyttä. Yritä uudelleen, kun verkko on käytössä.', 'error'); return; }
+      if (!(await confirmSheet('Lähetä verkkoon', 'Tapahtuma kopioidaan verkkoon ja saa pelaaja- ja järjestäjäkoodin. Sen jälkeen pelaajat voivat liittyä koodilla ja kirjata tuloksia omilla puhelimillaan.', 'Lähetä verkkoon'))) return;
+      const b = document.getElementById('dvUpload'); if (b) { b.disabled = true; b.textContent = 'Lähetetään…'; }
+      try {
+        const res = await uploadDeviceEvent(CODE);
+        deleting = true;
+        const entry = recentEntry() || {};
+        const list = recentList().filter(e => e.id !== CODE);
+        list.unshift({ id: res.playerCode, name: ev.name || res.playerCode, role: 'organizer', myPlayerName: entry.myPlayerName || null, playerCount: (ev.playerNames || []).length, organizerCode: res.organizerCode, type: eventType(ev), lastVisit: Date.now() });
+        try { storeFor('APP_events').setItem('APP_events', JSON.stringify(list.slice(0, 15))); } catch (e) {}
+        const q = new URLSearchParams(location.search);
+        q.set('event', res.playerCode); q.set('created', '1');
+        window.location.href = 'peli.html?' + q.toString();
+      } catch (e) {
+        if (b) { b.disabled = false; b.textContent = 'Lähetä verkkoon'; }
+        showToast('Lähetys ei onnistunut: ' + ((e && e.message) || e) + ' Tapahtuma on edelleen tallessa tällä laitteella.', 'error');
+      }
+    }
+
     async function deleteEvent() {
-      if (!(await confirmSheet('Poista tapahtuma', `Poistetaanko tapahtuma "${ev.name || CODE}" pysyvästi kaikilta laitteilta? Toimintoa ei voi perua.`, 'Poista pysyvästi', true))) return;
+      if (!(await confirmSheet('Poista tapahtuma', backend.isDevice() ? `Poistetaanko tapahtuma "${ev.name || CODE}" tältä laitteelta? Sitä ei ole lähetetty verkkoon, joten se katoaa kokonaan.` : `Poistetaanko tapahtuma "${ev.name || CODE}" pysyvästi kaikilta laitteilta? Toimintoa ei voi perua.`, 'Poista pysyvästi', true))) return;
       deleting = true;
       const uid = backend.uid() || await backend.ensureAuth();
       const updates = { ['events/' + CODE]: null, ['organizerSecret/' + CODE]: null, [`organizerClaims/${CODE}/${uid}`]: null };
@@ -579,6 +609,8 @@
       if (!CODE) { window.location.href = homeUrl(); return; }
       initConnection();
       const entry = recentEntry();
+      backend.useDevice(!!(entry && entry.device));
+      if (backend.isDevice()) setConn('ok');
       me = (entry && entry.myPlayerName) || null;
       organizerCode = (entry && entry.organizerCode) || null;
       try {
