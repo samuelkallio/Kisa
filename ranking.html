@@ -1,7 +1,12 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.5.0
+  Versio: 1.7.0
+
+  v1.7.0: Kisa-lähde tuo myös Kisan americano-, mexicano- ja kunkku-tapahtumat (peli.html) pelaajakoodilla.
+          Erät luetaan kierroksista (games + results), pelkän voittajan erät pistesuhteella 0,6 kuten Mexissä.
+          Lähtötasot (startLevels) toimivat aloitusjärjestyksenä samoin kuin Kisan kenttäjako. Tuontiin
+          tallennetaan pelimuoto (format), joka näkyy tapahtumalistassa ja tapahtuman sivulla.
 
   v1.5.0: Uusi tuontilähde Mexi: Mexi-sovelluksen tapahtuma tuodaan koodilla (Mexin oma Firebase-projekti,
           vain luku). Pelkän voittajan erät (Mexin "voitto"-tila) lasketaan selväksi voitoksi (pistesuhde 0,6)
@@ -278,7 +283,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.6.0';
+    const RANK_VERSION = '1.7.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -304,6 +309,7 @@
       inactiveDays: 183,  // passiivinen, jos ei pelannut näin moneen päivään
       seedC: 0.5          // aloituskenttien kvantiilikerroin (sama kuin Kisan SEED_PRIOR_C)
     };
+    const RANK_FORMATS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku' };
     const RANK_SOURCES = { kisa: 'Kisa', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
     const RANK_PLACE_HOW = { kisa: 'tapahtuman oma luokitus kuten Kisan loppusijoituksessa', mexi: 'tapahtuman erien perusteella laskettu luokitus', games: 'tapahtuman erien perusteella laskettu luokitus', levels: 'tuotu lopputaso', placement: 'tuotu loppusijoitus' };
 
@@ -323,6 +329,12 @@
       return [];
     }
     function rkArr(v) { return rkEntries(v).map(e => e[1]); }
+    // Tuonnin lähde näytettäväksi: Kisan pelimuodot näkyvät lähteen perässä ("Kisa · Mexicano")
+    function rkSourceLabel(imp) {
+      const src = RANK_SOURCES[imp && imp.source] || (imp && imp.source) || '';
+      const f = imp && imp.source === 'kisa' && imp.format && imp.format !== 'kisa' ? RANK_FORMATS[imp.format] : '';
+      return f ? src + ' · ' + f : src;
+    }
 
     // ---------- Nimet ----------
     function rkNorm(s) { return String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); }
@@ -432,8 +444,35 @@
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
+    // Kisan americano-, mexicano- tai kunkku-tapahtuma (peli.html): games[kierros].matches[kenttä] = { t1, t2 },
+    // results[kierros][kenttä] = { team1Score, team2Score }. Pelkkä voittaja -tilassa (settings.scoring 'win')
+    // erät merkitään wo: true. Aloitusjärjestys lähtötasoista (startLevels, avaimet koodattu): suurin taso = 1.
+    function rkFromKisaModeEvent(ev) {
+      const dec = k => String(k).replace(/%([0-9a-fA-F]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+      const wo = !!(ev.settings && ev.settings.scoring === 'win');
+      const games = [];
+      rkEntries(ev.games).forEach(([r, round]) => {
+        const rr = ev.results && ev.results[r];
+        rkEntries(round && round.matches).forEach(([c, m]) => {
+          const res = rr && rr[c];
+          if (!res) return;
+          const a = Number(res.team1Score), b = Number(res.team2Score);
+          const t1 = rkArr(m.t1), t2 = rkArr(m.t2);
+          if (!isFinite(a) || !isFinite(b) || a < 0 || b < 0 || !t1.length || t1.length !== t2.length) return;
+          games.push(Object.assign({ t1, t2, a, b }, wo ? { wo: true } : {}));
+        });
+      });
+      const lv = {};
+      Object.keys(ev.startLevels || {}).forEach(k => { const v = Number(ev.startLevels[k]); if (isFinite(v)) lv[dec(k)] = v; });
+      const steps = [...new Set(Object.values(lv))].sort((a, b) => b - a);
+      const starts = {};
+      Object.keys(lv).forEach(p => { starts[p] = steps.indexOf(lv[p]) + 1; });
+      return { name: ev.name || ev.playerCode || RANK_FORMATS[ev.type], date: rkLocalDate(ev.createdAt), games, starts, format: ev.type };
+    }
+
     // Kisa-tapahtuma (events/{koodi}) -> erät nimillä + aloituskentät (1. kierroksen kenttäjako)
     function rkFromKisaEvent(ev) {
+      if (ev && ['americano', 'mexicano', 'kunkku'].includes(ev.type)) return rkFromKisaModeEvent(ev);
       const games = [];
       const add = (courts, rounds) => {
         rkEntries(rounds).forEach(([idx, round]) => {
@@ -454,7 +493,7 @@
       const firstCourts = rkArr((cycles[0] && cycles[0].courts) || (ev && ev.courts)).slice().sort((a, b) => a.courtNumber - b.courtNumber);
       const starts = {};
       firstCourts.forEach(c => rkArr(c.players).forEach(p => { if (starts[p] === undefined) starts[p] = c.courtNumber; }));
-      return { name: (ev && (ev.name || ev.playerCode)) || 'Kisa-tapahtuma', date: rkLocalDate(ev && ev.createdAt), games, starts };
+      return { name: (ev && (ev.name || ev.playerCode)) || 'Kisa-tapahtuma', date: rkLocalDate(ev && ev.createdAt), games, starts, format: 'kisa' };
     }
 
     // Mexi-tapahtuma (events/{koodi}) -> erät nimillä. Mexissä pelaajat ovat indeksejä state.players-listaan,
@@ -1482,7 +1521,7 @@
         if (h.dupr) return `<tr><td><b>DUPR-luku ${fmtDupr(h.dupr.v, 3)}</b><div class="tiny muted">${fmtDate(h.date)} · luotettavuus ${h.dupr.rel} % · vastaa rankingia ${rkLabel(h.dupr.eq)}</div><div class="tiny"><span class="pill primary">ranking ${rkLabel(h.after)} · sija ${h.rank}/${h.total}</span></div></td>
           <td class="num">${h.before === null ? '–' : rkLabel(h.before)}</td><td class="num"><b>${rkLabel(h.after)}</b></td><td class="num">${changeHtml(h.before === null ? null : rkLabel(h.after) - rkLabel(h.before))}</td></tr>`;
         const imp = impById[h.iid] || {}; const src = imp.names && imp.names[pid];
-        return `<tr><td><b>${esc(imp.name || '')}</b><div class="tiny muted">${fmtDate(h.date)} · ${esc(RANK_SOURCES[imp.source] || '')}${src && src !== p.name ? ' · nimellä ' + esc(src) : ''}</div><div class="tiny">${h.place ? `<span class="pill primary">sija tapahtumassa ${h.place}/${h.placeTotal}</span> ` : ''}<span class="pill">ranking-sija ${h.rank}/${h.total}</span></div></td>
+        return `<tr><td><b>${esc(imp.name || '')}</b><div class="tiny muted">${fmtDate(h.date)} · ${esc(rkSourceLabel(imp))}${src && src !== p.name ? ' · nimellä ' + esc(src) : ''}</div><div class="tiny">${h.place ? `<span class="pill primary">sija tapahtumassa ${h.place}/${h.placeTotal}</span> ` : ''}<span class="pill">ranking-sija ${h.rank}/${h.total}</span></div></td>
           <td class="num">${h.before === null ? '–' : rkLabel(h.before)}</td><td class="num"><b>${rkLabel(h.after)}</b></td><td class="num">${changeHtml(h.before === null ? null : rkLabel(h.after) - rkLabel(h.before))}</td></tr>`;
       };
       const body = `
@@ -1523,7 +1562,7 @@
           return `<button class="list-btn" data-imp="${esc(imp.id)}" style="background:var(--surface);border:1px solid var(--border)">
             <span class="grow"><b class="ellipsis" style="display:block">${esc(imp.name)}</b>
             <span class="tiny muted">${fmtDate(imp.date)} · ${res.pids.length} pelaajaa${res.fresh ? ` · ${res.fresh} uutta` : ''}</span></span>
-            <span class="pill">${esc(RANK_SOURCES[imp.source] || imp.source)}</span>${icon('right')}</button>`; }).join('')}</div>`
+            <span class="pill">${esc(rkSourceLabel(imp))}</span>${icon('right')}</button>`; }).join('')}</div>`
           : `<div class="empty"><div class="big-ic">${icon('history')}</div><h2>Ei tapahtumia</h2><p>Tuodut tapahtumat näkyvät tässä uusin ensin.</p></div>`}`;
     }
     function mountEvents() {
@@ -1537,7 +1576,7 @@
       const pl = res.place || {};
       const rows = res.pids.map(p => ({ p, b: res.before[p], a: res.after[p] })).sort((x, y) => (pl[x.p] ?? 1e9) - (pl[y.p] ?? 1e9) || y.a - x.a);
       const body = `
-        <p class="muted small">${fmtDate(imp.date)} · ${esc(RANK_SOURCES[imp.source] || imp.source)}${imp.sourceRef ? ' · koodi ' + esc(imp.sourceRef) : ''} · ${res.pids.length} pelaajaa, joista ${res.ranked} rankattuja ennen tapahtumaa</p>
+        <p class="muted small">${fmtDate(imp.date)} · ${esc(rkSourceLabel(imp))}${imp.sourceRef ? ' · koodi ' + esc(imp.sourceRef) : ''} · ${res.pids.length} pelaajaa, joista ${res.ranked} rankattuja ennen tapahtumaa</p>
         <div class="card"><table class="tbl"><thead><tr><th>Pelaaja</th><th class="num">Ennen</th><th class="num">Jälkeen</th><th class="num">Muutos</th></tr></thead><tbody>
         ${rows.map(r => { const src = imp.names && imp.names[r.p];
           return `<tr><td><b>${esc(pname(r.p))}</b>${src && src !== pname(r.p) ? `<div class="tiny muted">${esc(src)}</div>` : ''}${pl[r.p] ? `<div class="tiny"><span class="pill primary">sija tapahtumassa ${pl[r.p]}/${res.placeTotal}</span></div>` : ''}</td>
@@ -1855,7 +1894,7 @@
           <div class="card col">
           ${src === 'kisa' ? `<label class="label" for="kisaCode">Kisa-tapahtuman pelaajakoodi</label>
             <input id="kisaCode" class="field code-input" maxlength="20" placeholder="KOODI" value="${esc(I.code)}">
-            <p class="tiny muted">Kaikki tapahtuman erät, parit ja aloituskentät tuodaan. Tapahtuman voi tuoda kesken tai lopuksi; samaa tapahtumaa ei voi tuoda kahdesti.</p>`
+            <p class="tiny muted">Kaikki tapahtuman erät, parit ja aloituskentät tai lähtötasot tuodaan, myös americano-, mexicano- ja kunkku-tapahtumista. Tapahtuman voi tuoda kesken tai lopuksi; samaa tapahtumaa ei voi tuoda kahdesti.</p>`
           : src === 'mexi' ? `<label class="label" for="kisaCode">Mexi-tapahtuman koodi</label>
             <input id="kisaCode" class="field code-input" maxlength="5" placeholder="KOODI" value="${esc(I.code)}">
             <p class="tiny muted">Kaikki Mexi-tapahtuman kirjatut erät ja parit tuodaan. Jos Mexissä kirjattiin vain voittaja, erä lasketaan selväksi voitoksi (kuten 21–14). Samaa tapahtumaa ei voi tuoda kahdesti.</p>`
@@ -1960,7 +1999,7 @@
     async function parseStep1() {
       const I = S.imp;
       let names = [];
-      I.games = null; I.levels = null; I.places = null; I.starts = null;
+      I.games = null; I.levels = null; I.places = null; I.starts = null; I.format = null;
       if (I.source === 'kisa') {
         if (!/^[A-Z0-9]{3,20}$/.test(I.code)) throw new Error('Anna Kisa-tapahtuman pelaajakoodi.');
         const dup = S.comp.imports.find(i => i.source === 'kisa' && i.sourceRef === I.code);
@@ -1969,7 +2008,7 @@
         if (!ev) throw new Error('Koodilla ei löytynyt Kisa-tapahtumaa. Käytä pelaajakoodia (ei järjestäjäkoodia).');
         const k = rkFromKisaEvent(ev);
         if (!k.games.length) throw new Error('Tapahtumassa ei ole vielä tuloksia.');
-        I.games = k.games; I.starts = k.starts;
+        I.games = k.games; I.starts = k.starts; I.format = k.format;
         if (!I.name) I.name = k.name;
         if (!I.date) I.date = k.date;
         k.games.forEach(g => g.t1.concat(g.t2).forEach(n => { if (!names.includes(n)) names.push(n); }));
@@ -2049,6 +2088,7 @@
       if (I.source === 'mexi') imp.sourceRef = I.code;
       if (I.source === 'kisa') {
         imp.sourceRef = I.code;
+        if (I.format) imp.format = I.format;
         imp.starts = {};
         Object.keys(I.starts || {}).forEach(n => { if (I.map[n]) imp.starts[pidOf(n)] = I.starts[n]; });
       }

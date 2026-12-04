@@ -13,9 +13,10 @@ function block(file, start, end) {
   return src.slice(a, b);
 }
 const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces })', {});
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces, rkSourceLabel })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('kisa-core.js', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
-  ';({ computeRatings, computeInitialCourts, computeOverallStandings })', {});
+  ';({ computeRatings, computeInitialCourts, computeOverallStandings, buildMxEvent, mxNextRoundUpdate, mxResultValue, mxStandings, encodeMap })', {});
+const { AMERICANO_SCHEDULES } = require('../americano.js');
 
 function rng(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
 function kisaEvent(names, seed, createdAt = '2026-11-01T16:00:00Z') {
@@ -300,3 +301,68 @@ test('Sija tapahtumassa: sijoitus- ja tasotuonti, tasasijat', () => {
   assert.equal(gm.place.a, 1); assert.equal(gm.place.b, 1); assert.equal(gm.place.c, 3); assert.equal(gm.place.d, 3);
 });
 
+
+// Kisan americano-, mexicano- ja kunkku-tapahtuma: rakennetaan kisa-core.js:llä ja pelataan kierroksia
+function mxEvent(type, scoring, rounds, seed, extra = {}) {
+  const r = rng(seed);
+  const names = ['Aino', 'Eetu', 'Helmi', 'Onni', 'Venla', 'Leo', 'Siiri', 'Elias', 'Lumi'];
+  const ev = K.buildMxEvent(Object.assign({ type, playerCode: 'MX1234', name: 'Testi ' + type, playerNames: names,
+    settings: { courts: 2, scoring, winningScore: 21 }, now: Date.parse('2026-12-04T15:00:00Z'), rng: r, schedules: AMERICANO_SCHEDULES }, extra));
+  for (let k = 0; k < rounds; k++) {
+    ev.results[k] = {};
+    ev.games[k].matches.forEach((m, c) => {
+      const a = Math.floor(r() * 22), b = Math.floor(r() * 22);
+      ev.results[k][c] = K.mxResultValue(ev, scoring === 'win' ? { winner: a > b ? 1 : a < b ? 2 : 0, timestamp: 'x' } : { team1Score: a, team2Score: b, timestamp: 'x' });
+    });
+    if (k < rounds - 1) { const u = K.mxNextRoundUpdate(ev, { rng: r, schedules: AMERICANO_SCHEDULES }).update; ev.games.push(u['games/' + (k + 1)]); ev.engine = u.engine; }
+  }
+  return JSON.parse(JSON.stringify(ev));
+}
+
+for (const type of ['americano', 'mexicano', 'kunkku']) {
+  test(`Kisa-tuonti (${type}): erät, pelimuoto ja sama taso kuin tapahtumassa`, () => {
+    const ev = mxEvent(type, 'points', 3, 5);
+    const k = R.rkFromKisaEvent(ev);
+    assert.equal(k.format, type);
+    assert.equal(k.name, 'Testi ' + type);
+    assert.equal(k.date, '2026-12-04');
+    assert.equal(k.games.length, 3 * 2);
+    assert.ok(k.games.every(g => !g.wo && g.t1.length === 2 && g.t2.length === 2));
+    same(k.starts, {});
+    const kr = K.computeRatings(ev);
+    const st = { players: {} };
+    // Ilman lähtötasoja tapahtuman taso lasketaan ilman aloitustasoa (lambda 0,02): sama uusille pelaajille rankingissa
+    R.rkApply(st, Object.assign(k, { id: 'i1', source: 'kisa' }), Object.assign(R.rkParams({}), { lambdaNew: 0.02 }));
+    Object.keys(st.players).forEach(n => assert.ok(Math.abs(kr[n] - st.players[n].mu) < 1e-3, `${n}: ${kr[n]} vs ${st.players[n].mu}`));
+  });
+}
+
+test('Kisa-tuonti: sija tapahtumassa vastaa peli.html:n sijoitusta', () => {
+  const ev = mxEvent('mexicano', 'points', 4, 9);
+  const imp = Object.assign(R.rkFromKisaEvent(ev), { id: 'i1', source: 'kisa' });
+  const ep = R.rkEventPlaces(imp, R.rkParams({}));
+  const order = K.mxStandings(ev).map(r => r.name);
+  same(order.slice().sort((a, b) => ep.place[a] - ep.place[b]), JSON.parse(JSON.stringify(order)));
+});
+
+test('Kisa-tuonti: pelkkä voittaja -erät wo:ksi, kirjaamattomat ohitetaan', () => {
+  const ev = mxEvent('kunkku', 'win', 2, 3);
+  delete ev.results[1][0];
+  const k = R.rkFromKisaEvent(ev);
+  assert.equal(k.games.length, 3);
+  assert.ok(k.games.every(g => g.wo === true && [0, 1].includes(g.a) && [0, 1].includes(g.b)));
+});
+
+test('Kisa-tuonti: lähtötasoista aloitusjärjestys (suurin taso = 1), koodatut nimet puretaan', () => {
+  const ev = mxEvent('mexicano', 'points', 1, 2, { startLevels: { Aino: 9, Eetu: 9, Helmi: 7, Onni: 5 } });
+  ev.playerNames[0] = 'A.ino'; ev.startLevels = K.encodeMap({ 'A.ino': 9, Eetu: 9, Helmi: 7, Onni: 5 });
+  same(R.rkFromKisaEvent(ev).starts, { 'A.ino': 1, Eetu: 1, Helmi: 2, Onni: 3 });
+});
+
+test('Kisa-tuonti: tuonnin lähde näyttää pelimuodon', () => {
+  assert.equal(R.rkSourceLabel({ source: 'kisa', format: 'mexicano' }), 'Kisa · Mexicano');
+  assert.equal(R.rkSourceLabel({ source: 'kisa', format: 'kisa' }), 'Kisa');
+  assert.equal(R.rkSourceLabel({ source: 'kisa' }), 'Kisa');
+  assert.equal(R.rkSourceLabel({ source: 'mexi' }), 'Mexi');
+  assert.equal(R.rkFromKisaEvent(kisaEvent(['A', 'B', 'C', 'D', 'E'], 1)).format, 'kisa');
+});
