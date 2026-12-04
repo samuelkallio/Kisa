@@ -1,10 +1,10 @@
-// Aloitustason testit (index.html PURE-LOGIC). Ajo: node --test tests/
+// Aloitustason testit (kisa-core.js PURE-LOGIC). Ajo: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const src = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'kisa-core.js'), 'utf8');
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + src.slice(src.indexOf('// ==== PURE-LOGIC-START'), src.indexOf('// ==== PURE-LOGIC-END')) +
   ';({ startLevelMap, computeInitialCourts, encodeMap, orderByStartLevel, parsePlayerEntry })', {});
 
