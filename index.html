@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 4.10.0
+  Versio: 4.11.0
+
+  v4.11: Pohja uusille pelimuodoille (americano, mexicano, kunkku): tietomalli, Firebase-säännöt ja pelimoottorit
+        kisa-core.js:ssä, americano-aikataulut americano.js:ssä. Ei vielä näkyviä muutoksia; käyttöliittymä
+        tulee seuraavassa versiossa (peli.html).
 
   v4.10: Yhteinen logiikka (tason laskenta, aloitustaso, sulkeminen, tietokantayhteys) siirretty tiedostoon
         kisa-core.js, jota myöhemmin myös uudet pelimuodot käyttävät. Ylätunnisteessa on tapahtumassa
@@ -694,7 +698,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=4.10.0"></script>
+  <script src="kisa-core.js?v=4.11.0"></script>
 
   <script type="module">
     // ============================================================
@@ -702,7 +706,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '4.10.0';
+    const APP_VERSION = '4.11.0';
 
     async function copyToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);

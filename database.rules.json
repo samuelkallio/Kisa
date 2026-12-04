@@ -6,6 +6,19 @@
         ".write": "auth != null && ((!data.exists() && newData.child('playerCode').val() === $eventId && newData.parent().parent().child('organizerSecret').child($eventId).exists() && newData.parent().parent().child('organizerClaims').child($eventId).child(auth.uid).val() === newData.parent().parent().child('organizerSecret').child($eventId).val()) || (data.exists() && root.child('organizerSecret').child($eventId).exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === root.child('organizerSecret').child($eventId).val()))",
         "status": { ".validate": "newData.isString() && newData.val().matches(/^(active|closed)$/)" },
         "autoCloseAt": { ".validate": "newData.isNumber()" },
+        "type": { ".validate": "newData.isString() && newData.val().matches(/^(kisa|americano|mexicano|kunkku)$/) && (!data.exists() || newData.val() === data.val())" },
+        "results": {
+          "$round": {
+            "$court": {
+              ".write": "auth != null && root.child('events').child($eventId).child('type').val().matches(/^(americano|mexicano|kunkku)$/) && root.child('events').child($eventId).child('games').child($round).child('matches').child($court).exists() && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val())",
+              ".validate": "newData.hasChildren(['team1Score', 'team2Score', 'timestamp'])",
+              "team1Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
+              "team2Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
+              "timestamp": { ".validate": "newData.isString() && newData.val().length <= 40" },
+              "$other": { ".validate": false }
+            }
+          }
+        },
         "rounds": {
           "$round": {
             "results": {

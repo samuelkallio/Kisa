@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 4.10.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 4.11.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -335,6 +335,7 @@
     function startLevelMap(eventData) {
       const m = {};
       if (!eventData) return m;
+      if (isMxEvent(eventData)) return levelPriorMap(eventData) || m; // uusissa muodoissa vain annetut tasot
       if (eventData.seedByCourt) {
         const lv = levelPriorMap(eventData);
         if (lv) return lv;
@@ -368,7 +369,7 @@
     function levelPriorMap(eventData) {
       const raw = decodeMap(eventData && eventData.startLevels);
       const first = (eventData.previousCycles || [])[0];
-      const courts = ((first && first.courts) || eventData.courts || []).slice().sort((a, b) => a.courtNumber - b.courtNumber);
+      const courts = (isMxEvent(eventData) ? mxStartCourts(eventData) : ((first && first.courts) || eventData.courts || [])).slice().sort((a, b) => a.courtNumber - b.courtNumber);
       const order = [];
       courts.forEach(c => (c.players || []).forEach(p => { if (!order.includes(p)) order.push(p); }));
       (eventData.playerNames || []).forEach(p => { if (!order.includes(p)) order.push(p); });
@@ -414,6 +415,7 @@
 
     // Kaikki pelatut pelit: aiemmat kierrokset + käynnissä oleva (valinnaisesti vain erään maxRound asti)
     function collectGames(eventData, opts = {}) {
+      if (isMxEvent(eventData)) return mxGames(eventData, opts.maxRound !== undefined ? { maxRound: opts.maxRound } : {});
       const g = [];
       const add = (courts, rounds, maxRound, cycle) => {
         (rounds || []).forEach((round, rIdx) => {
@@ -446,7 +448,7 @@
         games.forEach(x => {
           const dd = x.t1.reduce((q, p) => q + (r[p] || 0), 0) - x.t2.reduce((q, p) => q + (r[p] || 0), 0);
           const tot = x.a + x.b;
-          const y = tot > 0 ? x.a / tot : 0.5;
+          const y = x.wo ? (x.a > x.b ? WIN_ONLY_Y : x.a < x.b ? 1 - WIN_ONLY_Y : 0.5) : (tot > 0 ? x.a / tot : 0.5);
           const e = 1 / (1 + Math.exp(-RATING_K * dd));
           const er = y - e;
           x.t1.forEach(p => { gr[p] += er; }); x.t2.forEach(p => { gr[p] -= er; });
@@ -741,8 +743,8 @@
     // kentistä, eristä, lepovuoroista, historiasta, sijoituksista, aloitusjärjestyksestä ja lepolaskureista.
     // nameChanges (vanha → uusi) kertoo muille laitteille, että niiden valitsema nimi on vaihtunut.
     function renamePlayerFields(ev, oldName, newName) {
-      const KEYED = { restCounts: 1, lastRestCycle: 1, startLevels: 1 };
-      const SKIP = { name: 1, playerCode: 1, createdAt: 1, status: 1, organizerCode: 1, nameChanges: 1, useSeedPrior: 1, seedByCourt: 1 };
+      const KEYED = { restCounts: 1, lastRestCycle: 1, startLevels: 1, inactive: 1 };
+      const SKIP = { name: 1, playerCode: 1, createdAt: 1, status: 1, organizerCode: 1, nameChanges: 1, useSeedPrior: 1, seedByCourt: 1, type: 1, settings: 1, autoCloseAt: 1 };
       const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
       const walk = (v) => {
         if (typeof v === 'string') return v === oldName ? newName : v;
@@ -840,6 +842,298 @@
       const t = eventAutoCloseAt(d);
       return t != null && now >= t;
     }
+    // ---------- Pelimuodot americano, mexicano ja kunkku (Mexi-sovelluksen logiikka nimipohjaisena) ----------
+    // Tietomalli events/{koodi}: type, playerNames, inactive {encKey(nimi): true}, startLevels, useSeedPrior,
+    // settings {courts, scoring 'points'|'win', winningScore, pairingMode '1+4'|'1+3'},
+    // games [{sitOuts: [nimi], matches: [{t1: [nimi, nimi], t2: [nimi, nimi]}]}] (kierrokset, vain järjestäjä kirjoittaa),
+    // results {kierros: {kenttä: {team1Score, team2Score, timestamp}}} (pelaajat kirjoittavat),
+    // engine {tiebreakOrder, americanoMapping, americanoBlock, kocInitialOrder}. Viimeinen kierros on käynnissä oleva.
+    // Pelkkä voittaja -tilassa tulos on 1–0 tai 1–1 (tasapeli), ja tason laskennassa erä on pistesuhde WIN_ONLY_Y.
+    const EVENT_TYPES = ['kisa', 'americano', 'mexicano', 'kunkku'];
+    const EVENT_TYPE_LABELS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku' };
+    const WIN_ONLY_Y = 0.6;
+    const MX_MAX_SCORE = 99;
+
+    function eventType(ev) { return ev && EVENT_TYPES.includes(ev.type) ? ev.type : 'kisa'; }
+    function isMxEvent(ev) { return eventType(ev) !== 'kisa'; }
+    function mxSettings(ev) {
+      const s = (ev && ev.settings) || {};
+      const ws = Math.floor(Number(s.winningScore));
+      return {
+        courts: Math.max(1, Math.floor(Number(s.courts)) || 1),
+        scoring: s.scoring === 'win' ? 'win' : 'points',
+        winningScore: ws > 0 && ws <= MX_MAX_SCORE ? ws : 0,
+        pairingMode: s.pairingMode === '1+3' ? '1+3' : '1+4'
+      };
+    }
+    function mxActiveNames(ev) {
+      const ina = decodeMap(ev && ev.inactive);
+      return ((ev && ev.playerNames) || []).filter(p => !ina[p]);
+    }
+    // Firebase palauttaa taulukon olioksi, jos siinä on aukkoja, ja jättää tyhjät taulukot pois
+    function mxList(v) { return Array.isArray(v) ? v.filter(x => x != null) : (v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]).filter(x => x != null) : []); }
+    function mxRounds(ev) {
+      return mxList(ev && ev.games).map(g => ({
+        sitOuts: mxList(g.sitOuts),
+        matches: mxList(g.matches).map(m => ({ t1: mxList(m.t1), t2: mxList(m.t2) }))
+      }));
+    }
+    function mxResult(ev, r, c) {
+      const rr = ev && ev.results && ev.results[r];
+      const x = rr && rr[c];
+      if (!x) return null;
+      const a = Number(x.team1Score), b = Number(x.team2Score);
+      return Number.isFinite(a) && Number.isFinite(b) ? { a, b } : null;
+    }
+    function mxRoundComplete(ev, r) {
+      const round = mxRounds(ev)[r];
+      return !!round && round.matches.length > 0 && round.matches.every((m, c) => !!mxResult(ev, r, c));
+    }
+    // Pelatut erät tason laskentaan ja tilastoihin. opts.maxRound: vain tähän kierrokseen asti.
+    function mxGames(ev, opts = {}) {
+      const wo = mxSettings(ev).scoring === 'win';
+      const g = [];
+      mxRounds(ev).forEach((round, r) => {
+        if (opts.maxRound !== undefined && r > opts.maxRound) return;
+        round.matches.forEach((m, c) => {
+          const res = mxResult(ev, r, c);
+          if (!res) return;
+          g.push(Object.assign({ t1: m.t1, t2: m.t2, a: res.a, b: res.b, round: r, court: c }, wo ? { wo: true } : {}));
+        });
+      });
+      return g;
+    }
+    // Aloituskentät tason ryhmittelyyn (levelPriorMap): mexicano ja kunkku = ensimmäisen kierroksen kentät,
+    // americano (tai ennen ensimmäistä kierrosta) = jokainen pelaaja omana ryhmänään, eli tasot sellaisenaan.
+    function mxStartCourts(ev) {
+      const first = mxRounds(ev)[0];
+      if (eventType(ev) !== 'americano' && first && first.matches.length) {
+        return first.matches.map((m, i) => ({ courtNumber: i + 1, players: m.t1.concat(m.t2) }));
+      }
+      return ((ev && ev.playerNames) || []).map((p, i) => ({ courtNumber: i + 1, players: [p] }));
+    }
+
+    function mxShuffled(arr, rng) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+      return a;
+    }
+    // Aloitusjärjestys (vahvin ensin): annetun tason mukaan, tasottomat perään satunnaisessa järjestyksessä.
+    // Sama taso -> satunnainen järjestys keskenään.
+    function mxStartOrder(ev, rng = Math.random) {
+      const lv = decodeMap(ev && ev.startLevels);
+      const has = p => typeof lv[p] === 'number' && Number.isFinite(lv[p]);
+      const base = mxShuffled((ev && ev.playerNames) || [], rng);
+      return base.map((p, i) => ({ p, i })).sort((x, y) => {
+        const hx = has(x.p), hy = has(y.p);
+        if (hx !== hy) return hx ? -1 : 1;
+        if (hx && lv[y.p] !== lv[x.p]) return lv[y.p] - lv[x.p];
+        return x.i - y.i;
+      }).map(o => o.p);
+    }
+    // Tasapelien ratkaisujärjestys: säilyy kierroksesta toiseen, uudet pelaajat arvotaan loppuun.
+    // Ensimmäisellä kerralla edellisen kierroksen tauolla olleet viimeisiksi (kuten Mexissä).
+    function mxTiebreak(prev, active, lastSitOuts, rng) {
+      const set = new Set(active);
+      const p = mxList(prev).filter(x => set.has(x));
+      if (p.length) return p.concat(mxShuffled(active.filter(x => !p.includes(x)), rng));
+      const all = mxShuffled(active, rng), last = lastSitOuts || [];
+      return all.filter(x => !last.includes(x)).concat(all.filter(x => last.includes(x)));
+    }
+    // Tauolle: vähiten taukoja pitäneet ensin, tasatilanteessa ratkaisujärjestys. Ei vielä pelannut ei jää tauolle.
+    function mxPickSitOuts(active, rounds, sitOutCount, tiebreakOrder) {
+      const cnt = {}, played = {}, tie = {};
+      rounds.forEach(r => {
+        r.sitOuts.forEach(p => { cnt[p] = (cnt[p] || 0) + 1; });
+        r.matches.forEach(m => m.t1.concat(m.t2).forEach(p => { played[p] = true; }));
+      });
+      tiebreakOrder.forEach((p, i) => { tie[p] = i; });
+      const tp = p => tie[p] !== undefined ? tie[p] : 9999;
+      const key = p => (played[p] ? (cnt[p] || 0) * 10000 : 1e9) + tp(p);
+      const sorted = active.slice().sort((a, b) => key(a) - key(b));
+      return { sitOuts: sorted.slice(0, sitOutCount), playing: sorted.slice(sitOutCount), tie: tp };
+    }
+
+    // Americano: kiinteä aikataulu pelaajamäärän mukaan. Lohkon jälkeen pelaajat arvotaan uudelleen aikatauluun.
+    function mxAmericanoRound(ev, rounds, rng, schedules) {
+      const active = mxActiveNames(ev), n = active.length;
+      const sch = schedules && schedules[n];
+      if (!sch || !sch.length) return { error: `Americanon aikataulu on 4–15 pelaajalle (nyt ${n}).` };
+      const len = sch.length, inBlock = rounds.length % len, block = Math.floor(rounds.length / len);
+      const e = (ev && ev.engine) || {};
+      const prev = mxList(e.americanoMapping);
+      let mapping;
+      if (prev.length === n && e.americanoBlock === block) mapping = prev.slice();
+      else if (block === 0) mapping = active.map((_, i) => i);
+      else mapping = mxShuffled(active.map((_, i) => i), rng);
+      const A = i => active[mapping[i]];
+      const matches = sch[inBlock].map(md => ({ t1: [A(md[0]), A(md[1])], t2: [A(md[2]), A(md[3])] }));
+      const playing = new Set(matches.flatMap(m => m.t1.concat(m.t2)));
+      return { round: { sitOuts: active.filter(p => !playing.has(p)), matches }, engine: { americanoMapping: mapping, americanoBlock: block } };
+    }
+
+    // Mexicano tason mukaan (Samuelin päätös 4.12.2026): pelaajat järjestetään tapahtuman tason (computeRatings,
+    // aloitustaso lähtöarvona) mukaan ja jaetaan neljän ryhmiin, vahvimmat kentälle 1. Ensimmäisellä kierroksella
+    // taso = aloitustaso. Parit: 1+4 vastaan 2+3 tai 1+3 vastaan 2+4.
+    function mxMexicanoRound(ev, rounds, rng) {
+      const s = mxSettings(ev), active = mxActiveNames(ev);
+      const sitOutCount = active.length - s.courts * 4;
+      if (sitOutCount < 0) return { error: `${s.courts} kenttää tarvitsee vähintään ${s.courts * 4} aktiivista pelaajaa (nyt ${active.length}).` };
+      const last = rounds.length ? rounds[rounds.length - 1].sitOuts : [];
+      const tiebreakOrder = mxTiebreak(ev.engine && ev.engine.tiebreakOrder, active, last, rng);
+      const { sitOuts, playing, tie } = mxPickSitOuts(active, rounds, sitOutCount, tiebreakOrder);
+      const rating = computeRatings(ev);
+      playing.sort((a, b) => {
+        const d = (rating[b] || 0) - (rating[a] || 0);
+        return Math.abs(d) > 1e-9 ? d : tie(a) - tie(b);
+      });
+      const matches = [];
+      for (let c = 0; c < s.courts; c++) {
+        const g = playing.slice(c * 4, c * 4 + 4);
+        if (s.pairingMode === '1+4') matches.push({ t1: [g[0], g[3]], t2: [g[1], g[2]] });
+        else matches.push({ t1: [g[0], g[2]], t2: [g[1], g[3]] });
+      }
+      return { round: { sitOuts, matches }, engine: { tiebreakOrder } };
+    }
+
+    // Kunkku: voittajat nousevat kentän ylöspäin, häviäjät putoavat (kenttä 1 = ylin). Tasapeli ei siirrä.
+    // Lähtökentät aloitustason mukaan (kocInitialOrder, neljä pelaajaa kentälle), tasottomat arvotaan.
+    // Myöhemmin lisätty pelaaja aloittaa alimmalta kentältä.
+    function mxKunkkuLevels(ev, rounds, courts, initialOrder) {
+      const lv = {};
+      initialOrder.forEach((p, i) => { lv[p] = Math.min(courts, Math.floor(i / 4) + 1); });
+      ((ev && ev.playerNames) || []).forEach(p => { if (lv[p] === undefined) lv[p] = courts; });
+      rounds.forEach((round, r) => {
+        const next = Object.assign({}, lv);
+        round.matches.forEach((m, ci) => {
+          const res = mxResult(ev, r, ci);
+          if (!res || res.a === res.b) return;
+          const win = res.a > res.b ? m.t1 : m.t2, lose = res.a > res.b ? m.t2 : m.t1;
+          win.forEach(p => { next[p] = Math.max(1, ci); });
+          lose.forEach(p => { next[p] = Math.min(courts, ci + 2); });
+        });
+        Object.assign(lv, next);
+      });
+      return lv;
+    }
+    function mxKunkkuRound(ev, rounds, rng) {
+      const s = mxSettings(ev), active = mxActiveNames(ev), courts = s.courts;
+      if (courts < 2) return { error: 'Kunkku tarvitsee vähintään 2 kenttää.' };
+      const sitOutCount = active.length - courts * 4;
+      if (sitOutCount < 0) return { error: `${courts} kenttää tarvitsee vähintään ${courts * 4} aktiivista pelaajaa (nyt ${active.length}).` };
+      const e = (ev && ev.engine) || {};
+      let initial = mxList(e.kocInitialOrder);
+      if (!initial.length) initial = mxStartOrder(ev, rng);
+      const lv = mxKunkkuLevels(ev, rounds, courts, initial);
+      const tiebreakOrder = mxTiebreak(e.tiebreakOrder, active, [], rng);
+      const { sitOuts, playing, tie } = mxPickSitOuts(active, rounds, sitOutCount, tiebreakOrder);
+      playing.sort((a, b) => lv[a] - lv[b] || tie(a) - tie(b));
+      // Viimeisin kenttä, jolla pelaaja pelasi (parit sekoitetaan niin, että samalta kentältä tulleet eivät ole pari)
+      const lastCourt = (p) => {
+        for (let r = rounds.length - 1; r >= 0; r--) {
+          const ci = rounds[r].matches.findIndex(m => m.t1.includes(p) || m.t2.includes(p));
+          if (ci >= 0) return ci + 1;
+        }
+        return lv[p];
+      };
+      const order = {}; ((ev && ev.playerNames) || []).forEach((p, i) => { order[p] = i; });
+      const matches = [];
+      for (let c = 0; c < courts; c++) {
+        const g = playing.slice(c * 4, c * 4 + 4).map(p => ({ p, from: lastCourt(p) }));
+        g.sort((a, b) => a.from - b.from || order[a.p] - order[b.p]);
+        matches.push({ t1: [g[0].p, g[2].p], t2: [g[1].p, g[3].p] });
+      }
+      return { round: { sitOuts, matches }, engine: { tiebreakOrder, kocInitialOrder: initial } };
+    }
+
+    // Seuraava kierros: { round, engine } tai { error }. opts.rng (testit), opts.schedules (americano.js).
+    function mxNextRound(ev, opts = {}) {
+      const type = eventType(ev);
+      if (type === 'kisa') return { error: 'Kisa-tapahtumalla ei ole kierrosmoottoria.' };
+      const rng = opts.rng || Math.random;
+      const schedules = opts.schedules || (typeof AMERICANO_SCHEDULES !== 'undefined' ? AMERICANO_SCHEDULES : null);
+      const rounds = mxRounds(ev);
+      if (rounds.length && !opts.force && !mxRoundComplete(ev, rounds.length - 1)) return { error: 'Kierroksen kaikki tulokset eivät ole vielä valmiit.' };
+      const res = type === 'americano' ? mxAmericanoRound(ev, rounds, rng, schedules)
+        : type === 'mexicano' ? mxMexicanoRound(ev, rounds, rng) : mxKunkkuRound(ev, rounds, rng);
+      if (res.error) return res;
+      return { round: res.round, engine: Object.assign({}, (ev && ev.engine) || {}, res.engine) };
+    }
+    // Seuraava kierros backend.update-muodossa tapahtuman polkuun (events/{koodi}).
+    function mxNextRoundUpdate(ev, opts = {}) {
+      const r = mxNextRound(ev, opts);
+      if (r.error) return r;
+      return { update: { ['games/' + mxRounds(ev).length]: r.round, engine: r.engine } };
+    }
+
+    // Asetusten tarkistus luonnissa ja muutoksessa. null = kunnossa.
+    function mxSettingsError(type, playerCount, settings, schedules) {
+      if (!EVENT_TYPES.includes(type) || type === 'kisa') return 'Tuntematon pelimuoto.';
+      const s = mxSettings({ settings });
+      if (settings && settings.winningScore != null && settings.winningScore !== 0 && s.winningScore === 0) return `Voittopisteet 1–${MX_MAX_SCORE} (0 = vapaa).`;
+      if (type === 'americano') {
+        const sch = schedules || (typeof AMERICANO_SCHEDULES !== 'undefined' ? AMERICANO_SCHEDULES : null);
+        if (!sch || !sch[playerCount]) return `Americano on 4–15 pelaajalle (nyt ${playerCount}).`;
+        return null;
+      }
+      if (type === 'kunkku' && s.courts < 2) return 'Kunkku tarvitsee vähintään 2 kenttää.';
+      if (playerCount < s.courts * 4) return `${s.courts} kenttää tarvitsee vähintään ${s.courts * 4} pelaajaa (nyt ${playerCount}).`;
+      return null;
+    }
+
+    // Uusi americano-, mexicano- tai kunkku-tapahtuma ensimmäisen kierroksen kanssa. opts: { type, playerCode, name,
+    // playerNames, startLevels {nimi: luku}, useSeedPrior, settings, now (ms), rng, schedules }. Heittää virheen, jos asetukset eivät kelpaa.
+    function buildMxEvent(opts) {
+      const type = opts.type, names = opts.playerNames || [];
+      const schedules = opts.schedules || (typeof AMERICANO_SCHEDULES !== 'undefined' ? AMERICANO_SCHEDULES : null);
+      const err = mxSettingsError(type, names.length, opts.settings || {}, schedules);
+      if (err) throw new Error(err);
+      const s = mxSettings({ settings: opts.settings });
+      const settings = { courts: s.courts, scoring: s.scoring, winningScore: s.winningScore };
+      if (type === 'americano') settings.courts = schedules[names.length][0].length;
+      if (type === 'mexicano') settings.pairingMode = s.pairingMode;
+      const levels = {};
+      Object.keys(opts.startLevels || {}).forEach(k => { if (names.includes(k) && Number.isFinite(opts.startLevels[k])) levels[k] = opts.startLevels[k]; });
+      const now = opts.now !== undefined ? opts.now : Date.now();
+      const ev = {
+        playerCode: opts.playerCode, name: opts.name, type, playerNames: names.slice(),
+        ...(Object.keys(levels).length ? { startLevels: encodeMap(levels) } : {}),
+        useSeedPrior: opts.useSeedPrior !== false, settings, games: [], results: {}, engine: {},
+        status: 'active', createdAt: new Date(now).toISOString(), autoCloseAt: nextMidnightMs(now)
+      };
+      const first = mxNextRound(ev, { rng: opts.rng, schedules });
+      if (first.error) throw new Error(first.error);
+      ev.games = [first.round];
+      ev.engine = first.engine;
+      return ev;
+    }
+
+    // Tulos kirjattavaksi (results/{kierros}/{kenttä}). Pelkkä voittaja -tilassa winner 1 tai 2, 0 = tasapeli.
+    // timestamp vaaditaan Firebase-säännöissä kuten Kisan tuloksissa.
+    function mxResultValue(ev, input) {
+      const s = mxSettings(ev), ts = input.timestamp || new Date().toISOString();
+      if (s.scoring === 'win') {
+        const w = input.winner;
+        if (![0, 1, 2].includes(w)) throw new Error('Valitse voittaja.');
+        return { team1Score: w === 2 ? 0 : 1, team2Score: w === 1 ? 0 : 1, timestamp: ts };
+      }
+      const a = Number(input.team1Score), b = Number(input.team2Score);
+      if (![a, b].every(x => Number.isInteger(x) && x >= 0 && x <= MX_MAX_SCORE)) throw new Error(`Pisteet 0–${MX_MAX_SCORE}.`);
+      return { team1Score: a, team2Score: b, timestamp: ts };
+    }
+
+    // Sijoitus (Samuelin päätös 4.12.2026): taso kaikissa muodoissa, kuten Kisassa. Pisteet, voitot ja pistesuhde
+    // sarakkeina. opts.maxRound: tilanne tämän kierroksen jälkeen.
+    function mxStandings(ev, opts = {}) {
+      const names = Array.from(new Set(((ev && ev.playerNames) || []).concat(mxGames(ev).flatMap(g => g.t1.concat(g.t2)))));
+      const rating = computeRatings(ev, opts);
+      const st = gameStats(mxGames(ev, opts), names);
+      const rounds = mxRounds(ev), sit = {};
+      rounds.forEach((r, i) => { if (opts.maxRound === undefined || i <= opts.maxRound) r.sitOuts.forEach(p => { sit[p] = (sit[p] || 0) + 1; }); });
+      const rows = names.map(p => Object.assign(statsRow(p, st[p] || { wins: 0, ties: 0, losses: 0, played: 0, pf: 0, pa: 0 }, rating[p] || 0), { sitOuts: sit[p] || 0 }));
+      return sortByRating(rows, ev.playerNames);
+    }
+
     // Kirjoitusten seuranta: backendin set/update/remove-kutsut lasketaan, kunnes palvelin vahvistaa ne (tai ne
     // epäonnistuvat). Heikolla verkolla Firebase pitää kirjoitukset jonossa sivun ollessa auki, joten tästä nähdään,
     // onko lähettämättömiä tuloksia. onPending(cb) kutsuu cb(määrä) aina, kun määrä muuttuu.
