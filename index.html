@@ -1,7 +1,12 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 4.11.0
+  Versio: 5.0.0
+
+  v5.0: Uudet pelimuodot americano, mexicano ja kunkku. Luonnissa valitaan pelimuoto; uusien muotojen
+        tapahtumat avautuvat sivulla peli.html (kierros, tulosten kirjaus, seuraava kierros, sijoitus tason
+        mukaan, historia, hallinta). Sama koodi, järjestäjäoikeus, sulkeminen ja tason laskenta kuin Kisassa.
+        Käyttöliittymä on ensimmäinen toimiva versio; ulkoasu viimeistellään myöhemmin.
 
   v4.11: Pohja uusille pelimuodoille (americano, mexicano, kunkku): tietomalli, Firebase-säännöt ja pelimoottorit
         kisa-core.js:ssä, americano-aikataulut americano.js:ssä. Ei vielä näkyviä muutoksia; käyttöliittymä
@@ -698,7 +703,8 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=4.11.0"></script>
+  <script src="kisa-core.js?v=5.0.0"></script>
+  <script src="americano.js?v=5.0.0"></script>
 
   <script type="module">
     // ============================================================
@@ -706,7 +712,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '4.11.0';
+    const APP_VERSION = '5.0.0';
 
     async function copyToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
@@ -1235,6 +1241,17 @@
         if (!ev && !oc) { organizerCode = candidate; break; }
       }
       if (!organizerCode) throw new Error('Järjestäjäkoodin luonti epäonnistui.');
+      if (opts.type && opts.type !== 'kisa') {
+        // Americano, mexicano, kunkku: tapahtuma ja ensimmäinen kierros kisa-core.js:n buildMxEvent-funktiolla
+        const mx = buildMxEvent({ type: opts.type, playerCode, name, playerNames, startLevels: opts.startLevels, useSeedPrior: opts.useSeedPrior, settings: opts.settings });
+        await withAuthRetry(() => backend.update('', {
+          ['events/' + playerCode]: mx,
+          ['organizerCodes/' + organizerCode]: playerCode,
+          ['organizerSecret/' + playerCode]: organizerCode,
+          [`organizerClaims/${playerCode}/${uid}`]: organizerCode
+        }), { write: true });
+        return { playerCode, organizerCode };
+      }
       const courts = computeInitialCourts(playerNames);
       const levels = {};
       Object.keys(opts.startLevels || {}).forEach(k => { if (playerNames.includes(k) && Number.isFinite(opts.startLevels[k])) levels[k] = opts.startLevels[k]; });
@@ -1372,7 +1389,7 @@
       b.type = 'button';
       const org = ev.role === 'organizer';
       b.innerHTML = `<div class="r-main"><div class="r-name">${esc(ev.name || ev.id)}</div>
-        <div class="r-meta">${ev.myPlayerName ? esc(ev.myPlayerName) + ' · ' : ''}${esc(ev.playerCount || '?')} pelaajaa · ${esc(ev.id)}</div></div>
+        <div class="r-meta">${ev.type && ev.type !== 'kisa' ? esc(EVENT_TYPE_LABELS[ev.type] || ev.type) + ' · ' : ''}${ev.myPlayerName ? esc(ev.myPlayerName) + ' · ' : ''}${esc(ev.playerCount || '?')} pelaajaa · ${esc(ev.id)}</div></div>
         <span class="role-tag${org ? ' org' : ''}">${org ? 'Järjestäjä' : 'Pelaaja'}</span>${icon('right')}`;
       b.onclick = () => { closeAllSheets(); openEvent(ev.id); };
       return b;
@@ -1427,7 +1444,7 @@
       const join = () => joinWithCode($('homeCode').value, $('homeErr'));
       $('homeJoin').onclick = join;
       $('homeCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
-      $('homeCreate').onclick = () => { createState = { step: 1, name: '', names: '', self: null, seed: true }; showView('view-create'); renderCreate(); };
+      $('homeCreate').onclick = () => { createState = { step: 1, type: 'kisa', name: '', names: '', self: null, seed: true, courts: null, scoring: 'points', pairingMode: '1+4' }; showView('view-create'); renderCreate(); };
       if (LOCAL_MODE) $('btnDemoCreate').onclick = async () => {
         const n = parseInt($('demoCount').value);
         showLoading('Luodaan demotapahtumaa...');
@@ -1474,26 +1491,66 @@
       return { entries, names: ordered.map(e => e.name), levels, hasLevels: Object.keys(levels).length > 0 };
     }
 
+    // Pelimuodon vaikutus luontiin: sallitut pelaajamäärät, kenttien määrä ja asetukset (americano, mexicano, kunkku)
+    function createHint(type) {
+      if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan. Aloitustason voi antaa puolipisteellä (esim. Matti;7); se vaikuttaa tason laskentaan.';
+      if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Parit muodostetaan tason mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
+      if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
+      return 'Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.';
+    }
+    function createCountOk(type, n) {
+      if (type === 'kisa') return isValidPlayerCount(n);
+      if (type === 'americano') return !!(typeof AMERICANO_SCHEDULES !== 'undefined' && AMERICANO_SCHEDULES[n]);
+      return n >= (type === 'kunkku' ? 8 : 4);
+    }
+    function createCourts(cs, n) {
+      if (cs.type === 'kisa') return isValidPlayerCount(n) ? sizesForCount(n).length : 0;
+      if (cs.type === 'americano') return (typeof AMERICANO_SCHEDULES !== 'undefined' && AMERICANO_SCHEDULES[n]) ? AMERICANO_SCHEDULES[n][0].length : 0;
+      const max = Math.max(1, Math.floor(n / 4));
+      const c = cs.courts ? Math.min(cs.courts, max) : max;
+      return cs.type === 'kunkku' ? Math.max(2, c) : c;
+    }
+    function mxCreateSettingsHtml(cs, n) {
+      const max = Math.max(1, Math.floor(n / 4)), min = cs.type === 'kunkku' ? 2 : 1, cur = createCourts(cs, n);
+      const courtSel = cs.type === 'americano' ? `<div class="small muted">${cur} kenttää aikataulun mukaan</div>`
+        : `<label class="small" style="display:flex;align-items:center;gap:8px;">Kenttiä <select id="cCourts" class="field" style="min-height:40px;padding:4px 10px;width:auto;">${Array.from({ length: max - min + 1 }, (_, i) => min + i).map(c => `<option value="${c}"${c === cur ? ' selected' : ''}>${c}</option>`).join('')}</select><span class="muted">${n - cur * 4 > 0 ? `${n - cur * 4} tauolla / kierros` : ''}</span></label>`;
+      return `<div class="col" style="flex:0 0 auto;gap:8px;">
+        ${courtSel}
+        <div class="seg" id="cScoring"><button type="button" data-v="points" class="${cs.scoring === 'points' ? 'on' : ''}">Pisteet</button><button type="button" data-v="win" class="${cs.scoring === 'win' ? 'on' : ''}">Vain voittaja</button></div>
+        ${cs.type === 'mexicano' ? `<div class="seg" id="cPairing"><button type="button" data-v="1+4" class="${cs.pairingMode === '1+4' ? 'on' : ''}">1+4 vs 2+3</button><button type="button" data-v="1+3" class="${cs.pairingMode === '1+3' ? 'on' : ''}">1+3 vs 2+4</button></div>` : ''}
+      </div>`;
+    }
+    function bindMxCreateSettings(cs, n) {
+      const sel = $('cCourts');
+      if (sel) sel.onchange = () => { cs.courts = Number(sel.value); renderCreate(); };
+      [['cScoring', 'scoring'], ['cPairing', 'pairingMode']].forEach(([id, key]) => {
+        const g = $(id);
+        if (g) g.querySelectorAll('button').forEach(b => { b.onclick = () => { cs[key] = b.dataset.v; renderCreate(); }; });
+      });
+    }
+
     function renderCreate() {
       const v = $('view-create');
       const cs = createState;
       if (cs.step === 1) {
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i></i></div>
+          <div class="seg" id="cType" role="radiogroup" aria-label="Pelimuoto">${EVENT_TYPES.map(t => `<button type="button" role="radio" data-type="${t}" class="${cs.type === t ? 'on' : ''}" aria-checked="${cs.type === t}">${esc(EVENT_TYPE_LABELS[t])}</button>`).join('')}</div>
           <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. Kisa ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
           <div class="row between" style="flex:0 0 auto;"><span class="label">Pelaajat – vahvin ylimpänä tai Nimi;taso</span><span id="cCount" class="count-badge">0</span></div>
           <textarea id="cNames" class="field grow" placeholder="Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3">${esc(cs.names)}</textarea>
-          <p id="cErr" class="hint">Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.</p>
+          <p id="cErr" class="hint">${esc(createHint(cs.type))}</p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cCancel" class="btn ghost" type="button">Peruuta</button><button id="cNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
         const upd = () => {
           const names = parseNames($('cNames').value);
           const b = $('cCount');
-          const ok = isValidPlayerCount(names.length);
-          b.textContent = names.length + ' pelaajaa' + (ok ? ` · ${sizesForCount(names.length).length} kenttää` : '');
+          const ok = createCountOk(cs.type, names.length);
+          b.textContent = names.length + ' pelaajaa' + (ok ? ` · ${createCourts(cs, names.length)} kenttää` : '');
           b.className = 'count-badge' + (names.length === 0 ? '' : (ok ? ' ok' : ' bad'));
         };
         $('cNames').addEventListener('input', () => { cs.names = $('cNames').value; upd(); });
         $('cName').addEventListener('input', () => { cs.name = $('cName').value; });
+        $('cType').querySelectorAll('button').forEach(b => { b.onclick = () => { cs.type = b.dataset.type; cs.courts = null; renderCreate(); }; });
         upd();
         $('cCancel').onclick = () => { showView('view-home'); renderHome(); };
         $('cNext').onclick = () => {
@@ -1504,7 +1561,8 @@
           for (const e of pe.entries) { if (e.error) return fail(e.error); }
           if (new Set(names).size !== names.length) return fail('Pelaajien nimet eivät saa toistua.');
           if (names.length < 4) return fail('Anna vähintään 4 pelaajaa.');
-          if (!isValidPlayerCount(names.length)) return fail(`Pelaajamäärä ${names.length} ei ole tuettu. Käytä 4, 5, 8, 9, 10 tai vähintään 12.`);
+          if (cs.type === 'kisa' && !isValidPlayerCount(names.length)) return fail(`Pelaajamäärä ${names.length} ei ole tuettu. Käytä 4, 5, 8, 9, 10 tai vähintään 12.`);
+          if (cs.type !== 'kisa' && !createCountOk(cs.type, names.length)) return fail(createHint(cs.type));
           if (cs.self && !names.includes(cs.self)) cs.self = null;
           cs.step = 2; renderCreate();
         };
@@ -1515,7 +1573,7 @@
           <div class="steps"><i class="on"></i><i class="on"></i></div>
           <div style="flex:0 0 auto;"><h2>Kuka olet?</h2><div class="muted small">Valitse oma nimesi, niin näet oman pelisi. Voit myös vain järjestää.</div></div>
           <div class="grow scroll-y"><div class="name-grid" id="cSelf"></div></div>
-          <label class="toggle-line" style="flex:0 0 auto;"><input type="checkbox" id="cSeed" ${cs.seed ? 'checked' : ''}><span class="small"><b>Käytä kenttäjakoa aloitustasona</b><br><span class="muted">Ylempien kenttien pelaajat aloittavat korkeammalta. Saman kentän pelaajat aloittavat samalta tasolta, ja tulokset ratkaisevat järjestyksen.</span></span></label>
+          ${cs.type === 'kisa' ? `<label class="toggle-line" style="flex:0 0 auto;"><input type="checkbox" id="cSeed" ${cs.seed ? 'checked' : ''}><span class="small"><b>Käytä kenttäjakoa aloitustasona</b><br><span class="muted">Ylempien kenttien pelaajat aloittavat korkeammalta. Saman kentän pelaajat aloittavat samalta tasolta, ja tulokset ratkaisevat järjestyksen.</span></span></label>` : mxCreateSettingsHtml(cs, names.length)}
           <p id="cErr2" class="error"></p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cBack" class="btn ghost" type="button">${icon('left')}<span>Takaisin</span></button><button id="cCreate" class="btn" type="button">${icon('check')}<span>Luo tapahtuma</span></button></div>`;
         const g = $('cSelf');
@@ -1533,15 +1591,17 @@
           });
         };
         draw();
-        $('cSeed').onchange = () => { cs.seed = $('cSeed').checked; };
+        if (cs.type === 'kisa') $('cSeed').onchange = () => { cs.seed = $('cSeed').checked; };
+        else bindMxCreateSettings(cs, names.length);
         $('cBack').onclick = () => { cs.step = 1; renderCreate(); };
         $('cCreate').onclick = async () => {
           if (cs.self === null) { $('cErr2').textContent = 'Valitse nimesi tai "En pelaa itse".'; return; }
-          const name = cs.name.trim() || ('Kisa ' + new Date().toLocaleDateString('fi-FI'));
+          const name = cs.name.trim() || (EVENT_TYPE_LABELS[cs.type] + ' ' + new Date().toLocaleDateString('fi-FI'));
           showLoading('Luodaan tapahtumaa...');
           try {
             resetEventState();
-            await createAndEnter(name, names, cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels });
+            const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode } };
+            await createAndEnter(name, cs.type === 'kisa' ? names : pe.entries.map(e => e.name), cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels, ...mxOpts });
             hideLoading();
           } catch (e) { hideLoading(); $('cErr2').textContent = 'Virhe: ' + e.message; }
         };
@@ -1550,6 +1610,11 @@
 
     async function createAndEnter(name, names, selfName, opts = {}) {
       const { playerCode, organizerCode } = await createEvent(name, names, opts);
+      if (opts.type && opts.type !== 'kisa') {
+        upsertRecentEvent({ id: playerCode, name, role: 'organizer', myPlayerName: selfName, playerCount: names.length, organizerCode, type: opts.type });
+        gotoPeli(playerCode, { created: 1 });
+        return;
+      }
       currentEventId = playerCode; currentRole = 'organizer'; currentPlayerName = selfName; currentOrganizerCode = organizerCode;
       currentEventData = null;
       upsertRecentEvent({ id: playerCode, name, role: 'organizer', myPlayerName: selfName, playerCount: names.length, organizerCode });
@@ -1600,6 +1665,12 @@
       try {
         const data = preloaded || await loadEvent(eventId);
         if (!data) { hideLoading(); notify('Tapahtumaa ei löytynyt.'); return; }
+        if (isMxEvent(data)) {
+          // Americano, mexicano ja kunkku avataan peli.html:ssä; rooli ja nimi kulkevat viimeisimpien tapahtumien listassa
+          upsertRecentEvent({ id: eventId, name: data.name || eventId, role: currentRole, myPlayerName: currentPlayerName, playerCount: (data.playerNames || []).length, type: eventType(data), ...(currentOrganizerCode ? { organizerCode: currentOrganizerCode } : {}) });
+          gotoPeli(eventId);
+          return;
+        }
         currentEventData = data;
         lastCycleCount = (data.previousCycles || []).length;
         editingRounds.clear(); scoreDrafts.clear();
@@ -1617,9 +1688,20 @@
       } catch (e) { hideLoading(); notify('Virhe: ' + e.message); }
     }
 
+    // Siirtyminen uusien pelimuotojen sivulle (peli.html). Paikallinen tila ja viive kulkevat mukana.
+    let redirecting = false;
+    function gotoPeli(eventId, extra = {}) {
+      redirecting = true;
+      const q = new URLSearchParams({ event: eventId });
+      if (URL_PARAMS.get('local')) q.set('local', URL_PARAMS.get('local'));
+      if (URL_PARAMS.get('latency')) q.set('latency', URL_PARAMS.get('latency'));
+      Object.keys(extra).forEach(k => q.set(k, extra[k]));
+      window.location.href = 'peli.html?' + q.toString();
+    }
+
     function askIdentify() {
       const d = currentEventData;
-      if (!d) return;
+      if (!d || redirecting) return;
       openSheet({
         title: 'Kuka olet?',
         full: (d.playerNames || []).length > 16,

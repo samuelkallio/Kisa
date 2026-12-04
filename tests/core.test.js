@@ -19,6 +19,17 @@ test('index.html lataa kisa-core.js:n samalla versiolla kuin APP_VERSION', () =>
   assert.ok(core.includes(`versio ${app}`), 'kisa-core.js:n otsikon versio');
 });
 
+test('peli.html ja americano.js ladataan samalla versiolla', () => {
+  const app = html.match(/const APP_VERSION = '([^']+)'/)[1];
+  const peli = fs.readFileSync(path.join(root, 'peli.html'), 'utf8');
+  assert.equal(peli.match(/const PELI_VERSION = '([^']+)'/)[1], app);
+  [html, peli].forEach(h => {
+    assert.ok(h.includes(`<script src="kisa-core.js?v=${app}"></script>`));
+    assert.ok(h.includes(`<script src="americano.js?v=${app}"></script>`));
+    assert.ok(h.indexOf('americano.js?v=') < h.indexOf('<script type="module">'));
+  });
+});
+
 test('index.html ei enää määrittele ytimen osia itse', () => {
   ['// ==== PURE-LOGIC-START', 'function createFirebaseBackend', 'function withAuthRetry', 'const firebaseConfig']
     .forEach(s => assert.ok(!html.includes(s), s));
