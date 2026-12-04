@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.0.0
+  Versio: 5.1.0
+
+  v5.1: "Vain tällä laitteella": tapahtuman voi luoda laitteelle ilman verkkoa (kaikki pelimuodot). Tapahtuma
+        tallentuu laitteen omaan tietokantaan (localStorage), eikä sillä ole koodia muille. Hallinnassa
+        "Lähetä verkkoon" kopioi sen verkkoon tavallisena tapahtumana uusilla koodeilla (sen jälkeen pelaajat
+        ja ranking löytävät sen koodilla). Vienti tiedostoon ja tuonti tiedostosta (etusivu). Sovellus käynnistyy
+        myös ilman verkkoa, ja palvelutyöntekijä tallentaa sovelluksen tiedostot jo ensimmäisellä avauksella.
 
   v5.0: Uudet pelimuodot americano, mexicano ja kunkku. Luonnissa valitaan pelimuoto; uusien muotojen
         tapahtumat avautuvat sivulla peli.html (kierros, tulosten kirjaus, seuraava kierros, sijoitus tason
@@ -703,8 +709,8 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.0.0"></script>
-  <script src="americano.js?v=5.0.0"></script>
+  <script src="kisa-core.js?v=5.1.0"></script>
+  <script src="americano.js?v=5.1.0"></script>
 
   <script type="module">
     // ============================================================
@@ -712,7 +718,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.0.0';
+    const APP_VERSION = '5.1.0';
 
     async function copyToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
@@ -760,6 +766,8 @@
       dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
       flag: '<path d="M4 22V4M4 4h13l-2 4 2 4H4"/>',
       lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+      download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+      upload: '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>',
       unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
       swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
       refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>',
@@ -883,6 +891,12 @@
       connState = state;
       const b = $('connBadge');
       if (!b) return;
+      if (backend.isDevice()) {
+        b.className = 'conn';
+        b.title = 'Vain tällä laitteella – tallentuu heti, verkkoa ei tarvita';
+        b.setAttribute('aria-label', b.title);
+        return;
+      }
       const shown = state === 'ok' && pendingShown > 0 ? 'wait' : state;
       b.className = 'conn' + (shown === 'ok' ? '' : (shown === 'wait' ? ' wait' : ' off'));
       const n = pendingShown, pend = n > 0 ? `${n} tallennus${n > 1 ? 'ta' : ''} odottaa vahvistusta` : '';
@@ -1130,7 +1144,7 @@
       currentView = viewId;
       // Tapahtumassa ei paluunuolta (poistuminen: Minä/Hallinta → Poistu); vain alinäkymistä palataan.
       $('btnBack').classList.toggle('hidden', viewId === 'view-home' || (viewId === 'view-event' && eventMode === 'tabs'));
-      $('btnShareTop').classList.toggle('hidden', viewId !== 'view-event');
+      $('btnShareTop').classList.toggle('hidden', viewId !== 'view-event' || backend.isDevice());
       $('btnRefreshTop').classList.toggle('hidden', viewId !== 'view-event');
       if (viewId !== 'view-event') setTopbar(viewId === 'view-create' ? 'Uusi tapahtuma' : '3 Erää', null, 0);
       lastRenderSig = null;
@@ -1219,6 +1233,7 @@
     // TIETOKANTAOPERAATIOT
     // ============================================================
     async function createEvent(name, playerNames, opts = {}) {
+      if (backend.isDevice()) return writeDeviceEvent(buildEventData(name, playerNames, opts, '_'));
       const uid = backend.uid() || await backend.ensureAuth();
       let playerCode;
       for (let i = 0; i < 10; i++) {
@@ -1241,16 +1256,21 @@
         if (!ev && !oc) { organizerCode = candidate; break; }
       }
       if (!organizerCode) throw new Error('Järjestäjäkoodin luonti epäonnistui.');
+      const eventData = buildEventData(name, playerNames, opts, playerCode);
+      // Yksi atominen päivitys: tapahtuma, koodit ja järjestäjän oikeus
+      await withAuthRetry(() => backend.update('', {
+        ['events/' + playerCode]: eventData,
+        ['organizerCodes/' + organizerCode]: playerCode,
+        ['organizerSecret/' + playerCode]: organizerCode,
+        [`organizerClaims/${playerCode}/${uid}`]: organizerCode
+      }), { write: true });
+      return { playerCode, organizerCode };
+    }
+
+    function buildEventData(name, playerNames, opts, playerCode) {
       if (opts.type && opts.type !== 'kisa') {
         // Americano, mexicano, kunkku: tapahtuma ja ensimmäinen kierros kisa-core.js:n buildMxEvent-funktiolla
-        const mx = buildMxEvent({ type: opts.type, playerCode, name, playerNames, startLevels: opts.startLevels, useSeedPrior: opts.useSeedPrior, settings: opts.settings });
-        await withAuthRetry(() => backend.update('', {
-          ['events/' + playerCode]: mx,
-          ['organizerCodes/' + organizerCode]: playerCode,
-          ['organizerSecret/' + playerCode]: organizerCode,
-          [`organizerClaims/${playerCode}/${uid}`]: organizerCode
-        }), { write: true });
-        return { playerCode, organizerCode };
+        return buildMxEvent({ type: opts.type, playerCode, name, playerNames, startLevels: opts.startLevels, useSeedPrior: opts.useSeedPrior, settings: opts.settings });
       }
       const courts = computeInitialCourts(playerNames);
       const levels = {};
@@ -1263,14 +1283,7 @@
         previousCycles: [], restCounts: {}, lastRestCycle: {}, status: 'active', createdAt: new Date().toISOString(),
         autoCloseAt: nextMidnightMs(Date.now())
       };
-      // Yksi atominen päivitys: tapahtuma, koodit ja järjestäjän oikeus
-      await withAuthRetry(() => backend.update('', {
-        ['events/' + playerCode]: eventData,
-        ['organizerCodes/' + organizerCode]: playerCode,
-        ['organizerSecret/' + playerCode]: organizerCode,
-        [`organizerClaims/${playerCode}/${uid}`]: organizerCode
-      }), { write: true });
-      return { playerCode, organizerCode };
+      return eventData;
     }
 
     async function claimOrganizer(eventId, code) {
@@ -1335,7 +1348,7 @@
     async function deleteEvent() {
       if (!currentEventId || !currentEventData) return;
       const name = currentEventData.name || currentEventId;
-      if (!(await askConfirm(`Poistetaanko tapahtuma "${name}" pysyvästi?\n\nTämä poistaa tapahtuman tietokannasta ja kaikilta laitteilta. Toimintoa EI voi perua.`, { ok: 'Poista pysyvästi', danger: true, title: 'Poista tapahtuma' }))) return;
+      if (!(await askConfirm(backend.isDevice() ? `Poistetaanko tapahtuma "${name}" tältä laitteelta?\n\nTapahtumaa ei ole lähetetty verkkoon, joten se katoaa kokonaan. Toimintoa EI voi perua.` : `Poistetaanko tapahtuma "${name}" pysyvästi?\n\nTämä poistaa tapahtuman tietokannasta ja kaikilta laitteilta. Toimintoa EI voi perua.`, { ok: 'Poista pysyvästi', danger: true, title: 'Poista tapahtuma' }))) return;
       showLoading('Poistetaan tapahtumaa...');
       deletingNow = true;
       try {
@@ -1389,13 +1402,14 @@
       b.type = 'button';
       const org = ev.role === 'organizer';
       b.innerHTML = `<div class="r-main"><div class="r-name">${esc(ev.name || ev.id)}</div>
-        <div class="r-meta">${ev.type && ev.type !== 'kisa' ? esc(EVENT_TYPE_LABELS[ev.type] || ev.type) + ' · ' : ''}${ev.myPlayerName ? esc(ev.myPlayerName) + ' · ' : ''}${esc(ev.playerCount || '?')} pelaajaa · ${esc(ev.id)}</div></div>
+        <div class="r-meta">${ev.device ? '<b>Tämä laite</b> · ' : ''}${ev.type && ev.type !== 'kisa' ? esc(EVENT_TYPE_LABELS[ev.type] || ev.type) + ' · ' : ''}${ev.myPlayerName ? esc(ev.myPlayerName) + ' · ' : ''}${esc(ev.playerCount || '?')} pelaajaa${ev.device ? '' : ' · ' + esc(ev.id)}</div></div>
         <span class="role-tag${org ? ' org' : ''}">${org ? 'Järjestäjä' : 'Pelaaja'}</span>${icon('right')}`;
       b.onclick = () => { closeAllSheets(); openEvent(ev.id); };
       return b;
     }
 
     function renderHome() {
+      backend.useDevice(false);
       const v = $('view-home');
       const list = getRecentEvents();
       v.innerHTML = `
@@ -1407,6 +1421,8 @@
           <p id="homeErr" class="error"></p>
         </div>
         <button id="homeCreate" class="btn outline" type="button" style="flex:0 0 auto;">${icon('plus')}<span>Luo uusi tapahtuma</span></button>
+        <button id="homeImport" class="btn sm ghost" type="button" style="flex:0 0 auto;align-self:center;">Tuo tapahtuma tiedostosta</button>
+        <input id="homeImportFile" type="file" accept=".json,application/json" hidden>
         <div class="grow col" id="homeRecentWrap" style="min-height:0;gap:6px;overflow:hidden;"></div>
         ${LOCAL_MODE ? `<div class="row" style="flex:0 0 auto;"><select id="demoCount" class="field" style="min-height:42px;padding:6px 10px;flex:1;">${[8, 9, 10, 13, 14, 16, 20].map(n => `<option value="${n}"${n === 14 ? ' selected' : ''}>Demo: ${n} pelaajaa</option>`).join('')}</select><button id="btnDemoCreate" class="btn sm ghost" type="button">Luo demo</button></div>` : ''}`;
       const wrap = $('homeRecentWrap');
@@ -1444,7 +1460,13 @@
       const join = () => joinWithCode($('homeCode').value, $('homeErr'));
       $('homeJoin').onclick = join;
       $('homeCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
-      $('homeCreate').onclick = () => { createState = { step: 1, type: 'kisa', name: '', names: '', self: null, seed: true, courts: null, scoring: 'points', pairingMode: '1+4' }; showView('view-create'); renderCreate(); };
+      $('homeCreate').onclick = () => { createState = { step: 1, type: 'kisa', name: '', names: '', self: null, seed: true, courts: null, scoring: 'points', pairingMode: '1+4', device: false }; showView('view-create'); renderCreate(); };
+      $('homeImport').onclick = () => $('homeImportFile').click();
+      $('homeImportFile').onchange = async (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (f) await importEventFile(f);
+      };
       if (LOCAL_MODE) $('btnDemoCreate').onclick = async () => {
         const n = parseInt($('demoCount').value);
         showLoading('Luodaan demotapahtumaa...');
@@ -1574,6 +1596,7 @@
           <div style="flex:0 0 auto;"><h2>Kuka olet?</h2><div class="muted small">Valitse oma nimesi, niin näet oman pelisi. Voit myös vain järjestää.</div></div>
           <div class="grow scroll-y"><div class="name-grid" id="cSelf"></div></div>
           ${cs.type === 'kisa' ? `<label class="toggle-line" style="flex:0 0 auto;"><input type="checkbox" id="cSeed" ${cs.seed ? 'checked' : ''}><span class="small"><b>Käytä kenttäjakoa aloitustasona</b><br><span class="muted">Ylempien kenttien pelaajat aloittavat korkeammalta. Saman kentän pelaajat aloittavat samalta tasolta, ja tulokset ratkaisevat järjestyksen.</span></span></label>` : mxCreateSettingsHtml(cs, names.length)}
+          <label class="toggle-line" style="flex:0 0 auto;"><input type="checkbox" id="cDevice" ${cs.device ? 'checked' : ''}><span class="small"><b>Vain tällä laitteella</b><br><span class="muted">Toimii ilman verkkoa, tulokset kirjataan tällä laitteella. Voit lähettää tapahtuman verkkoon myöhemmin hallinnasta.</span></span></label>
           <p id="cErr2" class="error"></p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cBack" class="btn ghost" type="button">${icon('left')}<span>Takaisin</span></button><button id="cCreate" class="btn" type="button">${icon('check')}<span>Luo tapahtuma</span></button></div>`;
         const g = $('cSelf');
@@ -1591,6 +1614,7 @@
           });
         };
         draw();
+        $('cDevice').onchange = () => { cs.device = $('cDevice').checked; };
         if (cs.type === 'kisa') $('cSeed').onchange = () => { cs.seed = $('cSeed').checked; };
         else bindMxCreateSettings(cs, names.length);
         $('cBack').onclick = () => { cs.step = 1; renderCreate(); };
@@ -1600,28 +1624,35 @@
           showLoading('Luodaan tapahtumaa...');
           try {
             resetEventState();
+            backend.useDevice(!!cs.device);
             const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode } };
             await createAndEnter(name, cs.type === 'kisa' ? names : pe.entries.map(e => e.name), cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels, ...mxOpts });
             hideLoading();
-          } catch (e) { hideLoading(); $('cErr2').textContent = 'Virhe: ' + e.message; }
+          } catch (e) { backend.useDevice(false); hideLoading(); $('cErr2').textContent = 'Virhe: ' + e.message; }
         };
       }
     }
 
     async function createAndEnter(name, names, selfName, opts = {}) {
       const { playerCode, organizerCode } = await createEvent(name, names, opts);
+      const device = backend.isDevice();
       if (opts.type && opts.type !== 'kisa') {
-        upsertRecentEvent({ id: playerCode, name, role: 'organizer', myPlayerName: selfName, playerCount: names.length, organizerCode, type: opts.type });
-        gotoPeli(playerCode, { created: 1 });
+        upsertRecentEvent({ id: playerCode, name, role: 'organizer', myPlayerName: selfName, playerCount: names.length, organizerCode, type: opts.type, ...(device ? { device: true } : {}) });
+        gotoPeli(playerCode, device ? {} : { created: 1 });
         return;
       }
       currentEventId = playerCode; currentRole = 'organizer'; currentPlayerName = selfName; currentOrganizerCode = organizerCode;
       currentEventData = null;
-      upsertRecentEvent({ id: playerCode, name, role: 'organizer', myPlayerName: selfName, playerCount: names.length, organizerCode });
+      upsertRecentEvent({ id: playerCode, name, role: 'organizer', myPlayerName: selfName, playerCount: names.length, organizerCode, ...(device ? { device: true } : {}) });
       history.replaceState({}, '', window.location.pathname + '?event=' + playerCode + (LOCAL_MODE && URL_PARAMS.get('local') === '1' ? '&local=1' : ''));
       await enterEvent(playerCode);
+      if (device) { showToast('Tapahtuma luotu tälle laitteelle'); return; }
+      showCreatedCodes(playerCode, organizerCode, 'Tapahtuma luotu');
+    }
+
+    function showCreatedCodes(playerCode, organizerCode, title) {
       openSheet({
-        title: 'Tapahtuma luotu',
+        title,
         render(s) {
           s.body.innerHTML = `<p class="info-text">Jaa <b>pelaajakoodi</b> kaikille. Säilytä <b>järjestäjäkoodi</b> itselläsi – sillä avaat hallinnan toisella laitteella.</p>
             <div class="codes-row">
@@ -1644,6 +1675,8 @@
     async function openEvent(eventId) {
       showLoading('Avataan tapahtumaa...');
       try {
+        const de = getEventEntry(eventId);
+        backend.useDevice(!!(de && de.device));
         const data = await loadEvent(eventId);
         if (!data) {
           hideLoading();
@@ -1763,7 +1796,7 @@
         ? `Kierros ${cycleCount + 1} valmis · ${st.totalEntered}/${st.total}`
         : (isCompact() ? `Kierros ${cycleCount + 1} · E${st.currentRound}/3 · ${st.totalEntered}/${st.total}` : `Kierros ${cycleCount + 1} · Erä ${st.currentRound}/3 · ${st.totalEntered}/${st.total} tulosta`);
       setTopbar(d.name || d.playerCode || 'Tapahtuma', sub, st.total ? Math.round(100 * st.totalEntered / st.total) : 0);
-      $('btnShareTop').classList.remove('hidden');
+      $('btnShareTop').classList.toggle('hidden', backend.isDevice());
       $('btnBack').classList.toggle('hidden', eventMode === 'tabs');
 
       const ids = tabsForRole().map(t => t[0]);
@@ -1903,7 +1936,7 @@
     }
 
     async function saveRoundResult(courtIdx, roundIdx, s1, s2, cycleAtRender) {
-      if (!LOCAL_MODE && connState === 'off') throw new Error('Ei verkkoyhteyttä – tulosta ei ole tallennettu. Yritä uudelleen, kun yhteys palaa.');
+      if (!LOCAL_MODE && !backend.isDevice() && connState === 'off') throw new Error('Ei verkkoyhteyttä – tulosta ei ole tallennettu. Yritä uudelleen, kun yhteys palaa.');
       const liveCycle = (currentEventData?.previousCycles || []).length;
       if (cycleAtRender !== liveCycle) throw new Error('Kierros on vaihtunut. Tulosta ei tallennettu – tarkista uusi kenttäjako.');
       if (resultsLocked()) throw new Error('Tapahtuma on päätetty – tuloksia ei voi enää lisätä tai muuttaa.');
@@ -1932,7 +1965,7 @@
     }
 
     async function deleteRoundResult(courtIdx, roundIdx, cycleAtRender) {
-      if (!LOCAL_MODE && connState === 'off') throw new Error('Ei verkkoyhteyttä – tulosta ei poistettu. Yritä uudelleen, kun yhteys palaa.');
+      if (!LOCAL_MODE && !backend.isDevice() && connState === 'off') throw new Error('Ei verkkoyhteyttä – tulosta ei poistettu. Yritä uudelleen, kun yhteys palaa.');
       const liveCycle = (currentEventData?.previousCycles || []).length;
       if (cycleAtRender !== liveCycle) throw new Error('Kierros on vaihtunut. Tulosta ei poistettu.');
       await withAuthRetry(() => backend.remove(`events/${currentEventId}/rounds/${roundIdx}/results/${courtIdx}`), { write: true });
@@ -2757,6 +2790,7 @@
 
     function renderAdmin(v) {
       const d = currentEventData;
+      if (backend.isDevice()) { renderDeviceAdmin(v); return; }
       const orgCode = currentOrganizerCode || d.organizerCode || null;
       const codes = el('div', 'codes-row');
       codes.innerHTML = `<button class="code-box" type="button" id="adP"><div class="label">${isCompact() ? 'Pelaajat' : 'Pelaajakoodi'}</div><div class="cv">${esc(d.playerCode)}</div><div class="tiny muted">Jaa kaikille</div></button>
@@ -2790,6 +2824,86 @@
         grid.appendChild(b);
       });
       v.appendChild(grid);
+    }
+
+    // Hallinta "Vain tällä laitteella" -tapahtumalle: ei koodeja eikä jakoa, sen sijaan Lähetä verkkoon ja vienti
+    function renderDeviceAdmin(v) {
+      const d = currentEventData;
+      const card = el('div', 'card col');
+      card.innerHTML = `<div class="label">Vain tällä laitteella</div>
+        <div class="small muted">Tapahtuma on tallessa vain tällä laitteella, eikä pelaajat näe sitä omilla puhelimillaan. Kun verkko on käytössä, lähetä tapahtuma verkkoon: se saa koodit, ja pelaajat ja ranking löytävät sen.</div>`;
+      const row = el('div', 'btn-row');
+      row.appendChild(btn('Vie tiedostoon', 'ghost', () => downloadEventFile(d), 'download'));
+      row.appendChild(btn('Lähetä verkkoon', '', () => sendEventOnline(), 'upload'));
+      card.appendChild(row);
+      v.appendChild(card);
+      const closedNow = eventClosed(d);
+      const tiles = [
+        ['edit', 'Tapahtuman nimi', d.name || 'Ei nimeä', () => openRenameSheet()],
+        ['rename', 'Pelaaja', 'Korjaa nimeä tai aloitustasoa', () => openPlayerRenameSheet()],
+        ['tv', 'TV-näkymä', 'Isolle näytölle vaakaan', () => {
+          const url = window.location.origin + window.location.pathname + '?event=' + encodeURIComponent(currentEventId) + '&tv=1' + (LOCAL_MODE ? '&local=1' : '');
+          window.open(url, '_blank', 'noopener');
+        }],
+        ['history', 'Historia', `${(d.previousCycles || []).length} päättynyttä kierrosta`, () => openHistorySheet()],
+        closedNow ? ['unlock', 'Avaa tapahtuma', 'Päätetty', () => reopenEvent(), 'warn'] : ['lock', 'Päätä tapahtuma', 'Merkitsee tapahtuman päättyneeksi', () => closeEvent()],
+        ['user', currentPlayerName ? 'Pelaan: ' + esc(currentPlayerName) : 'Pelaan itse', currentPlayerName ? 'Vaihda tai poista nimi' : 'Valitse nimesi, niin saat Peli-näkymän', () => askIdentify()],
+        ['logout', 'Poistu', 'Takaisin etusivulle', () => leaveEvent()]
+      ];
+      if (LOCAL_MODE) tiles.push(['dice', 'Täytä tulokset', 'Testi: satunnaiset tulokset', () => fillRandomResults(), 'warn']);
+      tiles.push(['trash', 'Poista tapahtuma', 'Tältä laitteelta', () => deleteEvent(), 'danger']);
+      const grid = el('div', 'launch');
+      tiles.forEach(([ic, title, sub, fn, cls]) => {
+        const b = el('button', 'launch-btn' + (cls ? ' ' + cls : ''), `<div class="lb-ic">${icon(ic)}</div><div><b>${title}</b><br><span>${esc(sub)}</span></div>`);
+        b.type = 'button'; b.onclick = fn;
+        grid.appendChild(b);
+      });
+      v.appendChild(grid);
+    }
+
+    // Lähetä verkkoon: kopio verkkoon uusilla koodeilla, laitteen kopio poistetaan, ja tapahtuma avataan verkosta
+    async function sendEventOnline() {
+      const d = currentEventData;
+      if (!d || !backend.isDevice()) return;
+      if (!navigator.onLine) { notify('Ei verkkoyhteyttä. Yritä uudelleen, kun verkko on käytössä.'); return; }
+      if (!(await askConfirm('Tapahtuma kopioidaan verkkoon ja saa pelaaja- ja järjestäjäkoodin. Sen jälkeen pelaajat voivat liittyä koodilla ja kirjata tuloksia omilla puhelimillaan.', { ok: 'Lähetä verkkoon', title: 'Lähetä verkkoon' }))) return;
+      const oldId = currentEventId, entry = getEventEntry(oldId) || {};
+      showLoading('Lähetetään verkkoon...');
+      try {
+        const res = await uploadDeviceEvent(oldId);
+        removeRecentEvent(oldId);
+        upsertRecentEvent({ id: res.playerCode, name: d.name || res.playerCode, role: 'organizer', myPlayerName: entry.myPlayerName || null, playerCount: (d.playerNames || []).length, organizerCode: res.organizerCode, ...(isMxEvent(d) ? { type: eventType(d) } : {}) });
+        hideLoading();
+        if (isMxEvent(d)) { gotoPeli(res.playerCode, { created: 1 }); return; }
+        const me = entry.myPlayerName || null;
+        resetEventState();
+        backend.useDevice(false);
+        currentRole = 'organizer'; currentPlayerName = me; currentOrganizerCode = res.organizerCode;
+        await enterEvent(res.playerCode);
+        showCreatedCodes(res.playerCode, res.organizerCode, 'Tapahtuma on verkossa');
+      } catch (e) {
+        hideLoading();
+        notify('Lähetys ei onnistunut: ' + ((e && e.message) || e) + '\n\nTapahtuma on edelleen tallessa tällä laitteella. Voit yrittää uudelleen.');
+      }
+    }
+
+    async function importEventFile(file) {
+      showLoading('Tuodaan tapahtumaa...');
+      try {
+        const ev = parseEventImport(await file.text());
+        resetEventState();
+        backend.useDevice(true);
+        const { playerCode, organizerCode } = await writeDeviceEvent(Object.assign({}, ev, { importedAt: new Date().toISOString() }));
+        upsertRecentEvent({ id: playerCode, name: ev.name || playerCode, role: 'organizer', myPlayerName: null, playerCount: ev.playerNames.length, organizerCode, device: true, ...(isMxEvent(ev) ? { type: eventType(ev) } : {}) });
+        hideLoading();
+        currentRole = 'organizer'; currentPlayerName = null; currentOrganizerCode = organizerCode;
+        await enterEvent(playerCode);
+        showToast('Tapahtuma tuotu tälle laitteelle');
+      } catch (e) {
+        backend.useDevice(false);
+        hideLoading();
+        notify('Tuonti ei onnistunut: ' + ((e && e.message) || e));
+      }
     }
 
     function openRenameSheet() {
@@ -3289,6 +3403,8 @@
       const eventId = normalizeCode(URL_PARAMS.get('event'));
       if (!eventId || !isValidCodeFormat(eventId)) { document.body.innerHTML = '<div style="padding:40px;color:#fff;font-size:24px;">Tapahtumaa ei löytynyt.</div>'; return; }
       currentEventId = eventId;
+      const te = getEventEntry(eventId);
+      backend.useDevice(!!(te && te.device));
       $('tvFs').onclick = toggleFullscreen;
       $('tvClose').onclick = closeTV;
       document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') toggleFullscreen(); });
@@ -3310,6 +3426,7 @@
       if (tvQrGenerated) return;
       const container = $('tvQr');
       if (!container) return;
+      if (backend.isDevice()) { container.innerHTML = ''; return; }
       if (typeof qrcode !== 'function') return;
       try {
         const url = `${location.origin}${location.pathname}?event=${encodeURIComponent(d.playerCode || currentEventId)}${LOCAL_MODE ? '&local=1' : ''}`;
@@ -3462,9 +3579,10 @@
         (async () => {
           showLoading('Avataan tapahtumaa...');
           try {
+            const entry = getEventEntry(eventCode);
+            backend.useDevice(!!(entry && entry.device));
             const data = await loadEvent(eventCode);
             if (!data) { hideLoading(); notify('Tapahtumaa ei löytynyt.'); goHome(); return; }
-            const entry = getEventEntry(eventCode);
             currentRole = (entry && entry.role) || 'player';
             currentPlayerName = (entry && entry.myPlayerName) || null;
             currentOrganizerCode = (entry && entry.organizerCode) || null;
@@ -3490,7 +3608,10 @@
           await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
         }
       }
-      if (!authOk) {
+      // Ilman verkkoa sovellus käynnistyy silti, jos laitteella on omia tapahtumia tai verkkoa ei ole lainkaan:
+      // "Vain tällä laitteella" -tapahtumat toimivat, verkon tapahtumien avaus kertoo yhteysvirheestä.
+      const offlineStart = !authOk && (!navigator.onLine || getRecentEvents().some(e => e.device) || URL_PARAMS.get('device') === '1');
+      if (!authOk && !offlineStart) {
         document.body.innerHTML = '<div style="padding:40px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;">' +
           '<h2 style="color:#c62828;">Yhteyttä ei saatu</h2>' +
           '<p style="color:#5a6172;">Kirjautuminen Firebaseen epäonnistui. Tarkista verkkoyhteys ja lataa sivu uudelleen.</p>' +
@@ -3508,6 +3629,7 @@
       initConnection();
       registerSW();
       initFromUrl();
+      if (offlineStart) showToast('Ei yhteyttä palvelimeen. Tämän laitteen tapahtumat toimivat, verkon tapahtumat avautuvat, kun yhteys palaa.', { type: 'error' });
     }
 
     main();

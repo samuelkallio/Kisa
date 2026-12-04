@@ -63,6 +63,13 @@ async function check(name, p, ok) {
   await check('järjestäjä luo Kisa-tapahtuman tyypillä kisa', create(org, 'KS2', 'ORGK2', kisa2, 'org'), true);
   await check('tyyppi kisa: pelaaja ei voi käyttää results-polkua', set(ref(pl, 'events/KS2/results/0/0'), res(11, 5)), false);
   await check('toinen käyttäjä ei ole järjestäjä', set(ref(pl, 'events/MX1/name'), 'X'), false);
+  // Lähetä verkkoon: laitteella pelattu, suljettu ja vanhentunut tapahtuma luodaan verkkoon kuten uusi
+  const up = mxEvent('UP1', { status: 'closed', autoCloseAt: Date.now() - 86400e3, uploadedAt: ts, results: { 0: { 0: res(21, 15) } } });
+  await check('laitteelta lähetetty suljettu mexicano tuloksineen', create(org, 'UP1', 'ORGU', up, 'org'), true);
+  const upK = Object.assign({}, kisa, { playerCode: 'UP2', status: 'closed', autoCloseAt: Date.now() - 86400e3, uploadedAt: ts,
+    rounds: [{ roundIndex: 0, results: { 0: res(11, 7) } }], previousCycles: [{ courts: kisa.courts, rounds: [{ roundIndex: 0, results: { 0: res(5, 11) } }] }] });
+  await check('laitteelta lähetetty suljettu Kisa-tapahtuma tuloksineen', create(org, 'UP2', 'ORGU2', upK, 'org'), true);
+  await check('lähetetyn tapahtuman koodia ei voi ottaa toiseen kertaan', create(pl, 'UP1', 'ORGX', up, 'p1'), false);
 
   await env.cleanup();
   console.log(`\n${pass} ok, ${fail} epäonnistui`);
