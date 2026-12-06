@@ -1062,9 +1062,9 @@
       return { round: ((cur - start) % sch.length) + 1, len: sch.length };
     }
 
-    // Mexicano tason mukaan (Samuelin päätös 4.12.2026): pelaajat järjestetään tapahtuman tason (computeRatings,
-    // aloitustaso lähtöarvona) mukaan ja jaetaan neljän ryhmiin, vahvimmat kentälle 1. Ensimmäisellä kierroksella
-    // taso = aloitustaso. Americanosta jatkettaessa ensimmäinen kierros sijoituksen mukaan.
+    // Mexicano sijoituksen mukaan (Samuelin päätös 6.12.2026, kuten klassisessa mexicanossa): pelaajat järjestetään
+    // sijoituksen (mxStandings: voittoprosentti, piste-eron keskiarvo) mukaan ja jaetaan neljän ryhmiin, kärki kentälle 1.
+    // Tasatilanteet (esim. ensimmäinen kierros, ei vielä pelejä) ratkaisee aloitustaso, sitten ratkaisujärjestys.
     // Toistojen esto (5.2.0): jos sama nelikko pelasi edellisellä kierroksella, rajalla olevat pelaajat vaihtavat kenttää;
     // ryhmän sisällä valitaan paritus, jossa parit ovat pelanneet yhdessä vähiten (asetettu 1+4 / 1+3 ensisijainen).
     function mxGroupPairing(g, pc, pref) {
@@ -1087,16 +1087,18 @@
       const last = rounds.length ? rounds[rounds.length - 1].sitOuts : [];
       const tiebreakOrder = mxTiebreak(e.tiebreakOrder, active, last, rng);
       const { sitOuts, playing, tie } = mxPickSitOuts(active, rounds, sitOutCount, tiebreakOrder);
-      if (e.switchedTo === 'mexicano' && rounds.length === e.switchedAt) {
-        const pos = {}; mxStandings(ev).forEach((x, i) => { pos[x.name] = i; });
-        playing.sort((a, b) => (pos[a] ?? 1e9) - (pos[b] ?? 1e9) || tie(a) - tie(b));
-      } else {
-        const rating = computeRatings(ev);
-        playing.sort((a, b) => {
-          const d = (rating[b] || 0) - (rating[a] || 0);
-          return Math.abs(d) > 1e-9 ? d : tie(a) - tie(b);
-        });
-      }
+      const rows = mxStandings(ev), pos = {};
+      rows.forEach((x, i) => { pos[x.name] = i; });
+      const rowOf = {}; rows.forEach(x => { rowOf[x.name] = x; });
+      const lv = decodeMap(ev && ev.startLevels);
+      const lev = p => (typeof lv[p] === 'number' && Number.isFinite(lv[p]) ? lv[p] : -Infinity);
+      const same = (x, y) => x && y && x.ranked === y.ranked && Math.abs(x.winRate - y.winRate) < 1e-9 && Math.abs(x.avgPointDiff - y.avgPointDiff) < 1e-9;
+      playing.sort((a, b) => {
+        const ra = rowOf[a], rb = rowOf[b];
+        if (!same(ra, rb)) return (pos[a] ?? 1e9) - (pos[b] ?? 1e9);
+        if (lev(a) !== lev(b)) return lev(b) - lev(a);
+        return tie(a) - tie(b);
+      });
       const groups = [];
       for (let c = 0; c < s.courts; c++) groups.push(playing.slice(c * 4, c * 4 + 4));
       const prevFours = new Set(rounds.length ? rounds[rounds.length - 1].matches.map(m => mxFourKey(m.t1.concat(m.t2))) : []);

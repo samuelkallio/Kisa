@@ -5,9 +5,10 @@
 
   v5.2: Americano, mexicano ja kunkku (auditoinnin korjaukset): sijoitus voittoprosentin ja piste-eron keskiarvon
         mukaan (ei tasoa), vähimmäispelimäärä sijoitukseen; americanossa arvottu aloitus ilman tasoa, yli 15 pelaajaa
-        -> Kisa tai Mexicano (myös kesken tapahtuman, järjestys americanon tulosten mukaan); mexicanossa parien ja
-        nelikkojen toiston esto; pisteytystapa (yhteensä / voittoon / vapaa), 0–0 estetty, kirjaaja tallennetaan,
-        järjestäjä voi ohittaa kentän; lopputulokset, kunkut ja TV-näkymä peli.html:ssä.
+        -> Kisa tai Mexicano (myös kesken tapahtuman, järjestys americanon tulosten mukaan); mexicanossa parit sijoituksen
+        mukaan ja parien ja nelikkojen toiston esto; pisteytystapa (yhteensä / voittoon / vapaa), 0–0 estetty, kirjaaja tallennetaan,
+        järjestäjä voi ohittaa kentän; lopputulokset, kunkut ja TV-näkymä peli.html:ssä. QR-kirjasto omana
+        tiedostona (qrcode.js), ei CDN:ää.
 
   v5.1: "Vain tällä laitteella": tapahtuman voi luoda laitteelle ilman verkkoa (kaikki pelimuodot). Tapahtuma
         tallentuu laitteen omaan tietokantaan (localStorage), eikä sillä ole koodia muille. Hallinnassa
@@ -712,7 +713,7 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script src="qrcode.js?v=5.2.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
   <script src="kisa-core.js?v=5.2.0"></script>
@@ -1522,7 +1523,7 @@
     // Pelimuodon vaikutus luontiin: sallitut pelaajamäärät, kenttien määrä ja asetukset (americano, mexicano, kunkku)
     function createHint(type) {
       if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita Kisan tai Mexicanon.';
-      if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Parit muodostetaan tason mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
+      if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Kentät ja parit muodostetaan sijoituksen mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
       if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
       return 'Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.';
     }

@@ -162,7 +162,7 @@ test('mexicano: ensimmäinen kierros aloitustason mukaan, parit 1+4 vastaan 2+3'
   assert.deepEqual(plain(ev2.games[0].matches[0]), { t1: ['Onni', 'Leo'], t2: ['Eetu', 'Elias'] });
 });
 
-test('mexicano: seuraavat kierrokset tason mukaan, sama nelikko ei pelaa kahta kierrosta peräkkäin', () => {
+test('mexicano: seuraavat kierrokset sijoituksen mukaan, sama nelikko ei pelaa kahta kierrosta peräkkäin', () => {
   const ev = build('mexicano', 12, { courts: 3 });
   const r = rng(5);
   for (let i = 0; i < 6; i++) {
@@ -172,9 +172,9 @@ test('mexicano: seuraavat kierrokset tason mukaan, sama nelikko ei pelaa kahta k
     const four = m => m.t1.concat(m.t2).slice().sort().join();
     const prevFours = new Set(prev.matches.map(four));
     round.matches.forEach(m => assert.ok(!prevFours.has(four(m)), `kierros ${i + 2}: sama nelikko`));
-    const rt = K.computeRatings(ev);
-    const top4 = players(round).slice().sort((a, b) => rt[b] - rt[a]).slice(0, 4);
-    assert.ok(round.matches[0].t1.concat(round.matches[0].t2).filter(p => top4.includes(p)).length >= 3, 'kentällä 1 vahvimmat (enintään yksi vaihto)');
+    const st = K.mxStandings(Object.assign({}, ev, { games: ev.games.slice(0, -1) })).map(x => x.name);
+    const top4 = st.filter(p => players(round).includes(p)).slice(0, 4);
+    assert.ok(round.matches[0].t1.concat(round.matches[0].t2).filter(p => top4.includes(p)).length >= 3, 'kentällä 1 sijoituksen kärki (enintään yksi vaihto)');
   }
 });
 

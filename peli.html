@@ -146,8 +146,8 @@
     body.tv .app { display: none; }
     .tvw { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr; gap: 1.2vh; padding: 2vh 2vw; font-size: 1.6vh; }
     .tvh { display: flex; align-items: center; gap: 2vw; }
-    .tvh h1 { margin: 0; font-size: 4vh; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tvh .st { font-size: 2.4vh; color: #a0a7b8; }
+    .tvh h1 { margin: 0; font-size: 4vh; flex: 1 1 auto; min-width: 25vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvh .st { font-size: 2.2vh; color: #a0a7b8; flex: 0 1 auto; text-align: right; }
     .tvh button { background: #1f2330; color: #eceef4; border: 0; border-radius: 1vh; font-size: 2vh; padding: 1vh 1.5vh; cursor: pointer; }
     body.tv-idle .tvh button { opacity: 0; }
     .tvb { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2vw; min-height: 0; }
@@ -190,7 +190,7 @@
   <div id="sheetHost"></div>
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script src="qrcode.js?v=5.2.0"></script>
   <script src="kisa-core.js?v=5.2.0"></script>
   <script src="americano.js?v=5.2.0"></script>
   <script type="module">
@@ -534,6 +534,8 @@
     }
 
     const fmtDiff = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(2).replace('.', ',');
+    const fmtSum = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x);
+    const winsLabel = (x) => String(x.wins + 0.5 * x.ties).replace('.', ',');
     const winLabel = (x) => `${String(x.wins + 0.5 * x.ties).replace('.', ',')}/${x.played}`;
     function standingsExplain() {
       const win = mxSettings(ev).scoring === 'win';
@@ -557,10 +559,10 @@
       if (mxGames(ev).length && (closed() || eventType(ev) === 'kunkku')) m.appendChild(podiumCard(rows));
       const card = document.createElement('div'); card.className = 'card'; card.style.padding = '4px 8px';
       const ranked = rows.filter(x => x.ranked).length;
-      const tr = (x) => `<tr class="${x.name === me ? 'me' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}${x.inactive ? ' <span class="tag">pois</span>' : ''}</td><td>${winLabel(x)}</td>${win ? '' : `<td>${fmtDiff(x.avgPointDiff)}</td>`}<td>${x.sitOuts}</td></tr>`;
-      card.innerHTML = `<table><thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th>${win ? '' : '<th title="Piste-ero per peli">Ero/peli</th>'}<th>Tauot</th></tr></thead><tbody>${
+      const tr = (x) => `<tr class="${x.name === me ? 'me' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}${x.inactive ? ' <span class="tag">pois</span>' : ''}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
+      card.innerHTML = `<table><thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th title="Piste-ero yhteensä">Ero</th>'}<th>Tauot</th></tr></thead><tbody>${
         rows.slice(0, ranked).map(tr).join('') +
-        (ranked < rows.length ? `<tr class="sep"><td colspan="${win ? 4 : 5}">${rows.minGames > 1 ? `Alle ${rows.minGames} peliä – ei vielä sijoitusta` : 'Ei vielä pelejä'}</td></tr>` + rows.slice(ranked).map(tr).join('') : '')
+        (ranked < rows.length ? `<tr class="sep"><td colspan="${win ? 5 : 6}">${rows.minGames > 1 ? `Alle ${rows.minGames} peliä – ei vielä sijoitusta` : 'Ei vielä pelejä'}</td></tr>` + rows.slice(ranked).map(tr).join('') : '')
       }</tbody></table>`;
       m.appendChild(card);
     }
@@ -827,8 +829,8 @@
       tvQr();
       // Sijoitus palstoihin: mitataan rivin korkeus ja jaetaan rivit kahteen palstaan sivuittain
       const rows = mxStandings(ev), cols = $('tvCols');
-      const head = `<thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th>${win ? '' : '<th>Ero/peli</th>'}</tr></thead>`;
-      const tr = (x) => `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}</td><td>${winLabel(x)}</td>${win ? '' : `<td>${fmtDiff(x.avgPointDiff)}</td>`}</tr>`;
+      const head = `<thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th>Piste-ero</th>'}<th>Tauot</th></tr></thead>`;
+      const tr = (x) => `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
       cols.innerHTML = `<div class="tvcol"><table>${head}<tbody>${rows.length ? tr(rows[0]) : ''}</tbody></table></div>`;
       const tbl = cols.querySelector('table'), rowEl = tbl.querySelector('tbody tr');
       const headH = tbl.querySelector('thead').offsetHeight, rowH = rowEl ? rowEl.offsetHeight : 30;
