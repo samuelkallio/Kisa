@@ -15,6 +15,7 @@
               "team1Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
               "team2Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
               "timestamp": { ".validate": "newData.isString() && newData.val().length <= 40" },
+              "by": { ".validate": "newData.isString() && newData.val().length <= 40" },
               "$other": { ".validate": false }
             }
           }

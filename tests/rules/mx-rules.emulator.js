@@ -38,6 +38,9 @@ async function check(name, p, ok) {
   await check('desimaalipisteet', set(ref(pl, 'events/MX1/results/0/0'), res(10.5, 15)), false);
   await check('aikaleima puuttuu', set(ref(pl, 'events/MX1/results/0/0'), { team1Score: 1, team2Score: 0 }), false);
   await check('ylimääräinen kenttä tuloksessa', set(ref(pl, 'events/MX1/results/0/0'), res(1, 0, { winner: 1 })), false);
+  await check('kirjaaja tuloksessa (5.2.0)', set(ref(pl, 'events/MX1/results/0/0'), res(21, 15, { by: 'Aino' })), true);
+  await check('liian pitkä kirjaaja', set(ref(pl, 'events/MX1/results/0/0'), res(21, 15, { by: 'x'.repeat(41) })), false);
+  await check('pelaaja ei voi ohittaa kenttää', set(ref(pl, 'events/MX1/games/0/skipped/0'), true), false);
   await check('pelaaja ei voi luoda kierrosta', set(ref(pl, 'events/MX1/games/1'), { matches: [{ t1: ['A', 'B'], t2: ['C', 'D'] }] }), false);
   await check('pelaaja ei voi muuttaa asetuksia', set(ref(pl, 'events/MX1/settings/courts'), 2), false);
   await check('pelaaja ei voi muuttaa moottorin tilaa', set(ref(pl, 'events/MX1/engine/tiebreakOrder'), ['E']), false);
