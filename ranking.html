@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.7.0
+  Versio: 1.8.0
 
+  v1.8.0: Kisan americano-, mexicano- ja kunkku-tapahtumien sija tapahtumassa kuten peli.html:ssä (voittoprosentti,
+          piste-eron keskiarvo); ohitetut kentät ja 0–0-tulokset jätetään pois.
   v1.7.0: Kisa-lähde tuo myös Kisan americano-, mexicano- ja kunkku-tapahtumat (peli.html) pelaajakoodilla.
           Erät luetaan kierroksista (games + results), pelkän voittajan erät pistesuhteella 0,6 kuten Mexissä.
           Lähtötasot (startLevels) toimivat aloitusjärjestyksenä samoin kuin Kisan kenttäjako. Tuontiin
@@ -283,7 +285,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.7.0';
+    const RANK_VERSION = '1.8.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -453,12 +455,13 @@
       const games = [];
       rkEntries(ev.games).forEach(([r, round]) => {
         const rr = ev.results && ev.results[r];
+        const skipped = (round && round.skipped) || {};
         rkEntries(round && round.matches).forEach(([c, m]) => {
           const res = rr && rr[c];
-          if (!res) return;
+          if (!res || skipped[c]) return; // ohitettu kenttä (Kisa 5.2.0): ei pelattu
           const a = Number(res.team1Score), b = Number(res.team2Score);
           const t1 = rkArr(m.t1), t2 = rkArr(m.t2);
-          if (!isFinite(a) || !isFinite(b) || a < 0 || b < 0 || !t1.length || t1.length !== t2.length) return;
+          if (!isFinite(a) || !isFinite(b) || a < 0 || b < 0 || a + b === 0 || !t1.length || t1.length !== t2.length) return;
           games.push(Object.assign({ t1, t2, a, b }, wo ? { wo: true } : {}));
         });
       });
@@ -623,6 +626,7 @@
     // erätuonneissa (Kisa, Mexi, CSV) tapahtuman oma luokitus kuten Kisan loppusijoituksessa: vain tämän tapahtuman
     // erät, lähtöarvona aloituskentät (jos tiedossa), tasatilanteessa voitto-% ja pisteosuus. Tasasijat jaetaan.
     const EVENT_LAMBDA = 0.02, EVENT_SEED_LAMBDA = 0.5;
+    const RK_MX_FORMATS = ['americano', 'mexicano', 'kunkku'];
     function rkEventPlaces(imp, P) {
       const pids = rkImportPids(imp);
       const place = {};
@@ -647,7 +651,12 @@
           g.t1.forEach(p => { const x = st[p]; x.n++; x.w += w1; x.pf += a; x.pa += b; });
           g.t2.forEach(p => { const x = st[p]; x.n++; x.w += 1 - w1; x.pf += b; x.pa += a; });
         });
-        rows = pids.map(p => { const x = st[p]; return { p, k: [Math.round(r[p] * 1e6) / 1e6, x.n ? x.w / x.n : 0, x.pf + x.pa > 0 ? x.pf / (x.pf + x.pa) : 0.5] }; });
+        if (RK_MX_FORMATS.includes(imp.format)) {
+          // Kisan americano, mexicano ja kunkku (5.2.0): sija kuten peli.html:ssä, eli voittoprosentti, piste-eron
+          // keskiarvo ja vähimmäispelimäärä (puolet eniten pelanneen peleistä)
+          const maxN = pids.reduce((m, p) => Math.max(m, st[p].n), 0), minN = Math.max(1, Math.ceil(maxN * 0.5));
+          rows = pids.map(p => { const x = st[p]; return { p, k: [x.n >= minN ? 1 : 0, x.n ? Math.round(x.w / x.n * 1e9) / 1e9 : 0, x.n ? Math.round((x.pf - x.pa) / x.n * 1e9) / 1e9 : 0] }; });
+        } else rows = pids.map(p => { const x = st[p]; return { p, k: [Math.round(r[p] * 1e6) / 1e6, x.n ? x.w / x.n : 0, x.pf + x.pa > 0 ? x.pf / (x.pf + x.pa) : 0.5] }; });
       }
       const cmp = (a, b) => { for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return b.k[i] - a.k[i]; return 0; };
       rows.sort(cmp);

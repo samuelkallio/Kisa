@@ -51,12 +51,12 @@ test('tyyppi: puuttuva tai tuntematon tyyppi on kisa', () => {
 
 test('asetusten tarkistus', () => {
   assert.equal(K.mxSettingsError('americano', 8, {}, SCH), null);
-  assert.match(K.mxSettingsError('americano', 16, {}, SCH), /4–15/);
+  assert.match(K.mxSettingsError('americano', 16, {}, SCH), /enintään 15.*Kisa tai Mexicano/);
   assert.match(K.mxSettingsError('americano', 3, {}, SCH), /4–15/);
   assert.equal(K.mxSettingsError('mexicano', 9, { courts: 2 }, SCH), null);
   assert.match(K.mxSettingsError('mexicano', 7, { courts: 2 }, SCH), /vähintään 8/);
   assert.match(K.mxSettingsError('kunkku', 8, { courts: 1 }, SCH), /2 kenttää/);
-  assert.match(K.mxSettingsError('mexicano', 8, { courts: 2, winningScore: 150 }, SCH), /Voittopisteet/);
+  assert.match(K.mxSettingsError('mexicano', 8, { courts: 2, winningScore: 150 }, SCH), /Pistemäärä/);
   assert.match(K.mxSettingsError('kisa', 8, {}, SCH), /Tuntematon/);
 });
 
@@ -68,24 +68,79 @@ test('luonti: americano 8 pelaajaa, ensimmäinen kierros aikataulusta, kentät a
   assert.equal(ev.settings.pairingMode, undefined);
   assert.equal(ev.status, 'active');
   assert.equal(ev.autoCloseAt, Date.parse('2026-12-04T22:00:00Z'), 'sulkeutuu seuraavana keskiyönä Suomen aikaa');
-  const names = NAMES(8);
-  assert.deepEqual(plain(ev.games[0].matches), SCH[8][0].map(md => ({ t1: [names[md[0]], names[md[1]]], t2: [names[md[2]], names[md[3]]] })));
+  const slots = ev.engine.americanoSlots;
+  assert.deepEqual([...slots].sort(), NAMES(8).slice().sort(), 'kaikki pelaajat aikataulun paikoilla');
+  assert.deepEqual(plain(ev.games[0].matches), SCH[8][0].map(md => ({ t1: [slots[md[0]], slots[md[1]]], t2: [slots[md[2]], slots[md[3]]] })));
   assert.deepEqual(plain(ev.games[0].sitOuts), []);
+  // aloitusjärjestys arvotaan: eri arvonnoilla eri paikat
+  const other = build('americano', 8, {}, {}).engine.americanoSlots;
+  const seeds = [1, 2, 3, 4, 5].map(sd => K.buildMxEvent({ type: 'americano', playerCode: 'ABCDE', name: 'T', playerNames: NAMES(8), settings: {}, now: NOW, rng: rng(sd), schedules: SCH }).engine.americanoSlots.join());
+  assert.ok(new Set(seeds.concat([other.join()])).size > 1, 'arvottu');
 });
 
-test('americano: koko lohko aikataulun mukaan, sitten pelaajat arvotaan uuteen järjestykseen', () => {
+test('americano: koko lohko aikataulun mukaan, sitten uusi arvonta, jossa parit toistuvat vähiten', () => {
   const ev = build('americano', 5, {});
-  const len = SCH[5].length;
+  const len = SCH[5].length, slots = ev.engine.americanoSlots;
   for (let i = 1; i < len; i++) { playRound(ev, () => [11, 7]); nextRound(ev); }
-  const names = NAMES(5);
   K.mxRounds(ev).forEach((round, r) => {
-    assert.deepEqual(plain(round.matches[0].t1), [names[SCH[5][r][0][0]], names[SCH[5][r][0][1]]]);
+    assert.deepEqual(plain(round.matches[0].t1), [slots[SCH[5][r][0][0]], slots[SCH[5][r][0][1]]]);
     assert.equal(round.sitOuts.length, 1);
   });
   playRound(ev, () => [11, 7]);
   nextRound(ev, 11);
   assert.equal(ev.engine.americanoBlock, 1);
-  assert.equal([...ev.engine.americanoMapping].sort().join(), '0,1,2,3,4');
+  assert.equal(ev.engine.americanoStart, 0);
+  assert.deepEqual([...ev.engine.americanoSlots].sort(), NAMES(5).slice().sort());
+});
+
+test('americano: pelaajamäärän muutos aloittaa uuden aikataulun ilman toistoja saman aikataulun sisällä', () => {
+  const ev = build('americano', 9, {});
+  for (let i = 1; i < 3; i++) { playRound(ev, () => [11, 7]); nextRound(ev, i); }
+  playRound(ev, () => [11, 7]);
+  ev.inactive = K.encodeMap({ [NAMES(9)[0]]: true });
+  for (let i = 0; i < 7; i++) { nextRound(ev, 30 + i); playRound(ev, () => [11, 7]); }
+  assert.equal(ev.engine.americanoStart, 3, 'uusi aikataulu alkoi 4. kierroksesta');
+  const after = K.mxRounds(ev).slice(3);
+  const pc = K.mxPartnerCounts(after);
+  assert.ok(Object.values(pc).every(v => v === 1), 'uudessa aikataulussa jokainen pari kerran');
+  assert.equal(Object.keys(pc).length, 28);
+  assert.deepEqual(plain(K.mxAmericanoInfo(ev, SCH)), { round: 7, len: 7 });
+});
+
+test('americano: vanha tapahtuma (americanoMapping) jatkuu samalla aikataululla', () => {
+  const ev = build('americano', 5, {});
+  const names = NAMES(5);
+  ev.engine = { americanoMapping: [0, 1, 2, 3, 4], americanoBlock: 0 };
+  ev.games = [{ sitOuts: [], matches: SCH[5][0].map(md => ({ t1: [names[md[0]], names[md[1]]], t2: [names[md[2]], names[md[3]]] })) }];
+  ev.games[0].sitOuts = names.filter(p => !ev.games[0].matches[0].t1.concat(ev.games[0].matches[0].t2).includes(p));
+  playRound(ev, () => [11, 7]);
+  const r = nextRound(ev);
+  assert.deepEqual(plain(r.matches[0]), { t1: [names[SCH[5][1][0][0]], names[SCH[5][1][0][1]]], t2: [names[SCH[5][1][0][2]], names[SCH[5][1][0][3]]] });
+});
+
+test('americano: yli 15 pelaajaa -> jatko mexicanona sijoituksen mukaan', () => {
+  const ev = build('americano', 15, {});
+  playRound(ev, (m, c) => [21, 10 + c]);
+  assert.match(K.mxNextRound(Object.assign({}, ev, { playerNames: NAMES(15).concat(['Uusi']) }), { rng: rng(1), schedules: SCH }).error, /enintään 15/);
+  const order = K.mxContinueOrder(ev, ['Uusi']);
+  assert.equal(order.length, 16);
+  assert.equal(order[15], 'Uusi');
+  assert.deepEqual(order.slice(0, 15), K.mxStandings(ev).map(x => x.name));
+  const u = K.mxSwitchToMexicanoUpdate(ev, 16);
+  assert.equal(u['engine/switchedTo'], 'mexicano');
+  assert.equal(u['engine/switchedAt'], 1);
+  assert.equal(u['settings/courts'], 3, 'kenttiä yhtä monta kuin americanossa');
+  ev.playerNames = NAMES(15).concat(['Uusi']); ev.engine = Object.assign({}, ev.engine, { switchedTo: 'mexicano', switchedAt: 1 }); ev.settings = Object.assign({}, ev.settings, { courts: 3, pairingMode: '1+4' });
+  assert.equal(K.mxEngineType(ev), 'mexicano');
+  assert.equal(K.eventType(ev), 'americano');
+  assert.equal(K.mxFormatLabel(ev), 'Americano → Mexicano');
+  const r = nextRound(ev);
+  const st = K.mxStandings(ev).map(x => x.name).filter(p => players(r).includes(p));
+  assert.equal(r.sitOuts.length, 4);
+  assert.deepEqual(r.matches[0].t1.concat(r.matches[0].t2).sort(), st.slice(0, 4).sort(), 'kentällä 1 pelaavista sijoituksen neljä parasta');
+  assert.ok(players(r).includes('Uusi'));
+  playRound(ev, () => [21, 15]);
+  assert.ok(!K.mxNextRound(ev, { rng: rng(3), schedules: SCH }).error, 'mexicano jatkuu');
 });
 
 test('seuraavaa kierrosta ei luoda ennen kuin kaikki tulokset on kirjattu', () => {
@@ -107,19 +162,33 @@ test('mexicano: ensimmäinen kierros aloitustason mukaan, parit 1+4 vastaan 2+3'
   assert.deepEqual(plain(ev2.games[0].matches[0]), { t1: ['Onni', 'Leo'], t2: ['Eetu', 'Elias'] });
 });
 
-test('mexicano: seuraavat kierrokset tapahtuman tason mukaan (sama järjestys kuin sijoituksessa)', () => {
+test('mexicano: seuraavat kierrokset sijoituksen mukaan, sama nelikko ei pelaa kahta kierrosta peräkkäin', () => {
   const ev = build('mexicano', 12, { courts: 3 });
   const r = rng(5);
-  for (let i = 0; i < 4; i++) {
-    playRound(ev, () => [Math.floor(r() * 12), Math.floor(r() * 12)]);
+  for (let i = 0; i < 6; i++) {
+    playRound(ev, () => { const a = Math.floor(r() * 12); return [a, a === 0 ? 12 : Math.floor(r() * 12)]; });
+    const prev = K.mxRounds(ev).slice(-1)[0];
     const round = nextRound(ev, 20 + i);
-    const ranked = K.mxStandings(ev).map(x => x.name);
-    assert.deepEqual(players(round).slice().sort((a, b) => ranked.indexOf(a) - ranked.indexOf(b)).slice(0, 4).sort(),
-      round.matches[0].t1.concat(round.matches[0].t2).slice().sort(), 'kentällä 1 neljä parasta');
-    // parit 1+4 vastaan 2+3 tason mukaan (tasatasoissa järjestys voi vaihdella)
-    const rt = K.computeRatings(ev), m = round.matches[0];
-    const seq = [m.t1[0], m.t2[0], m.t2[1], m.t1[1]].map(p => rt[p]);
-    for (let j = 1; j < 4; j++) assert.ok(seq[j - 1] >= seq[j] - 1e-9, `kierros ${i + 2}: ${seq}`);
+    const four = m => m.t1.concat(m.t2).slice().sort().join();
+    const prevFours = new Set(prev.matches.map(four));
+    round.matches.forEach(m => assert.ok(!prevFours.has(four(m)), `kierros ${i + 2}: sama nelikko`));
+    const st = K.mxStandings(Object.assign({}, ev, { games: ev.games.slice(0, -1) })).map(x => x.name);
+    const top4 = st.filter(p => players(round).includes(p)).slice(0, 4);
+    assert.ok(round.matches[0].t1.concat(round.matches[0].t2).filter(p => top4.includes(p)).length >= 3, 'kentällä 1 sijoituksen kärki (enintään yksi vaihto)');
+  }
+});
+
+test('mexicano: sama pari enintään 4 kertaa 8 kierroksessa (12 pelaajaa, tasot)', () => {
+  for (let t = 0; t < 20; t++) {
+    const R = rng(100 + t), lv = {};
+    NAMES(12).forEach((p, i) => { lv[p] = 12 - i; });
+    const ev = K.buildMxEvent({ type: 'mexicano', playerCode: 'ABCDE', name: 'T', playerNames: NAMES(12), startLevels: lv, settings: { courts: 3 }, now: NOW, rng: rng(t + 1), schedules: SCH });
+    for (let i = 0; i < 8; i++) {
+      playRound(ev, (m) => { const s = (x) => x.reduce((a, p) => a + lv[p], 0); return s(m.t1) >= s(m.t2) ? [21, 15 + Math.floor(R() * 5)] : [15 + Math.floor(R() * 5), 21]; });
+      if (i < 7) nextRound(ev, t * 10 + i);
+    }
+    const max = Math.max(...Object.values(K.mxPartnerCounts(K.mxRounds(ev))));
+    assert.ok(max <= 4, `tapahtuma ${t}: sama pari ${max} kertaa`);
   }
 });
 
@@ -164,25 +233,110 @@ test('pelkkä voittaja -tila: erä on pistesuhde 0,6 (sama taso kuin pisteillä 
   assert.throws(() => K.mxResultValue(pts, { team1Score: 100, team2Score: 3 }), /0–99/);
 });
 
-test('aloitustaso: americanossa tasot sellaisenaan, ilman tasoja ei lähtöarvoa', () => {
+test('aloitustaso: americanossa tasoa ei käytetä, mexicanossa ilman tasoja ei lähtöarvoa', () => {
   const lv = { Aino: 9, Eetu: 7, Helmi: 5, Onni: 3 };
   const ev = build('americano', 4, {}, { startLevels: lv });
-  const m = K.startLevelMap(ev);
-  assert.ok(m.Aino > m.Eetu && m.Eetu > m.Helmi && m.Helmi > m.Onni);
-  assert.ok(Math.abs(m.Aino + m.Onni) < 1e-9 && Math.abs(m.Eetu + m.Helmi) < 1e-9, 'symmetrinen, keskiarvo 0');
+  assert.equal(ev.startLevels, undefined);
+  assert.equal(ev.useSeedPrior, false);
+  assert.equal(K.seedPriorOf(Object.assign({}, ev, { startLevels: K.encodeMap(lv), useSeedPrior: true })), null, 'myös vanhassa americanossa');
   assert.deepEqual(plain(K.startLevelMap(build('mexicano', 8, { courts: 2 }))), {});
 });
 
-test('sijoitus: tason mukaan, pisteet ja taukot sarakkeina', () => {
+test('sijoitus: voittoprosentti, sitten piste-eron keskiarvo; tasoa ei käytetä', () => {
   const ev = build('mexicano', 9, { courts: 2 });
   playRound(ev, (m, c) => (c === 0 ? [11, 2] : [5, 11]));
   const rows = K.mxStandings(ev);
   assert.equal(rows.length, 9);
-  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].rating >= rows[i].rating - 1e-9);
-  const top = rows[0];
-  assert.equal(top.pointsFor, 11);
-  assert.equal(rows.filter(x => x.sitOuts === 1).length, 1);
-  assert.equal(rows.filter(x => x.played === 1).length, 8);
+  assert.equal(rows[0].rating, undefined);
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i];
+    if (a.ranked !== b.ranked) { assert.ok(a.ranked); continue; }
+    assert.ok(a.winRate > b.winRate || (a.winRate === b.winRate && a.avgPointDiff >= b.avgPointDiff), `${a.name} ennen ${b.name}`);
+  }
+  assert.equal(rows[0].pointsFor, 11);
+  assert.equal(rows[0].avgPointDiff, 9);
+  assert.equal(rows[0].place, 1);
+  assert.equal(rows[1].place, 1, 'sama voittoprosentti ja piste-ero -> jaettu sija');
+  assert.equal(rows[2].place, 3);
+  const sat = rows.find(x => x.sitOuts === 1);
+  assert.equal(sat.ranked, false, 'tauolla ollut (0 peliä) listan lopussa');
+  assert.equal(sat.place, null);
+  assert.equal(rows[8], sat);
+});
+
+test('sijoitus: 7–0 pelaaja on ensimmäinen aloitustasosta riippumatta', () => {
+  const lv = {}; NAMES(8).forEach((p, i) => { lv[p] = 10 - i; });
+  const ev = build('mexicano', 8, { courts: 2 }, { startLevels: lv });
+  const hero = NAMES(8)[7];
+  for (let i = 0; i < 7; i++) {
+    playRound(ev, (m) => (m.t1.includes(hero) ? [21, 15] : m.t2.includes(hero) ? [15, 21] : [21, 19]));
+    if (i < 6) nextRound(ev, i + 1);
+  }
+  const rows = K.mxStandings(ev);
+  assert.equal(rows[0].name, hero);
+});
+
+test('sijoitus: vähän pelannut pelaaja listan lopussa (alle puolet eniten pelanneen peleistä)', () => {
+  const ev = build('mexicano', 9, { courts: 2 });
+  playRound(ev, (m) => (m.t1.includes(ev.games[0].matches[0].t1[0]) ? [21, 3] : [11, 9]));
+  const early = ev.games[0].matches[0].t1[0];
+  ev.inactive = K.encodeMap({ [early]: true });
+  for (let i = 1; i < 4; i++) { nextRound(ev, i); playRound(ev, () => [11, 9]); }
+  const rows = K.mxStandings(ev);
+  const row = rows.find(x => x.name === early);
+  assert.equal(row.played, 1);
+  assert.equal(row.ranked, false);
+  assert.equal(row.inactive, true);
+  assert.ok(rows.indexOf(row) >= rows.filter(x => x.ranked).length);
+});
+
+test('tulos: 0–0 estetty, pisteytystapa yhteensä / voittoon tarkistetaan', () => {
+  const free = build('mexicano', 8, { courts: 2 });
+  assert.equal(K.mxSettings(free).pointsMode, 'free');
+  assert.throws(() => K.mxResultValue(free, { team1Score: 0, team2Score: 0 }), /0–0/);
+  assert.equal(K.mxResultValue(free, { team1Score: 7, team2Score: 7, by: ' Aino ' }).by, 'Aino');
+  const tot = build('americano', 8, { pointsMode: 'total', winningScore: 24 });
+  assert.equal(K.mxSettings(tot).pointsMode, 'total');
+  assert.equal(K.mxTargetLabel(tot), 'Pelataan yhteensä 24 pistettä');
+  assert.throws(() => K.mxResultValue(tot, { team1Score: 13, team2Score: 10 }), /yhteensä 24/);
+  assert.equal(K.mxResultValue(tot, { team1Score: 12, team2Score: 12 }).team1Score, 12);
+  const to = build('mexicano', 8, { courts: 2, pointsMode: 'to', winningScore: 21 });
+  assert.throws(() => K.mxResultValue(to, { team1Score: 15, team2Score: 12 }), /vähintään 21/);
+  assert.throws(() => K.mxResultValue(to, { team1Score: 21, team2Score: 21 }), /tasapeliä/);
+  assert.deepEqual(plain(K.mxResultCheck(to, 21, 17)), {});
+  assert.deepEqual(plain(K.mxResultCheck(to, 23, 21)), {});
+  assert.match(K.mxResultCheck(to, 30, 2).warn, /kahden pisteen/);
+  assert.match(K.mxSettingsError('kunkku', 8, { courts: 2, pointsMode: 'total', winningScore: 24 }, SCH), /voittaja/);
+  assert.match(K.mxSettingsError('mexicano', 8, { courts: 2, pointsMode: 'to' }, SCH), /pistemäärä/);
+  // vanha tapahtuma, jossa winningScore ilman pointsModea: vapaa
+  assert.equal(K.mxSettings({ settings: { winningScore: 21 } }).pointsMode, 'free');
+});
+
+test('kunkku: ei tasapeliä, kunkut = viimeisimmän kenttä 1 -pelin voittajat', () => {
+  const ev = build('kunkku', 8, { courts: 2, scoring: 'win' });
+  assert.throws(() => K.mxResultValue(ev, { winner: 0 }), /voittaja/);
+  const pts = build('kunkku', 8, { courts: 2 });
+  assert.throws(() => K.mxResultValue(pts, { team1Score: 9, team2Score: 9 }), /voittaja/);
+  assert.equal(K.mxKunkkuChampions(ev), null);
+  playRound(ev, () => [1, 0]);
+  assert.deepEqual(plain(K.mxKunkkuChampions(ev)), { round: 0, names: plain(ev.games[0].matches[0].t1) });
+});
+
+test('ohitettu kenttä: ei tulosta, kierros valmis, ei vaikuta sijoitukseen', () => {
+  const ev = build('mexicano', 8, { courts: 2 });
+  ev.results = { 0: { 0: { team1Score: 21, team2Score: 10, timestamp: 'x' } } };
+  assert.ok(!K.mxRoundComplete(ev, 0));
+  ev.games[0].skipped = { 1: true };
+  assert.ok(K.mxRoundComplete(ev, 0));
+  assert.equal(K.mxGames(ev).length, 1);
+  assert.deepEqual(plain(K.mxRounds(ev)[0].skipped), [1]);
+  ev.results[0][1] = { team1Score: 21, team2Score: 3, timestamp: 'x', by: 'Leo' };
+  assert.equal(K.mxResult(ev, 0, 1), null, 'ohitus voittaa tuloksen');
+  assert.equal(K.mxResultInfo(ev, 0, 1).by, 'Leo');
+  nextRound(ev);
+  assert.deepEqual(K.mxIncompleteRounds(ev), []);
+  delete ev.games[0].skipped; delete ev.results[0][1];
+  assert.deepEqual(K.mxIncompleteRounds(ev), [0]);
 });
 
 test('Firebasen muoto: kierrokset oliona, tyhjät taulukot puuttuvat', () => {

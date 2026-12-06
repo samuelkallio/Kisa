@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.0.0
+  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.2.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
-  Ensimmäinen toimiva käyttöliittymä; ulkoasu viimeistellään myöhemmin.
-  Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen).
+  5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
+  americanon yli 15 pelaajan jatko (Mexicano tai Kisa), lopputulokset ja TV-näkymä.
+  Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
 <head>
@@ -129,6 +130,46 @@
     .toast.error { background: var(--danger); }
     .error { color: var(--danger); font-weight: 600; font-size: 0.85rem; margin: 0; }
     .center { text-align: center; }
+    .warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 8px 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
+    .warntext { color: var(--warn); font-weight: 800; }
+    .match.skipped { opacity: .6; }
+    tr.unranked td { color: var(--text-faint); }
+    tr.sep td { text-align: left; font-size: 0.72rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; padding-top: 12px; }
+    .podium { display: flex; flex-direction: column; gap: 6px; }
+    .crown { font-size: 1.1rem; font-weight: 800; }
+    .podium-list { display: flex; flex-direction: column; gap: 4px; }
+    .pod { display: grid; grid-template-columns: 2.2em 1fr auto; align-items: baseline; gap: 6px; font-weight: 700; padding: 4px 8px; border-radius: 10px; background: var(--surface-2); }
+    .pod.p1 { background: var(--win-soft); font-size: 1.1rem; }
+    .pod .pl { font-weight: 800; }
+    /* TV-näkymä (peli.html?event=KOODI&tv=1): vaaka, iso teksti, ei navigointia */
+    body.tv { background: #0d0f15; color: #eceef4; }
+    body.tv .app { display: none; }
+    .tvw { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr; gap: 1.2vh; padding: 2vh 2vw; font-size: 1.6vh; }
+    .tvh { display: flex; align-items: center; gap: 2vw; }
+    .tvh h1 { margin: 0; font-size: 4vh; flex: 1 1 auto; min-width: 25vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvh .st { font-size: 2.2vh; color: #a0a7b8; flex: 0 1 auto; text-align: right; }
+    .tvh button { background: #1f2330; color: #eceef4; border: 0; border-radius: 1vh; font-size: 2vh; padding: 1vh 1.5vh; cursor: pointer; }
+    body.tv-idle .tvh button { opacity: 0; }
+    .tvb { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2vw; min-height: 0; }
+    .tvc { display: grid; gap: 1.2vh; align-content: start; grid-template-columns: repeat(auto-fit, minmax(28vw, 1fr)); min-height: 0; overflow: hidden; }
+    .tvm { background: #171a23; border-radius: 1.6vh; padding: 1.4vh 1.6vh; border: 2px solid #272c3a; }
+    .tvm.done { border-color: #2e7d4f; }
+    .tvm .k { font-size: 1.8vh; font-weight: 800; color: #a0a7b8; text-transform: uppercase; letter-spacing: .08em; }
+    .tvm .t { display: grid; grid-template-columns: 1fr auto; font-size: 2.8vh; font-weight: 700; gap: .4vh 1vw; margin-top: .6vh; }
+    .tvm .t .w { color: #6fdc98; }
+    .tvm .t b { font-size: 3.2vh; font-variant-numeric: tabular-nums; }
+    .tvs { background: #33270e; color: #ffc864; border-radius: 1.4vh; padding: 1vh 1.6vh; font-size: 2.2vh; font-weight: 700; grid-column: 1 / -1; }
+    .tvr { display: flex; flex-direction: column; min-height: 0; gap: 1vh; }
+    .tvr .ttl { font-size: 2.2vh; font-weight: 800; color: #a0a7b8; text-transform: uppercase; letter-spacing: .06em; display: flex; justify-content: space-between; }
+    .tvcols { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; gap: 1.5vw; overflow: hidden; }
+    .tvcol table { font-size: 2.3vh; }
+    .tvcol td, .tvcol th { border-color: #272c3a; padding: .55vh .4vw; color: #eceef4; }
+    .tvcol th { color: #a0a7b8; font-size: 1.6vh; }
+    .tvcol tr.top td { color: #6fdc98; font-weight: 800; }
+    .tvcol tr.unranked td { color: #6f7689; }
+    .tvqr { display: flex; align-items: center; gap: 1vw; font-size: 1.8vh; color: #a0a7b8; }
+    .tvqr img { width: 13vh; height: 13vh; background: #fff; padding: .6vh; border-radius: .8vh; }
+    .tvcrown { font-size: 2.6vh; font-weight: 800; color: #ffd27a; }
   </style>
 </head>
 <body>
@@ -145,14 +186,16 @@
     <main class="main" id="main"><div class="muted center" style="margin-top:30vh;">Ladataan…</div></main>
     <nav class="nav" id="nav"></nav>
   </div>
+  <div id="tvHost" class="hidden"></div>
   <div id="sheetHost"></div>
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="kisa-core.js?v=5.1.0"></script>
-  <script src="americano.js?v=5.1.0"></script>
+  <script src="qrcode.js?v=5.2.0"></script>
+  <script src="kisa-core.js?v=5.2.0"></script>
+  <script src="americano.js?v=5.2.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.1.0';
+    const PELI_VERSION = '5.2.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     const ICONS = {
       home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
@@ -285,16 +328,19 @@
         nav.appendChild(b);
       });
     }
+    let lastTab = null, lastViewRound = null;
     function render() {
       if (!ev) return;
+      if (TV) { renderTV(); return; }
       const rounds = K_rounds(), cur = rounds.length - 1;
       $('tbName').textContent = ev.name || CODE;
-      $('tbSub').textContent = `${EVENT_TYPE_LABELS[eventType(ev)]} · Kierros ${cur + 1}${me ? ' · ' + me : ''}${isOrg() ? ' · järjestäjä' : ''}`;
+      $('tbSub').textContent = `${mxFormatLabel(ev)} · Kierros ${cur + 1}${me ? ' · ' + me : ''}${isOrg() ? ' · järjestäjä' : ''}`;
       $('closedBanner').classList.toggle('hidden', !closed());
       if (!tabs().some(t => t[0] === tab)) tab = 'round';
       renderNav();
       const m = $('main');
-      const keep = m.scrollTop;
+      const keep = tab === lastTab && viewRound === lastViewRound ? m.scrollTop : 0;
+      lastTab = tab; lastViewRound = viewRound;
       if (tab === 'round') renderRound(m, viewRound == null ? cur : viewRound);
       else if (tab === 'standings') renderStandings(m);
       else if (tab === 'history') renderHistory(m);
@@ -303,21 +349,34 @@
     }
 
     function matchCard(r, c, m) {
-      const res = mxResult(ev, r, c);
+      const res = mxResult(ev, r, c), skipped = mxSkipped(ev, r, c);
       const win = mxSettings(ev).scoring === 'win';
       const mine = me && m.t1.concat(m.t2).includes(me);
       const d = document.createElement('div');
-      d.className = 'card match' + (mine ? ' mine' : '');
+      d.className = 'card match' + (mine ? ' mine' : '') + (skipped ? ' skipped' : '');
       const won1 = res && res.a > res.b, won2 = res && res.b > res.a;
       const sc = (x) => res ? (win ? (x === 1 ? (won1 ? 'V' : won2 ? '' : '=') : (won2 ? 'V' : won1 ? '' : '=')) : String(x === 1 ? res.a : res.b)) : '';
-      d.innerHTML = `<div class="row between"><span class="court">Kenttä ${c + 1}</span>${res ? '' : '<span class="pending">Ei tulosta</span>'}</div>
+      const status = skipped ? '<span class="pending">Ohitettu – ei pelattu</span>' : res ? '' : '<span class="pending">Ei tulosta</span>';
+      d.innerHTML = `<div class="row between"><span class="court">Kenttä ${c + 1}</span>${status}</div>
         <div class="teams">
           <div class="team${won1 ? ' won' : ''}">${teamStrPlain(m.t1)}</div><div class="score">${sc(1)}</div>
           <div class="vs">VASTAAN</div>
           <div class="team${won2 ? ' won' : ''}">${teamStrPlain(m.t2)}</div><div class="score">${sc(2)}</div>
         </div>`;
-      d.onclick = () => { if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Vain järjestäjä voi muuttaa aiempien kierrosten tuloksia.'); };
+      d.onclick = () => {
+        if (skipped && !isOrg()) { showToast('Järjestäjä on ohittanut tämän kentän.'); return; }
+        if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Vain järjestäjä voi muuttaa aiempien kierrosten tuloksia.');
+      };
       return d;
+    }
+
+    function roundSubline(r) {
+      const parts = [];
+      const t = mxTargetLabel(ev);
+      if (t) parts.push(t);
+      const info = r === K_rounds().length - 1 ? mxAmericanoInfo(ev) : null;
+      if (info) parts.push(`aikataulun kierros ${info.round}/${info.len}`);
+      return parts.join(' · ');
     }
 
     function renderRound(m, r) {
@@ -326,9 +385,19 @@
       if (!round) { m.innerHTML = '<div class="muted center">Ei kierroksia.</div>'; return; }
       const head = document.createElement('div');
       head.className = 'row between';
-      const done = round.matches.filter((_, c) => mxResult(ev, r, c)).length;
-      head.innerHTML = `<div><h2>Kierros ${r + 1}${r < cur ? ' (päättynyt)' : ''}</h2><div class="small muted">${done}/${round.matches.length} tulosta</div></div>`;
+      const done = round.matches.filter((_, c) => mxResult(ev, r, c) || mxSkipped(ev, r, c)).length;
+      const sub = roundSubline(r);
+      head.innerHTML = `<div><h2>Kierros ${r + 1}${r < cur ? ' (päättynyt)' : ''}</h2><div class="small muted">${done}/${round.matches.length} tulosta${sub ? ' · ' + esc(sub) : ''}</div></div>`;
       m.appendChild(head);
+      if (isOrg() && r === cur) {
+        const inc = mxIncompleteRounds(ev);
+        if (inc.length) {
+          const w = document.createElement('div'); w.className = 'warnbox';
+          w.innerHTML = `Kierrokselta ${inc.map(i => i + 1).join(', ')} puuttuu tulos. Kirjaa se tai ohita kenttä, jotta sijoitus on oikein.`;
+          w.onclick = () => { viewRound = inc[0]; render(); };
+          m.appendChild(w);
+        }
+      }
       if (me && round.sitOuts.includes(me)) m.insertAdjacentHTML('beforeend', `<div class="sitouts">Olet tauolla tällä kierroksella.</div>`);
       round.matches.forEach((mt, c) => m.appendChild(matchCard(r, c, mt)));
       if (round.sitOuts.length) m.insertAdjacentHTML('beforeend', `<div class="sitouts">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>`);
@@ -344,56 +413,108 @@
         b.disabled = !complete || closed();
         b.onclick = () => nextRound();
         m.appendChild(b);
-        if (!complete) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Seuraava kierros voidaan aloittaa, kun kaikki tulokset on kirjattu.</div>`);
+        if (!complete) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Seuraava kierros voidaan aloittaa, kun kaikki tulokset on kirjattu. Jos peliä ei pelattu, avaa kenttä ja valitse "Ohita kenttä".</div>`);
       } else if (mxRoundComplete(ev, r)) {
         m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Kaikki tulokset kirjattu. Järjestäjä aloittaa seuraavan kierroksen.</div>`);
       }
     }
 
+    const byName = () => me || (isOrg() ? 'Järjestäjä' : '');
+    const timeLabel = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleTimeString('fi-FI', { timeZone: EVENT_TZ, hour: '2-digit', minute: '2-digit' }); };
+    // Tuloksen tallennus: kirjaaja mukaan; jos tietokannan säännöt eivät vielä salli kirjaajaa (by), tallennetaan ilman sitä
+    async function saveResult(r, c, val) {
+      const path = `events/${CODE}/results/${r}/${c}`;
+      const clearSkip = isOrg() && mxSkipped(ev, r, c);
+      const doWrite = (v) => clearSkip
+        ? backend.update('events/' + CODE, { [`results/${r}/${c}`]: v, [`games/${r}/skipped/${c}`]: null })
+        : backend.set(path, v);
+      try { await withAuthRetry(() => doWrite(val), { write: true }); showToast('Tulos tallennettu'); return true; }
+      catch (e) {
+        if (val.by && isPermissionError(e)) {
+          const v = Object.assign({}, val); delete v.by;
+          return write(() => doWrite(v), 'Tulos tallennettu');
+        }
+        showToast((isPermissionError(e) ? 'Ei oikeutta: ' : 'Tallennus epäonnistui: ') + ((e && e.message) || e), 'error');
+        return false;
+      }
+    }
+
     function openResultSheet(r, c) {
-      const round = K_rounds()[r], mt = round.matches[c];
-      const win = mxSettings(ev).scoring === 'win';
-      const res = mxResult(ev, r, c);
+      const rounds = K_rounds(), round = rounds[r], mt = round.matches[c];
+      const s = mxSettings(ev), win = s.scoring === 'win', kunkku = eventType(ev) === 'kunkku';
+      const info = mxResultInfo(ev, r, c), skipped = mxSkipped(ev, r, c);
       openSheet((sh, close) => {
-        sh.innerHTML = `<div><div class="label">Kierros ${r + 1} · Kenttä ${c + 1}</div><h2>Kirjaa tulos</h2></div>`;
+        const target = mxTargetLabel(ev);
+        sh.innerHTML = `<div><div class="label">Kierros ${r + 1} · Kenttä ${c + 1}</div><h2>Kirjaa tulos</h2>${target && !win ? `<div class="small muted">${esc(target)}</div>` : ''}</div>`;
+        if (skipped) sh.insertAdjacentHTML('beforeend', `<div class="warnbox">Kenttä on ohitettu (ei pelattu), eikä se vaikuta sijoitukseen.${isOrg() ? ' Tuloksen tallennus palauttaa kentän.' : ''}</div>`);
+        if (info && !skipped) {
+          const who = info.by ? esc(info.by) : 'tuntematon';
+          const tm = info.timestamp ? timeLabel(info.timestamp) : '';
+          sh.insertAdjacentHTML('beforeend', `<div class="small muted">Kirjattu ${win ? (info.a > info.b ? 'voitto: joukkue 1' : info.b > info.a ? 'voitto: joukkue 2' : 'tasapeli') : `${info.a}–${info.b}`} · ${who}${tm ? ' · klo ' + tm : ''}</div>`);
+        }
+        if (r < rounds.length - 1) sh.insertAdjacentHTML('beforeend', `<div class="small muted">Muutos päivittää sijoituksen. Jo arvotut kierrokset eivät muutu.</div>`);
         const err = document.createElement('p'); err.className = 'error';
         const save = async (input) => {
           let val;
-          try { val = mxResultValue(ev, input); } catch (e) { err.textContent = e.message; return; }
-          const ok = await write(() => backend.set(`events/${CODE}/results/${r}/${c}`, val), 'Tulos tallennettu');
-          if (ok) close();
+          try { val = mxResultValue(ev, Object.assign({ by: byName() }, input)); } catch (e) { err.textContent = e.message; return; }
+          if (!win) {
+            const chk = mxResultCheck(ev, val.team1Score, val.team2Score);
+            if (chk.warn && !(await confirmSheet('Tarkista tulos', chk.warn, 'Tallenna'))) return;
+          }
+          const fresh = mxResultInfo(ev, r, c);
+          const changed = fresh && (fresh.a !== val.team1Score || fresh.b !== val.team2Score);
+          if (changed && !(fresh.by && fresh.by === val.by)) {
+            const was = win ? (fresh.a > fresh.b ? 'joukkue 1 voitti' : fresh.b > fresh.a ? 'joukkue 2 voitti' : 'tasapeli') : `${fresh.a}–${fresh.b}`;
+            if (!(await confirmSheet('Korvataanko tulos?', `Kentän tuloksen kirjasi ${fresh.by || 'joku muu'}: ${was}. Korvataanko se?`, 'Korvaa'))) return;
+          }
+          if (await saveResult(r, c, val)) close();
         };
         if (win) {
           const g = document.createElement('div'); g.className = 'col';
-          [[1, `${teamStrPlain(mt.t1)} voitti`], [0, 'Tasapeli'], [2, `${teamStrPlain(mt.t2)} voitti`]].forEach(([w, label]) => {
+          const opts = [[1, `${teamStrPlain(mt.t1)} voitti`], [0, 'Tasapeli'], [2, `${teamStrPlain(mt.t2)} voitti`]].filter(([w]) => !(kunkku && w === 0));
+          opts.forEach(([w, label]) => {
             const b = document.createElement('button');
-            const cur = res && (w === 1 ? res.a > res.b : w === 2 ? res.b > res.a : res.a === res.b);
+            const cur = info && !skipped && (w === 1 ? info.a > info.b : w === 2 ? info.b > info.a : info.a === info.b);
             b.className = 'btn' + (cur ? '' : ' ghost'); b.type = 'button'; b.innerHTML = label;
             b.onclick = () => save({ winner: w });
             g.appendChild(b);
           });
           sh.appendChild(g);
         } else {
-          const vals = [res ? res.a : 0, res ? res.b : 0];
+          const total = s.pointsMode === 'total' ? s.winningScore : 0;
+          const start = info ? [info.a, info.b] : (total ? [Math.ceil(total / 2), Math.floor(total / 2)] : [0, 0]);
+          const inputs = [];
           [0, 1].forEach(i => {
             const t = i === 0 ? mt.t1 : mt.t2;
             const box = document.createElement('div'); box.className = 'row between';
-            box.innerHTML = `<div class="team">${teamStrPlain(t)}</div><div class="stepper"><button type="button" data-d="-1" aria-label="Vähennä">−</button><input type="number" inputmode="numeric" min="0" max="99" value="${vals[i]}" aria-label="Pisteet"><button type="button" data-d="1" aria-label="Lisää">+</button></div>`;
+            box.innerHTML = `<div class="team">${teamStrPlain(t)}</div><div class="stepper"><button type="button" data-d="-1" aria-label="Vähennä">−</button><input type="number" inputmode="numeric" min="0" max="99" value="${start[i]}" aria-label="Pisteet"><button type="button" data-d="1" aria-label="Lisää">+</button></div>`;
             const inp = box.querySelector('input');
-            box.querySelectorAll('button').forEach(b => { b.onclick = () => { const v = Math.max(0, Math.min(99, (parseInt(inp.value, 10) || 0) + Number(b.dataset.d))); inp.value = v; }; });
+            inputs[i] = inp;
+            // Yhteispistemuodossa toinen tulos täyttyy automaattisesti (summa = tavoite)
+            const sync = () => { if (total) { const v = Math.max(0, Math.min(total, parseInt(inp.value, 10) || 0)); inp.value = v; inputs[1 - i].value = total - v; } };
+            box.querySelectorAll('button').forEach(b => { b.onclick = () => { inp.value = Math.max(0, Math.min(99, (parseInt(inp.value, 10) || 0) + Number(b.dataset.d))); sync(); err.textContent = ''; }; });
+            inp.addEventListener('input', () => { sync(); err.textContent = ''; });
             sh.appendChild(box);
-            vals[i] = inp;
           });
           const sb = document.createElement('button'); sb.className = 'btn'; sb.type = 'button'; sb.textContent = 'Tallenna tulos';
-          sb.onclick = () => save({ team1Score: parseInt(vals[0].value, 10), team2Score: parseInt(vals[1].value, 10) });
+          sb.onclick = () => save({ team1Score: parseInt(inputs[0].value, 10), team2Score: parseInt(inputs[1].value, 10) });
           sh.appendChild(sb);
         }
         sh.appendChild(err);
         const row = document.createElement('div'); row.className = 'btn-row';
-        if (res && isOrg()) {
-          const del = document.createElement('button'); del.className = 'btn ghost'; del.type = 'button'; del.textContent = 'Poista tulos';
-          del.onclick = async () => { if (await write(() => backend.remove(`events/${CODE}/results/${r}/${c}`), 'Tulos poistettu')) close(); };
-          row.appendChild(del);
+        if (isOrg()) {
+          if (info && !skipped) {
+            const del = document.createElement('button'); del.className = 'btn ghost'; del.type = 'button'; del.textContent = 'Poista tulos';
+            del.onclick = async () => { if (await write(() => backend.remove(`events/${CODE}/results/${r}/${c}`), 'Tulos poistettu')) close(); };
+            row.appendChild(del);
+          }
+          const sk = document.createElement('button'); sk.className = 'btn ghost'; sk.type = 'button';
+          sk.textContent = skipped ? 'Palauta kenttä' : 'Ohita kenttä';
+          sk.onclick = async () => {
+            if (!skipped && !(await confirmSheet('Ohita kenttä', 'Peliä ei pelattu (esim. loukkaantuminen tai aika loppui). Kenttä ei vaikuta sijoitukseen, ja seuraava kierros voidaan aloittaa.', 'Ohita kenttä'))) return;
+            if (await write(() => backend.set(`events/${CODE}/games/${r}/skipped/${c}`, skipped ? null : true), skipped ? 'Kenttä palautettu' : 'Kenttä ohitettu')) close();
+          };
+          row.appendChild(sk);
         }
         const cancel = document.createElement('button'); cancel.className = 'btn ghost'; cancel.type = 'button'; cancel.textContent = 'Peruuta';
         cancel.onclick = close; row.appendChild(cancel);
@@ -412,13 +533,36 @@
       if (await write(() => backend.update('events/' + CODE, u.update), `Kierros ${K_rounds().length + 1} aloitettu`)) { viewRound = null; tab = 'round'; }
     }
 
+    const fmtDiff = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(2).replace('.', ',');
+    const fmtSum = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x);
+    const winsLabel = (x) => String(x.wins + 0.5 * x.ties).replace('.', ',');
+    const winLabel = (x) => `${String(x.wins + 0.5 * x.ties).replace('.', ',')}/${x.played}`;
+    function standingsExplain() {
+      const win = mxSettings(ev).scoring === 'win';
+      return `Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', tasatilanteessa piste-eron keskiarvo per peli'}. Sijoitukseen pääsee, kun on pelannut vähintään puolet kärjen pelimäärästä.`;
+    }
+    function podiumCard(rows) {
+      const card = document.createElement('div'); card.className = 'card podium';
+      const top = rows.filter(x => x.ranked && x.place <= 3);
+      const champs = mxKunkkuChampions(ev);
+      const mine = me ? rows.find(x => x.name === me) : null;
+      card.innerHTML = `<div class="label">${closed() ? 'Lopputulokset' : 'Tilanne nyt'}</div>
+        ${champs ? `<div class="crown">Kunkut: ${champs.names.map(esc).join(' & ')}</div><div class="tiny muted">Kentän 1 viimeisin voitto, kierros ${champs.round + 1}</div>` : ''}
+        <div class="podium-list">${top.map(x => `<div class="pod p${x.place}"><span class="pl">${x.place}.</span><span>${esc(x.name)}</span><span class="muted small">${winLabel(x)}</span></div>`).join('')}</div>
+        ${mine ? `<div class="small">Sinä: ${mine.ranked ? `<b>${mine.place}.</b> / ${rows.filter(x => x.ranked).length}` : 'ei vielä sijoitusta (liian vähän pelejä)'} · ${winLabel(mine)} voittoa</div>` : ''}`;
+      return card;
+    }
     function renderStandings(m) {
       const rows = mxStandings(ev);
       const win = mxSettings(ev).scoring === 'win';
-      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">Järjestys tason mukaan (sama laskenta kuin Kisassa${win ? ', voitto = pistesuhde 0,6' : ''}).</div></div>`;
+      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${esc(standingsExplain())}</div></div>`;
+      if (mxGames(ev).length && (closed() || eventType(ev) === 'kunkku')) m.appendChild(podiumCard(rows));
       const card = document.createElement('div'); card.className = 'card'; card.style.padding = '4px 8px';
-      card.innerHTML = `<table><thead><tr><th>#</th><th>Pelaaja</th><th>Taso</th><th>V-T-H</th>${win ? '' : '<th>Pisteet</th>'}<th>Tauot</th></tr></thead><tbody>${
-        rows.map((x, i) => `<tr class="${x.name === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(x.name)}</td><td>${ratingLabel(x.rating)}</td><td>${x.wins}-${x.ties}-${x.losses}</td>${win ? '' : `<td>${x.pointsFor}-${x.pointsAgainst}</td>`}<td>${x.sitOuts}</td></tr>`).join('')
+      const ranked = rows.filter(x => x.ranked).length;
+      const tr = (x) => `<tr class="${x.name === me ? 'me' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}${x.inactive ? ' <span class="tag">pois</span>' : ''}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
+      card.innerHTML = `<table><thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th title="Piste-ero yhteensä">Ero</th>'}<th>Tauot</th></tr></thead><tbody>${
+        rows.slice(0, ranked).map(tr).join('') +
+        (ranked < rows.length ? `<tr class="sep"><td colspan="${win ? 5 : 6}">${rows.minGames > 1 ? `Alle ${rows.minGames} peliä – ei vielä sijoitusta` : 'Ei vielä pelejä'}</td></tr>` + rows.slice(ranked).map(tr).join('') : '')
       }</tbody></table>`;
       m.appendChild(card);
     }
@@ -426,23 +570,60 @@
     function renderHistory(m) {
       const rounds = K_rounds();
       m.innerHTML = `<h2>Historia</h2>`;
+      const inc = new Set(mxIncompleteRounds(ev));
       rounds.slice().reverse().forEach((round, ri) => {
         const r = rounds.length - 1 - ri;
         const card = document.createElement('div'); card.className = 'card match';
         const lines = round.matches.map((mt, c) => {
           const res = mxResult(ev, r, c);
-          const sc = res ? (mxSettings(ev).scoring === 'win' ? (res.a > res.b ? 'V–' : res.b > res.a ? '–V' : '=') : `${res.a}–${res.b}`) : '–';
+          const sc = mxSkipped(ev, r, c) ? 'ohitettu' : res ? (mxSettings(ev).scoring === 'win' ? (res.a > res.b ? 'V–' : res.b > res.a ? '–V' : '=') : `${res.a}–${res.b}`) : '–';
           return `<div class="row between small"><span>K${c + 1}: ${teamStrPlain(mt.t1)} – ${teamStrPlain(mt.t2)}</span><b>${sc}</b></div>`;
         }).join('');
-        card.innerHTML = `<div class="row between"><b>Kierros ${r + 1}</b><span class="tiny muted">${r === rounds.length - 1 ? 'käynnissä' : ''}</span></div>${lines}${round.sitOuts.length ? `<div class="tiny muted">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : ''}`;
+        card.innerHTML = `<div class="row between"><b>Kierros ${r + 1}</b><span class="tiny ${inc.has(r) ? 'warntext' : 'muted'}">${r === rounds.length - 1 ? 'käynnissä' : inc.has(r) ? 'tulos puuttuu' : ''}</span></div>${lines}${round.sitOuts.length ? `<div class="tiny muted">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : ''}`;
         card.onclick = () => { viewRound = r; tab = 'round'; render(); };
         m.appendChild(card);
       });
     }
 
+    // Americanon raja ylittyy (yli 15 aktiivista): järjestäjä valitsee jatkon. change = { label, patch (update-polut),
+    // newName (lisättävä pelaaja tai null) }. Mexicano jatkuu samassa tapahtumassa, Kisa avautuu uutena tapahtumana.
+    function americanoOverflow(change, activeCount) {
+      openSheet((sh, close) => {
+        sh.innerHTML = `<h2>Yli 15 pelaajaa</h2><p class="small muted" style="margin:0;">Americano on enintään 15 pelaajalle (nyt ${activeCount}). Valitse, miten tapahtuma jatkuu. Pelaajien järjestys tulee americanon nykyisestä sijoituksesta${change.newName ? `, ja ${esc(change.newName)} aloittaa viimeisenä` : ''}.</p>
+          <button class="btn" type="button" data-a="mx">Jatka Mexicanona</button>
+          <div class="tiny muted">Sama tapahtuma jatkuu seuraavalta kierrokselta. Ensimmäisen mexicano-kierroksen kentät sijoituksen mukaan, tulokset ja sijoitus säilyvät.</div>
+          <button class="btn" type="button" data-a="kisa">Jatka Kisana</button>
+          <div class="tiny muted">Americano päätetään, ja avautuu uuden Kisa-tapahtuman luonti, jossa pelaajat ovat valmiina sijoituksen mukaan (vahvin ylimpänä). Pelaajat liittyvät uudella koodilla.</div>
+          <button class="btn ghost" type="button" data-a="no">Peruuta</button>`;
+        sh.querySelector('[data-a=no]').onclick = close;
+        sh.querySelector('[data-a=mx]').onclick = async () => {
+          const upd = Object.assign({}, change.patch, mxSwitchToMexicanoUpdate(ev, activeCount));
+          if (await write(() => backend.update('events/' + CODE, upd), 'Tapahtuma jatkuu mexicanona seuraavalta kierrokselta')) close();
+        };
+        sh.querySelector('[data-a=kisa]').onclick = async () => {
+          const order = mxContinueOrder(ev, change.newName ? [change.newName] : []);
+          const extra = change.returning ? [change.returning] : [];
+          extra.forEach(p => { if (!order.includes(p)) order.push(p); });
+          if (!(await write(() => backend.update('events/' + CODE, { status: 'closed', closedAt: new Date().toISOString() }), 'Americano päätetty'))) return;
+          try { sessionStorage.setItem('APP_prefill', JSON.stringify({ type: 'kisa', name: (ev.name || 'Kisa') + ' – Kisa', names: order, device: backend.isDevice(), from: CODE })); } catch (e) {}
+          const q = new URLSearchParams();
+          if (URL_PARAMS.get('local')) q.set('local', URL_PARAMS.get('local'));
+          q.set('new', '1');
+          window.location.href = 'index.html?' + q.toString();
+        };
+      });
+    }
+    // Pelaajamäärän muutos americanossa: varoitus aikataulun uudelleen aloituksesta tai raja ylittyy
+    async function changePlayers(change, activeAfter) {
+      const amer = mxEngineType(ev) === 'americano';
+      if (amer && activeAfter > MX_AMERICANO_MAX) { americanoOverflow(change, activeAfter); return; }
+      if (amer && K_rounds().length && !(await confirmSheet(change.label, 'Pelaajamäärän muutos aloittaa americanon aikataulun alusta seuraavalla kierroksella. Pelaajat sijoitetaan niin, että jo pelanneet parit toistuvat mahdollisimman vähän.', 'Jatka'))) return;
+      write(() => backend.update('events/' + CODE, change.patch), change.ok);
+    }
+
     function renderAdmin(m) {
-      const s = mxSettings(ev), type = eventType(ev), ina = decodeMap(ev.inactive);
-      const hasResults = mxGames(ev).length > 0;
+      const s = mxSettings(ev), type = eventType(ev), engineType = mxEngineType(ev), ina = decodeMap(ev.inactive);
+      const active = mxActiveNames(ev).length;
       m.innerHTML = `<h2>Hallinta</h2>`;
       if (backend.isDevice()) {
         const dc = document.createElement('div'); dc.className = 'card col';
@@ -458,20 +639,26 @@
       codes.innerHTML = `<div class="label">Koodit</div><div class="row">
         <button class="code-box" type="button" id="cpP"><div class="tiny muted">Pelaajakoodi</div><div class="cv">${esc(CODE)}</div></button>
         <button class="code-box" type="button" id="cpO"><div class="tiny muted">Järjestäjäkoodi</div><div class="cv">${esc(organizerCode || '–')}</div></button></div>
-        <div class="tiny muted">Napauta kopioidaksesi. Pelaajat liittyvät etusivulla pelaajakoodilla.</div>`;
+        <div class="tiny muted">Napauta kopioidaksesi. Pelaajat liittyvät etusivulla pelaajakoodilla.</div>
+        <button class="btn ghost" type="button" id="tvBtn">TV-näkymä isolle näytölle</button>`;
       m.appendChild(codes);
       codes.querySelector('#cpP').onclick = () => copy(CODE);
       codes.querySelector('#cpO').onclick = () => organizerCode && copy(organizerCode);
+      codes.querySelector('#tvBtn').onclick = () => { const q = new URLSearchParams(location.search); q.delete('created'); q.set('event', CODE); q.set('tv', '1'); window.open('peli.html?' + q.toString(), '_blank'); };
       // Pelaajat
       const pl = document.createElement('div'); pl.className = 'card';
-      pl.innerHTML = `<div class="label">Pelaajat (${(ev.playerNames || []).length - Object.keys(ina).length} aktiivista)</div>`;
+      pl.innerHTML = `<div class="label">Pelaajat (${active} aktiivista)</div>`;
       (ev.playerNames || []).forEach(p => {
         const row = document.createElement('div'); row.className = 'player-row';
         const off = !!ina[p];
-        row.innerHTML = `<span>${esc(p)} ${off ? '<span class="tag rest">tauolla</span>' : ''}</span>`;
+        row.innerHTML = `<span>${esc(p)} ${off ? '<span class="tag rest">pois peleistä</span>' : ''}</span>`;
         const b = document.createElement('button'); b.className = 'btn sm ghost'; b.type = 'button';
         b.textContent = off ? 'Palauta peliin' : 'Pois peleistä';
-        b.onclick = () => write(() => backend.set(`events/${CODE}/inactive/${encKey(p)}`, off ? null : true), off ? `${p} palaa seuraavalla kierroksella` : `${p} ei pelaa seuraavilla kierroksilla`);
+        b.onclick = () => changePlayers({
+          label: off ? 'Palauta peliin' : 'Pois peleistä', returning: off ? p : null,
+          patch: { ['inactive/' + encKey(p)]: off ? null : true },
+          ok: off ? `${p} palaa seuraavalla kierroksella` : `${p} ei pelaa seuraavilla kierroksilla`
+        }, active + (off ? 1 : -1));
         row.appendChild(b);
         pl.appendChild(row);
       });
@@ -484,25 +671,27 @@
         const e = playerNameError(n);
         if (e) { showToast(e, 'error'); return; }
         if ((ev.playerNames || []).includes(n)) { showToast('Nimi on jo käytössä.', 'error'); return; }
-        write(() => backend.set(`events/${CODE}/playerNames`, (ev.playerNames || []).concat([n])), `${n} lisätty, pelaa seuraavalta kierrokselta`);
+        changePlayers({ label: 'Lisää pelaaja', newName: n, patch: { playerNames: (ev.playerNames || []).concat([n]) }, ok: `${n} lisätty, pelaa seuraavalta kierrokselta` }, active + 1);
       };
       // Asetukset
-      if (type !== 'americano') {
+      if (engineType !== 'americano') {
         const st = document.createElement('div'); st.className = 'card col';
-        const n = (ev.playerNames || []).length - Object.keys(ina).length, max = Math.max(1, Math.floor(n / 4)), min = type === 'kunkku' ? 2 : 1;
+        const max = Math.max(1, Math.floor(active / 4)), min = type === 'kunkku' ? 2 : 1;
         st.innerHTML = `<div class="label">Kentät seuraavalle kierrokselle</div>
-          <select class="field" id="courtSel">${Array.from({ length: Math.max(1, max - min + 1) }, (_, i) => min + i).map(c => `<option value="${c}"${c === s.courts ? ' selected' : ''}>${c} kenttää</option>`).join('')}</select>`;
+          <select class="field" id="courtSel">${Array.from({ length: Math.max(1, max - min + 1) }, (_, i) => min + i).map(c => `<option value="${c}"${c === s.courts ? ' selected' : ''}>${c} kenttää${active - c * 4 > 0 ? ` (${active - c * 4} tauolla)` : ''}</option>`).join('')}</select>`;
         m.appendChild(st);
         st.querySelector('#courtSel').onchange = (e) => write(() => backend.set(`events/${CODE}/settings/courts`, Number(e.target.value)), 'Kenttämäärä vaihdettu');
       }
       const info = document.createElement('div'); info.className = 'card small muted';
-      info.innerHTML = `${EVENT_TYPE_LABELS[type]} · ${s.scoring === 'win' ? 'vain voittaja' : 'pisteet'}${type === 'mexicano' ? ' · parit ' + s.pairingMode : ''}`;
+      const amInfo = mxAmericanoInfo(ev);
+      const target = mxTargetLabel(ev);
+      info.innerHTML = `${esc(mxFormatLabel(ev))} · ${s.scoring === 'win' ? 'vain voittaja' : 'pisteet' + (target ? ' (' + esc(target.toLowerCase()) + ')' : ', vapaa pistemäärä')}${engineType === 'mexicano' ? ' · parit ' + s.pairingMode : ''}${amInfo ? `<br>Aikataulun kierros ${amInfo.round}/${amInfo.len}${amInfo.round < amInfo.len ? ` – kaikki parit ovat pelanneet, kun ${amInfo.len - amInfo.round} kierrosta on vielä pelattu` : ' – aikataulu on pelattu loppuun, seuraava kierros aloittaa uuden arvotun aikataulun'}.` : ''}`;
       m.appendChild(info);
       // Päättäminen ja poisto
       const end = document.createElement('div'); end.className = 'card col';
       const isClosed = closed();
       const at = eventAutoCloseAt(ev);
-      end.innerHTML = `<div class="label">Tapahtuma</div><div class="small muted">${isClosed ? 'Päätetty. Pelaajat eivät voi muuttaa tuloksia.' : at ? `Päättyy automaattisesti ${new Date(at).toLocaleString('fi-FI', { timeZone: EVENT_TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}.` : ''}</div>`;
+      end.innerHTML = `<div class="label">Tapahtuma</div><div class="small muted">${isClosed ? 'Päätetty. Pelaajat eivät voi muuttaa tuloksia. Lopputulokset näkyvät sijoituksessa.' : at ? `Päättyy automaattisesti ${new Date(at).toLocaleString('fi-FI', { timeZone: EVENT_TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}.` : ''}</div>`;
       const b1 = document.createElement('button'); b1.className = 'btn ghost'; b1.type = 'button';
       b1.textContent = isClosed ? 'Avaa tapahtuma uudelleen' : 'Päätä tapahtuma';
       b1.onclick = async () => {
@@ -510,8 +699,8 @@
           const nat = nextMidnightMs(Date.now());
           if (await confirmSheet('Avaa tapahtuma', 'Pelaajat voivat taas lisätä ja muuttaa tuloksia. Tapahtuma päättyy automaattisesti seuraavana keskiyönä.', 'Avaa tapahtuma'))
             write(() => backend.update('events/' + CODE, { status: 'active', autoCloseAt: nat, closedAt: null, reopenedAt: new Date().toISOString() }), 'Tapahtuma avattu');
-        } else if (await confirmSheet('Päätä tapahtuma', 'Pelaajat eivät sen jälkeen voi lisätä tai muuttaa tuloksia. Voit avata tapahtuman tarvittaessa uudelleen.', 'Päätä tapahtuma')) {
-          write(() => backend.update('events/' + CODE, { status: 'closed', closedAt: new Date().toISOString() }), 'Tapahtuma päätetty');
+        } else if (await confirmSheet('Päätä tapahtuma', 'Pelaajat eivät sen jälkeen voi lisätä tai muuttaa tuloksia, ja lopputulokset näytetään sijoituksessa. Voit avata tapahtuman tarvittaessa uudelleen.', 'Päätä tapahtuma')) {
+          if (await write(() => backend.update('events/' + CODE, { status: 'closed', closedAt: new Date().toISOString() }), 'Tapahtuma päätetty')) { tab = 'standings'; render(); }
         }
       };
       const b2 = document.createElement('button'); b2.className = 'btn danger'; b2.type = 'button'; b2.textContent = 'Poista tapahtuma';
@@ -599,6 +788,78 @@
       render();
     }
 
+    // ---------- TV-näkymä (peli.html?event=KOODI&tv=1) ----------
+    // Vasemmalla käynnissä oleva kierros kentittäin ja tauolla olevat, oikealla sijoitus palstoissa (sivut vaihtuvat
+    // 10 s välein, jos kaikki eivät mahdu). QR-koodilla pelaajat liittyvät tapahtumaan.
+    const TV = URL_PARAMS.get('tv') === '1';
+    let tvPage = 0, tvIdle = null;
+    function tvQr() {
+      const box = $('tvQr');
+      if (!box || backend.isDevice() || typeof qrcode !== 'function') return;
+      try {
+        const q = new URLSearchParams({ event: CODE });
+        if (URL_PARAMS.get('local')) q.set('local', URL_PARAMS.get('local'));
+        const url = location.href.replace(/peli\.html.*$/, 'index.html?' + q.toString());
+        const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+        box.innerHTML = qr.createImgTag(4, 0) + `<div>Liity:<br><b style="font-size:2.6vh;color:#eceef4;letter-spacing:.1em;">${esc(CODE)}</b></div>`;
+      } catch (e) { box.innerHTML = ''; }
+    }
+    function renderTV() {
+      const host = $('tvHost');
+      if (!ev) return;
+      const rounds = K_rounds(), r = rounds.length - 1, round = rounds[r] || { matches: [], sitOuts: [] };
+      const win = mxSettings(ev).scoring === 'win';
+      const done = round.matches.filter((_, c) => mxResult(ev, r, c) || mxSkipped(ev, r, c)).length;
+      const target = mxTargetLabel(ev);
+      const courts = round.matches.map((m, c) => {
+        const res = mxResult(ev, r, c), sk = mxSkipped(ev, r, c);
+        const w1 = res && res.a > res.b, w2 = res && res.b > res.a;
+        const sc = (x) => res ? (win ? ((x === 1 ? w1 : w2) ? 'V' : (res.a === res.b ? '=' : '')) : String(x === 1 ? res.a : res.b)) : '';
+        return `<div class="tvm${res || sk ? ' done' : ''}"><div class="k">Kenttä ${c + 1}${sk ? ' · ohitettu' : ''}</div><div class="t"><span class="${w1 ? 'w' : ''}">${teamStrPlain(m.t1)}</span><b>${sc(1)}</b><span class="${w2 ? 'w' : ''}">${teamStrPlain(m.t2)}</span><b>${sc(2)}</b></div></div>`;
+      }).join('') + (round.sitOuts.length ? `<div class="tvs">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : '');
+      const champs = mxKunkkuChampions(ev);
+      host.innerHTML = `<div class="tvw"><div class="tvh"><h1>${esc(ev.name || CODE)}</h1>
+          <div class="st">${esc(mxFormatLabel(ev))} · ${closed() ? 'Päätetty · ' : ''}Kierros ${r + 1} · ${done}/${round.matches.length} tulosta${target ? ' · ' + esc(target) : ''}</div>
+          <div class="tvqr" id="tvQr"></div><button type="button" id="tvFs" title="Koko näyttö (F)">Koko näyttö</button><button type="button" id="tvX" title="Sulje">✕</button></div>
+        <div class="tvb"><div class="tvc">${courts}</div>
+          <div class="tvr"><div class="ttl"><span>${closed() ? 'Lopputulokset' : 'Sijoitus'}</span><span id="tvPg"></span></div>
+          ${champs ? `<div class="tvcrown">Kunkut: ${champs.names.map(esc).join(' & ')}</div>` : ''}<div class="tvcols" id="tvCols"></div></div></div></div>`;
+      $('tvX').onclick = () => { const q = new URLSearchParams(location.search); q.delete('tv'); window.location.href = 'peli.html?' + q.toString(); };
+      $('tvFs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else document.documentElement.requestFullscreen().catch(() => {}); };
+      tvQr();
+      // Sijoitus palstoihin: mitataan rivin korkeus ja jaetaan rivit kahteen palstaan sivuittain
+      const rows = mxStandings(ev), cols = $('tvCols');
+      const head = `<thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th>Piste-ero</th>'}<th>Tauot</th></tr></thead>`;
+      const tr = (x) => `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
+      cols.innerHTML = `<div class="tvcol"><table>${head}<tbody>${rows.length ? tr(rows[0]) : ''}</tbody></table></div>`;
+      const tbl = cols.querySelector('table'), rowEl = tbl.querySelector('tbody tr');
+      const headH = tbl.querySelector('thead').offsetHeight, rowH = rowEl ? rowEl.offsetHeight : 30;
+      const perCol = Math.max(3, Math.floor((cols.clientHeight - headH) / Math.max(1, rowH)));
+      const nCols = rows.length > perCol ? 2 : 1, perPage = perCol * nCols;
+      const pages = Math.max(1, Math.ceil(rows.length / perPage)), pg = tvPage % pages;
+      const slice = rows.slice(pg * perPage, pg * perPage + perPage);
+      let html = '';
+      for (let i = 0; i < nCols; i++) {
+        const part = slice.slice(i * perCol, i * perCol + perCol);
+        if (part.length || i === 0) html += `<div class="tvcol"><table>${head}<tbody>${part.map(tr).join('')}</tbody></table></div>`;
+      }
+      cols.innerHTML = html;
+      $('tvPg').textContent = pages > 1 ? `sivu ${pg + 1}/${pages}` : '';
+    }
+    function initTV() {
+      document.body.classList.add('tv');
+      $('tvHost').classList.remove('hidden');
+      document.title = '3 Erää – TV';
+      setInterval(() => { tvPage++; renderTV(); }, 10000);
+      let rt = null;
+      window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(renderTV, 150); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') $('tvFs') && $('tvFs').click(); });
+      const wake = () => { document.body.classList.remove('tv-idle'); clearTimeout(tvIdle); tvIdle = setTimeout(() => document.body.classList.add('tv-idle'), 3000); };
+      ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(n => document.addEventListener(n, wake));
+      wake();
+      if ('wakeLock' in navigator) navigator.wakeLock.request('screen').catch(() => {});
+    }
+
     // ---------- Käynnistys ----------
     async function main() {
       $('btnHome').innerHTML = icon('home'); $('btnRefresh').innerHTML = icon('refresh'); $('btnMe').innerHTML = icon('user');
@@ -607,6 +868,7 @@
       $('btnMe').onclick = () => ev && pickName();
       if (LOCAL_MODE) $('localBanner').classList.remove('hidden');
       if (!CODE) { window.location.href = homeUrl(); return; }
+      if (TV) initTV();
       initConnection();
       const entry = recentEntry();
       backend.useDevice(!!(entry && entry.device));
@@ -622,7 +884,8 @@
         }
         if (d) saveRecent({ name: d.name || CODE, role, playerCount: (d.playerNames || []).length, type: eventType(d), ...(organizerCode ? { organizerCode } : {}) });
         onData(d);
-        if (d && URL_PARAMS.get('created') === '1' && role === 'organizer') {
+        if (TV) { /* TV: ei nimen valintaa eikä koodi-ikkunaa */ }
+        else if (d && URL_PARAMS.get('created') === '1' && role === 'organizer') {
           history.replaceState({}, '', location.pathname + location.search.replace(/[?&]created=1/, '').replace(/^&/, '?'));
           showCreated();
         } else if (d && !me && role !== 'organizer') pickName();

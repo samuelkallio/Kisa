@@ -26,6 +26,7 @@ test('peli.html ja americano.js ladataan samalla versiolla', () => {
   [html, peli].forEach(h => {
     assert.ok(h.includes(`<script src="kisa-core.js?v=${app}"></script>`));
     assert.ok(h.includes(`<script src="americano.js?v=${app}"></script>`));
+    assert.ok(h.includes(`<script src="qrcode.js?v=${app}"></script>`), 'QR-kirjasto omasta tiedostosta (toimii myös ilman CDN:ää)');
     assert.ok(h.indexOf('americano.js?v=') < h.indexOf('<script type="module">'));
   });
 });

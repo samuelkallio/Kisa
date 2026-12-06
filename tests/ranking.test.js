@@ -311,7 +311,8 @@ function mxEvent(type, scoring, rounds, seed, extra = {}) {
   for (let k = 0; k < rounds; k++) {
     ev.results[k] = {};
     ev.games[k].matches.forEach((m, c) => {
-      const a = Math.floor(r() * 22), b = Math.floor(r() * 22);
+      let a = Math.floor(r() * 22), b = Math.floor(r() * 22);
+      if (a + b === 0 || (type === 'kunkku' && a === b)) a = b + 1; // 0–0 ei ole tulos, kunkussa ei tasapeliä
       ev.results[k][c] = K.mxResultValue(ev, scoring === 'win' ? { winner: a > b ? 1 : a < b ? 2 : 0, timestamp: 'x' } : { team1Score: a, team2Score: b, timestamp: 'x' });
     });
     if (k < rounds - 1) { const u = K.mxNextRoundUpdate(ev, { rng: r, schedules: AMERICANO_SCHEDULES }).update; ev.games.push(u['games/' + (k + 1)]); ev.engine = u.engine; }
@@ -345,11 +346,15 @@ test('Kisa-tuonti: sija tapahtumassa vastaa peli.html:n sijoitusta', () => {
   same(order.slice().sort((a, b) => ep.place[a] - ep.place[b]), JSON.parse(JSON.stringify(order)));
 });
 
-test('Kisa-tuonti: pelkkä voittaja -erät wo:ksi, kirjaamattomat ohitetaan', () => {
+test('Kisa-tuonti: pelkkä voittaja -erät wo:ksi, kirjaamattomat, ohitetut ja 0–0 ohitetaan', () => {
   const ev = mxEvent('kunkku', 'win', 2, 3);
   delete ev.results[1][0];
   const k = R.rkFromKisaEvent(ev);
   assert.equal(k.games.length, 3);
+  const ev2 = mxEvent('mexicano', 'points', 2, 3);
+  ev2.games[0].skipped = { 1: true };
+  ev2.results[1][0] = { team1Score: 0, team2Score: 0, timestamp: 'x' };
+  assert.equal(R.rkFromKisaEvent(ev2).games.length, 2);
   assert.ok(k.games.every(g => g.wo === true && [0, 1].includes(g.a) && [0, 1].includes(g.b)));
 });
 
