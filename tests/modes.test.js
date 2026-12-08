@@ -390,3 +390,49 @@ test('Kisa-tapahtuma ei muutu: collectGames ja taso kuten ennen', () => {
   assert.ok(K.collectGames(ev).every(g => !g.wo));
   assert.equal(K.eventType(ev), 'kisa');
 });
+
+// ---------- 5.5.0: paikkojen vaihto Pelaajat-näkymässä ----------
+function applyUpdate(ev, upd) {
+  for (const [p, v] of Object.entries(upd)) {
+    const keys = p.split('/'); let o = ev;
+    keys.slice(0, -1).forEach(k => { o = o[k]; });
+    o[keys[keys.length - 1]] = v;
+  }
+}
+test('mxSwapUpdate: mexicano vaihtaa parin ja tauolla olevan, lukitsee tuloksellisen kentän', () => {
+  const ev = plain(build('mexicano', 9, { courts: 2 }));
+  const round = K.mxRounds(ev)[0];
+  const [a, b] = round.matches[0].t1, [c] = round.matches[0].t2, sit = round.sitOuts[0];
+  let u = K.mxSwapUpdate(ev, b, c);
+  assert.ok(!u.error, u.error);
+  applyUpdate(ev, u.update);
+  let r0 = K.mxRounds(ev)[0];
+  assert.deepEqual(r0.matches[0].t1, [a, c]);
+  assert.equal(r0.matches[0].t2[0], b);
+  u = K.mxSwapUpdate(ev, a, sit);
+  assert.ok(!u.error, u.error);
+  applyUpdate(ev, u.update);
+  r0 = K.mxRounds(ev)[0];
+  assert.deepEqual(r0.sitOuts, [a]);
+  assert.equal(r0.matches[0].t1[0], sit);
+  // tulos kentälle 1 lukitsee sen
+  ev.results = { 0: { 0: { team1Score: 5, team2Score: 3, timestamp: 'x' } } };
+  assert.match(K.mxSwapUpdate(ev, sit, r0.matches[1].t1[0]).error, /Kentän 1/);
+  assert.ok(!K.mxSwapUpdate(ev, r0.matches[1].t1[0], a).error);
+  assert.match(K.mxSwapUpdate(ev, a, a).error, /kaksi eri/);
+});
+test('mxSwapUpdate: americanossa ei vaihdeta, kunkussa vaihto kentältä toiselle', () => {
+  const am = plain(build('americano', 8));
+  const ra = K.mxRounds(am)[0];
+  assert.match(K.mxSwapUpdate(am, ra.matches[0].t1[0], ra.matches[1].t1[0]).error, /Americanossa/);
+  const ku = plain(build('kunkku', 8, { courts: 2 }));
+  const rk = K.mxRounds(ku)[0];
+  const x = rk.matches[0].t1[0], y = rk.matches[1].t2[1];
+  const u = K.mxSwapUpdate(ku, x, y);
+  assert.ok(!u.error);
+  applyUpdate(ku, u.update);
+  const r2 = K.mxRounds(ku)[0];
+  assert.equal(r2.matches[0].t1[0], y);
+  assert.equal(r2.matches[1].t2[1], x);
+  assert.deepEqual(players(r2).slice().sort(), players(rk).slice().sort());
+});

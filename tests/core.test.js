@@ -28,6 +28,9 @@ test('peli.html ja americano.js ladataan samalla versiolla', () => {
     assert.ok(h.includes(`<script src="americano.js?v=${app}"></script>`));
     assert.ok(h.includes(`<script src="qrcode.js?v=${app}"></script>`), 'QR-kirjasto omasta tiedostosta (toimii myös ilman CDN:ää)');
     assert.ok(h.indexOf('americano.js?v=') < h.indexOf('<script type="module">'));
+    assert.ok(h.includes(`<script src="kisa-ui.js?v=${app}"></script>`), 'yhteinen käyttöliittymä (kisa-ui.js)');
+    assert.ok(h.includes(`<link rel="stylesheet" href="kisa-ui.css?v=${app}">`), 'yhteiset tyylit (kisa-ui.css)');
+    assert.ok(h.indexOf('kisa-ui.js?v=') < h.indexOf('<script type="module">'));
   });
 });
 

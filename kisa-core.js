@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.4.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.5.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1193,6 +1193,40 @@
       if (r.error) return r;
       const t = nextRoundStartedAt(ev, opts.now != null ? opts.now : Date.now());
       return { update: { ['games/' + mxRounds(ev).length]: Object.assign({}, r.round, { startedAt: t }), engine: r.engine, roundStartedAt: t } };
+    }
+
+    // ---------- Järjestäjän Pelaajat-näkymä (5.5.0) ----------
+    // Pelaajan paikka kierroksella: { c, team: 't1' | 't2', i } ottelussa, { sit: j } tauolla tai null.
+    function mxSlotOf(round, name) {
+      if (!round) return null;
+      for (let c = 0; c < round.matches.length; c++) {
+        const m = round.matches[c];
+        for (const team of ['t1', 't2']) { const i = m[team].indexOf(name); if (i >= 0) return { c, team, i }; }
+      }
+      const j = round.sitOuts.indexOf(name);
+      return j >= 0 ? { sit: j } : null;
+    }
+    // Voiko pelaajan paikkaa vaihtaa käynnissä olevalla kierroksella: { ok } tai { error }. Americanossa aikataulu
+    // määrää parit (Samuelin päätös 8.12.2026), joten siellä ei vaihdeta. Ottelu lukittuu, kun sillä on tulos tai ohitus.
+    function mxSwapCheck(ev, name) {
+      if (mxEngineType(ev) === 'americano') return { error: 'Americanossa aikataulu määrää parit, joten paikkoja ei vaihdeta.' };
+      const rounds = mxRounds(ev), r = rounds.length - 1;
+      const s = mxSlotOf(rounds[r], name);
+      if (!s) return { error: `${name} ei pelaa tällä kierroksella.` };
+      if (s.sit == null && (mxResultInfo(ev, r, s.c) || mxSkipped(ev, r, s.c))) return { error: `Kentän ${s.c + 1} tulos on jo kirjattu, joten sen pelaajia ei voi vaihtaa.` };
+      return { ok: true, slot: s, round: r };
+    }
+    // Kahden pelaajan paikkojen vaihto käynnissä olevalla kierroksella (mexicano, kunkku): pari, vastustaja, kenttä tai
+    // tauolla olevan kanssa. Palauttaa { update } (polut tapahtuman alle) tai { error }. Jo pelatut kierrokset eivät muutu;
+    // seuraava kierros lasketaan tavalliseen tapaan (kunkussa nousut ja laskut uusista paikoista).
+    function mxSwapUpdate(ev, a, b) {
+      if (a === b) return { error: 'Valitse kaksi eri pelaajaa.' };
+      const ca = mxSwapCheck(ev, a); if (ca.error) return ca;
+      const cb = mxSwapCheck(ev, b); if (cb.error) return cb;
+      if (ca.slot.sit != null && cb.slot.sit != null) return { error: 'Molemmat ovat tauolla.' };
+      const r = ca.round;
+      const path = (s) => s.sit != null ? `games/${r}/sitOuts/${s.sit}` : `games/${r}/matches/${s.c}/${s.team}/${s.i}`;
+      return { update: { [path(ca.slot)]: b, [path(cb.slot)]: a } };
     }
 
     // Americanon raja (15 pelaajaa) ylittyy: pelaajat sijoituksen mukaan (pois peleistä merkityt pois), uudet perään.
