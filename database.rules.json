@@ -4,53 +4,103 @@
       "$eventId": {
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.child('playerCode').val() === $eventId && newData.parent().parent().child('organizerSecret').child($eventId).exists() && newData.parent().parent().child('organizerClaims').child($eventId).child(auth.uid).val() === newData.parent().parent().child('organizerSecret').child($eventId).val()) || (data.exists() && root.child('organizerSecret').child($eventId).exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === root.child('organizerSecret').child($eventId).val()))",
-        "status": { ".validate": "newData.isString() && newData.val().matches(/^(active|closed)$/)" },
-        "autoCloseAt": { ".validate": "newData.isNumber()" },
-        "type": { ".validate": "newData.isString() && newData.val().matches(/^(kisa|americano|mexicano|kunkku)$/) && (!data.exists() || newData.val() === data.val())" },
+        "status": {
+          ".validate": "newData.isString() && newData.val().matches(/^(active|closed)$/)"
+        },
+        "autoCloseAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "type": {
+          ".validate": "newData.isString() && newData.val().matches(/^(kisa|americano|mexicano|kunkku)$/) && (!data.exists() || newData.val() === data.val())"
+        },
+        "roundStartedAt": {
+          ".write": "auth != null && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && (!data.exists() || newData.val() > data.val()) && newData.val() <= now + 300000",
+          ".validate": "newData.isNumber()"
+        },
         "results": {
           "$round": {
             "$court": {
               ".write": "auth != null && root.child('events').child($eventId).child('type').val().matches(/^(americano|mexicano|kunkku)$/) && root.child('events').child($eventId).child('games').child($round).child('matches').child($court).exists() && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val())",
               ".validate": "newData.hasChildren(['team1Score', 'team2Score', 'timestamp'])",
-              "team1Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
-              "team2Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
-              "timestamp": { ".validate": "newData.isString() && newData.val().length <= 40" },
-              "by": { ".validate": "newData.isString() && newData.val().length <= 40" },
-              "$other": { ".validate": false }
+              "team1Score": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0"
+              },
+              "team2Score": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0"
+              },
+              "timestamp": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "by": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "$other": {
+                ".validate": false
+              }
             }
           }
         },
+        "games": {
+          "$round": {
+            ".write": "auth != null && root.child('events').child($eventId).child('type').isString() && root.child('events').child($eventId).child('type').val().matches(/^(americano|mexicano|kunkku)$/) && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && !data.exists() && newData.hasChild('matches') && newData.child('startedAt').val() === newData.parent().parent().child('roundStartedAt').val() && newData.parent().parent().child('roundStartedAt').val() !== data.parent().parent().child('roundStartedAt').val()",
+            ".validate": "!data.exists() || newData.child('startedAt').val() === data.child('startedAt').val()"
+          }
+        },
+        "engine": {
+          ".write": "auth != null && root.child('events').child($eventId).child('type').isString() && root.child('events').child($eventId).child('type').val().matches(/^(americano|mexicano|kunkku)$/) && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && newData.parent().child('roundStartedAt').val() !== data.parent().child('roundStartedAt').val()"
+        },
+        "previousCycles": {
+          "$cycle": {
+            ".write": "auth != null && (!root.child('events').child($eventId).child('type').exists() || root.child('events').child($eventId).child('type').val() === 'kisa') && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && !data.exists() && newData.parent().parent().child('roundStartedAt').val() !== data.parent().parent().child('roundStartedAt').val()",
+            ".validate": "!data.exists() || newData.child('completedAt').val() === data.child('completedAt').val()"
+          }
+        },
+        "courts": {
+          ".write": "auth != null && (!root.child('events').child($eventId).child('type').exists() || root.child('events').child($eventId).child('type').val() === 'kisa') && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && newData.parent().child('roundStartedAt').val() !== data.parent().child('roundStartedAt').val()"
+        },
         "rounds": {
+          ".write": "auth != null && (!root.child('events').child($eventId).child('type').exists() || root.child('events').child($eventId).child('type').val() === 'kisa') && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && newData.parent().child('roundStartedAt').val() !== data.parent().child('roundStartedAt').val()",
           "$round": {
             "results": {
               "$court": {
                 ".write": "auth != null && $round.matches(/^[0-2]$/) && root.child('events').child($eventId).child('courts').child($court).exists() && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val())",
                 ".validate": "newData.hasChildren(['team1Score', 'team2Score', 'timestamp'])",
-                "team1Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
-                "team2Score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0" },
-                "timestamp": { ".validate": "newData.isString() && newData.val().length <= 40" },
-                "$other": { ".validate": false }
+                "team1Score": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0"
+                },
+                "team2Score": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 === 0"
+                },
+                "timestamp": {
+                  ".validate": "newData.isString() && newData.val().length <= 40"
+                },
+                "$other": {
+                  ".validate": false
+                }
               }
             }
           }
+        },
+        "restCounts": {
+          ".write": "auth != null && (!root.child('events').child($eventId).child('type').exists() || root.child('events').child($eventId).child('type').val() === 'kisa') && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && newData.parent().child('roundStartedAt').val() !== data.parent().child('roundStartedAt').val()"
+        },
+        "lastRestCycle": {
+          ".write": "auth != null && (!root.child('events').child($eventId).child('type').exists() || root.child('events').child($eventId).child('type').val() === 'kisa') && root.child('events').child($eventId).child('status').val() !== 'closed' && (!root.child('events').child($eventId).child('autoCloseAt').isNumber() || now < root.child('events').child($eventId).child('autoCloseAt').val()) && newData.parent().child('roundStartedAt').val() !== data.parent().child('roundStartedAt').val()"
         }
       }
     },
-
     "organizerCodes": {
       "$code": {
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.isString() && newData.parent().parent().child('organizerSecret').child(newData.val()).val() === $code && !root.child('events').child(newData.val()).exists()) || (data.exists() && !newData.exists() && root.child('organizerSecret').child(data.val()).val() === $code && root.child('organizerClaims').child(data.val()).child(auth.uid).val() === $code))"
       }
     },
-
     "organizerSecret": {
       "$eventId": {
         ".read": "auth != null && data.exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === data.val()",
         ".write": "auth != null && ((!data.exists() && newData.isString() && !root.child('events').child($eventId).exists() && newData.parent().parent().child('events').child($eventId).child('playerCode').val() === $eventId && newData.parent().parent().child('organizerCodes').child(newData.val()).val() === $eventId) || (data.exists() && !newData.exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === data.val() && !newData.parent().parent().child('events').child($eventId).exists()))"
       }
     },
-
     "organizerClaims": {
       "$eventId": {
         "$uid": {
@@ -59,7 +109,6 @@
         }
       }
     },
-
     "rankings": {
       "$rid": {
         ".read": "auth != null",
@@ -96,21 +145,18 @@
         }
       }
     },
-
     "rankingCodes": {
       "$code": {
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.isString() && newData.parent().parent().child('rankingSecret').child(newData.val()).val() === $code && !root.child('rankings').child(newData.val()).exists()) || (data.exists() && !newData.exists() && root.child('rankingSecret').child(data.val()).val() === $code && root.child('rankingClaims').child(data.val()).child(auth.uid).val() === $code))"
       }
     },
-
     "rankingSecret": {
       "$rid": {
         ".read": "auth != null && data.exists() && root.child('rankingClaims').child($rid).child(auth.uid).val() === data.val()",
         ".write": "auth != null && ((!data.exists() && newData.isString() && !root.child('rankings').child($rid).exists() && newData.parent().parent().child('rankings').child($rid).child('id').val() === $rid && newData.parent().parent().child('rankingCodes').child(newData.val()).val() === $rid) || (data.exists() && !newData.exists() && root.child('rankingClaims').child($rid).child(auth.uid).val() === data.val() && !newData.parent().parent().child('rankings').child($rid).exists()))"
       }
     },
-
     "rankingClaims": {
       "$rid": {
         "$uid": {

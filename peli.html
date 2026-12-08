@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.2.0
+  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.3.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
   americanon yli 15 pelaajan jatko (Mexicano tai Kisa), lopputulokset ja TV-näkymä.
+  5.3.0: seuraava kierros alkaa automaattisesti, kun viimeinen tulos tallentuu, ja jokainen laite näyttää
+  kierrosilmoituksen 30 s ajan. Pelaaja voi korjata edellisen kierroksen tulosta 3 min kierroksen vaihdosta.
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -190,12 +192,12 @@
   <div id="sheetHost"></div>
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.2.0"></script>
-  <script src="kisa-core.js?v=5.2.0"></script>
-  <script src="americano.js?v=5.2.0"></script>
+  <script src="qrcode.js?v=5.3.0"></script>
+  <script src="kisa-core.js?v=5.3.0"></script>
+  <script src="americano.js?v=5.3.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.2.0';
+    const PELI_VERSION = '5.3.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     const ICONS = {
       home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
@@ -266,8 +268,16 @@
       catch (e) { showToast((isPermissionError(e) ? 'Ei oikeutta: ' : 'Tallennus epäonnistui: ') + ((e && e.message) || e), 'error'); return false; }
     }
     const isOrg = () => role === 'organizer';
+    // Automaattinen kierroksen vaihto ja kierrosilmoitus (kisa-core.js)
+    const roundFlow = createRoundFlow({
+      code: () => CODE, me: () => me, tv: URL_PARAMS.get('tv') === '1',
+      canAuto: () => backend.isDevice() || (connState === 'ok' && backend.pendingWrites() === 0),
+      fixHint: (e, info) => !isOrg() && info.personal && info.personal.last && info.personal.last.played
+        ? `Väärä tulos? Voit korjata edellisen kierroksen tuloksen 3 minuutin ajan Historia-välilehdeltä.` : null
+    });
     const closed = () => !!ev && isEventClosed(ev, Date.now());
-    const canEdit = (r) => !!ev && (isOrg() || (!closed() && r === K_rounds().length - 1));
+    // Pelaaja: käynnissä oleva kierros ja edellinen kierros 3 min ajan uuden alusta (kirjoitusvirheen korjaus)
+    const canEdit = (r) => !!ev && (isOrg() || mxPlayerCanEdit(ev, r, Date.now()));
     const K_rounds = () => mxRounds(ev);
     const teamStrPlain = (t) => t.map(esc).join(' + ');
 
@@ -365,7 +375,7 @@
         </div>`;
       d.onclick = () => {
         if (skipped && !isOrg()) { showToast('Järjestäjä on ohittanut tämän kentän.'); return; }
-        if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Vain järjestäjä voi muuttaa aiempien kierrosten tuloksia.');
+        if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Edellisen kierroksen tulosta voi korjata 3 minuutin ajan kierroksen vaihdosta. Sen jälkeen vain järjestäjä voi muuttaa sitä.');
       };
       return d;
     }
@@ -413,9 +423,11 @@
         b.disabled = !complete || closed();
         b.onclick = () => nextRound();
         m.appendChild(b);
-        if (!complete) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Seuraava kierros voidaan aloittaa, kun kaikki tulokset on kirjattu. Jos peliä ei pelattu, avaa kenttä ja valitse "Ohita kenttä".</div>`);
+        m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">${complete ? 'Kaikki tulokset kirjattu. Seuraava kierros alkaa automaattisesti – nappi on varalla, jos se ei käynnisty.' : 'Seuraava kierros alkaa automaattisesti, kun kaikki tulokset on kirjattu. Jos peliä ei pelattu, avaa kenttä ja valitse "Ohita kenttä".'}</div>`);
       } else if (mxRoundComplete(ev, r)) {
-        m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Kaikki tulokset kirjattu. Järjestäjä aloittaa seuraavan kierroksen.</div>`);
+        m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Kaikki tulokset kirjattu. Seuraava kierros alkaa hetken kuluttua.</div>`);
+      } else if (!closed()) {
+        m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Seuraava kierros alkaa automaattisesti, kun kaikkien kenttien tulokset on kirjattu.</div>`);
       }
     }
 
@@ -428,11 +440,14 @@
       const doWrite = (v) => clearSkip
         ? backend.update('events/' + CODE, { [`results/${r}/${c}`]: v, [`games/${r}/skipped/${c}`]: null })
         : backend.set(path, v);
-      try { await withAuthRetry(() => doWrite(val), { write: true }); showToast('Tulos tallennettu'); return true; }
+      const live = r === K_rounds().length - 1;
+      try { await withAuthRetry(() => doWrite(val), { write: true }); showToast('Tulos tallennettu'); if (live) roundFlow.afterWrite(); return true; }
       catch (e) {
         if (val.by && isPermissionError(e)) {
           const v = Object.assign({}, val); delete v.by;
-          return write(() => doWrite(v), 'Tulos tallennettu');
+          const ok = await write(() => doWrite(v), 'Tulos tallennettu');
+          if (ok && live) roundFlow.afterWrite();
+          return ok;
         }
         showToast((isPermissionError(e) ? 'Ei oikeutta: ' : 'Tallennus epäonnistui: ') + ((e && e.message) || e), 'error');
         return false;
@@ -512,7 +527,10 @@
           sk.textContent = skipped ? 'Palauta kenttä' : 'Ohita kenttä';
           sk.onclick = async () => {
             if (!skipped && !(await confirmSheet('Ohita kenttä', 'Peliä ei pelattu (esim. loukkaantuminen tai aika loppui). Kenttä ei vaikuta sijoitukseen, ja seuraava kierros voidaan aloittaa.', 'Ohita kenttä'))) return;
-            if (await write(() => backend.set(`events/${CODE}/games/${r}/skipped/${c}`, skipped ? null : true), skipped ? 'Kenttä palautettu' : 'Kenttä ohitettu')) close();
+            if (await write(() => backend.set(`events/${CODE}/games/${r}/skipped/${c}`, skipped ? null : true), skipped ? 'Kenttä palautettu' : 'Kenttä ohitettu')) {
+              close();
+              if (!skipped && r === K_rounds().length - 1) roundFlow.afterWrite();
+            }
           };
           row.appendChild(sk);
         }
@@ -786,6 +804,7 @@
       ev = d;
       if (me && !(d.playerNames || []).includes(me)) { const r = resolveRenamedPlayer(d, me); me = r; saveRecent({ myPlayerName: r }); }
       render();
+      roundFlow.onData(d);
     }
 
     // ---------- TV-näkymä (peli.html?event=KOODI&tv=1) ----------
