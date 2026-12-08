@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.3.0
+  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.4.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
   americanon yli 15 pelaajan jatko (Mexicano tai Kisa), lopputulokset ja TV-näkymä.
   5.3.0: seuraava kierros alkaa automaattisesti, kun viimeinen tulos tallentuu, ja jokainen laite näyttää
   kierrosilmoituksen 30 s ajan. Pelaaja voi korjata edellisen kierroksen tulosta 3 min kierroksen vaihdosta.
+  5.4.0: uusi TV-näkymä (kaksi säädettävää ja piilotettavaa saraketta, automaattinen fonttikoko, myös pystyssä).
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -143,35 +144,11 @@
     .pod { display: grid; grid-template-columns: 2.2em 1fr auto; align-items: baseline; gap: 6px; font-weight: 700; padding: 4px 8px; border-radius: 10px; background: var(--surface-2); }
     .pod.p1 { background: var(--win-soft); font-size: 1.1rem; }
     .pod .pl { font-weight: 800; }
-    /* TV-näkymä (peli.html?event=KOODI&tv=1): vaaka, iso teksti, ei navigointia */
-    body.tv { background: #0d0f15; color: #eceef4; }
+    /* TV-näkymä (peli.html?event=KOODI&tv=1): runko ja sarakkeet createTVShell kisa-core.js:ssä */
+    body.tv { background: #0a0a0f; color: #eceef4; }
     body.tv .app { display: none; }
-    .tvw { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr; gap: 1.2vh; padding: 2vh 2vw; font-size: 1.6vh; }
-    .tvh { display: flex; align-items: center; gap: 2vw; }
-    .tvh h1 { margin: 0; font-size: 4vh; flex: 1 1 auto; min-width: 25vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tvh .st { font-size: 2.2vh; color: #a0a7b8; flex: 0 1 auto; text-align: right; }
-    .tvh button { background: #1f2330; color: #eceef4; border: 0; border-radius: 1vh; font-size: 2vh; padding: 1vh 1.5vh; cursor: pointer; }
-    body.tv-idle .tvh button { opacity: 0; }
-    .tvb { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2vw; min-height: 0; }
-    .tvc { display: grid; gap: 1.2vh; align-content: start; grid-template-columns: repeat(auto-fit, minmax(28vw, 1fr)); min-height: 0; overflow: hidden; }
-    .tvm { background: #171a23; border-radius: 1.6vh; padding: 1.4vh 1.6vh; border: 2px solid #272c3a; }
-    .tvm.done { border-color: #2e7d4f; }
-    .tvm .k { font-size: 1.8vh; font-weight: 800; color: #a0a7b8; text-transform: uppercase; letter-spacing: .08em; }
-    .tvm .t { display: grid; grid-template-columns: 1fr auto; font-size: 2.8vh; font-weight: 700; gap: .4vh 1vw; margin-top: .6vh; }
-    .tvm .t .w { color: #6fdc98; }
-    .tvm .t b { font-size: 3.2vh; font-variant-numeric: tabular-nums; }
-    .tvs { background: #33270e; color: #ffc864; border-radius: 1.4vh; padding: 1vh 1.6vh; font-size: 2.2vh; font-weight: 700; grid-column: 1 / -1; }
-    .tvr { display: flex; flex-direction: column; min-height: 0; gap: 1vh; }
-    .tvr .ttl { font-size: 2.2vh; font-weight: 800; color: #a0a7b8; text-transform: uppercase; letter-spacing: .06em; display: flex; justify-content: space-between; }
-    .tvcols { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; gap: 1.5vw; overflow: hidden; }
-    .tvcol table { font-size: 2.3vh; }
-    .tvcol td, .tvcol th { border-color: #272c3a; padding: .55vh .4vw; color: #eceef4; }
-    .tvcol th { color: #a0a7b8; font-size: 1.6vh; }
-    .tvcol tr.top td { color: #6fdc98; font-weight: 800; }
-    .tvcol tr.unranked td { color: #6f7689; }
-    .tvqr { display: flex; align-items: center; gap: 1vw; font-size: 1.8vh; color: #a0a7b8; }
-    .tvqr img { width: 13vh; height: 13vh; background: #fff; padding: .6vh; border-radius: .8vh; }
-    .tvcrown { font-size: 2.6vh; font-weight: 800; color: #ffd27a; }
+    .tvx-t tr.top td { color: #6fdc98; font-weight: 800; }
+    .tvx-t tr.unranked td { color: #6f7689; }
   </style>
 </head>
 <body>
@@ -192,12 +169,12 @@
   <div id="sheetHost"></div>
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.3.0"></script>
-  <script src="kisa-core.js?v=5.3.0"></script>
-  <script src="americano.js?v=5.3.0"></script>
+  <script src="qrcode.js?v=5.4.0"></script>
+  <script src="kisa-core.js?v=5.4.0"></script>
+  <script src="americano.js?v=5.4.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.3.0';
+    const PELI_VERSION = '5.4.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     const ICONS = {
       home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
@@ -808,71 +785,64 @@
     }
 
     // ---------- TV-näkymä (peli.html?event=KOODI&tv=1) ----------
-    // Vasemmalla käynnissä oleva kierros kentittäin ja tauolla olevat, oikealla sijoitus palstoissa (sivut vaihtuvat
-    // 10 s välein, jos kaikki eivät mahdu). QR-koodilla pelaajat liittyvät tapahtumaan.
+    // Vasemmalla käynnissä oleva kierros kentittäin ja tauolla olevat, oikealla sijoitus palstoissa. Sarakkeiden
+    // jako, piilotus ja fontin skaalaus: createTVShell (kisa-core.js). QR-koodilla pelaajat liittyvät tapahtumaan.
     const TV = URL_PARAMS.get('tv') === '1';
-    let tvPage = 0, tvIdle = null;
+    let tvIdle = null, tvShell = null, tvQrCache = null;
     function tvQr() {
-      const box = $('tvQr');
-      if (!box || backend.isDevice() || typeof qrcode !== 'function') return;
-      try {
+      if (backend.isDevice()) return '';
+      if (tvQrCache === null) {
         const q = new URLSearchParams({ event: CODE });
         if (URL_PARAMS.get('local')) q.set('local', URL_PARAMS.get('local'));
-        const url = location.href.replace(/peli\.html.*$/, 'index.html?' + q.toString());
-        const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-        box.innerHTML = qr.createImgTag(4, 0) + `<div>Liity:<br><b style="font-size:2.6vh;color:#eceef4;letter-spacing:.1em;">${esc(CODE)}</b></div>`;
-      } catch (e) { box.innerHTML = ''; }
+        tvQrCache = tvQrHtml(location.href.replace(/peli\.html.*$/, 'index.html?' + q.toString()), CODE);
+      }
+      return tvQrCache;
     }
     function renderTV() {
-      const host = $('tvHost');
-      if (!ev) return;
+      if (!ev || !tvShell) return;
       const rounds = K_rounds(), r = rounds.length - 1, round = rounds[r] || { matches: [], sitOuts: [] };
       const win = mxSettings(ev).scoring === 'win';
       const done = round.matches.filter((_, c) => mxResult(ev, r, c) || mxSkipped(ev, r, c)).length;
       const target = mxTargetLabel(ev);
-      const courts = round.matches.map((m, c) => {
+      tvShell.header({
+        title: ev.name || CODE,
+        status: `${esc(mxFormatLabel(ev))} · ${closed() ? 'Päätetty · ' : ''}Kierros <strong>${r + 1}</strong> · ${done}/${round.matches.length} tulosta${target ? ' · ' + esc(target) : ''}`,
+        qr: tvQr()
+      });
+      const card = (m, c) => {
         const res = mxResult(ev, r, c), sk = mxSkipped(ev, r, c);
         const w1 = res && res.a > res.b, w2 = res && res.b > res.a;
         const sc = (x) => res ? (win ? ((x === 1 ? w1 : w2) ? 'V' : (res.a === res.b ? '=' : '')) : String(x === 1 ? res.a : res.b)) : '';
-        return `<div class="tvm${res || sk ? ' done' : ''}"><div class="k">Kenttä ${c + 1}${sk ? ' · ohitettu' : ''}</div><div class="t"><span class="${w1 ? 'w' : ''}">${teamStrPlain(m.t1)}</span><b>${sc(1)}</b><span class="${w2 ? 'w' : ''}">${teamStrPlain(m.t2)}</span><b>${sc(2)}</b></div></div>`;
-      }).join('') + (round.sitOuts.length ? `<div class="tvs">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : '');
+        return `<div class="tvk${res || sk ? ' done' : ''}"><div class="tvk-h">Kenttä ${c + 1}${sk ? ' · ohitettu' : ''}</div>
+          <div class="tvk-t${w1 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t1)}</span><b>${sc(1)}</b></div>
+          <div class="tvk-t${w2 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t2)}</span><b>${sc(2)}</b></div></div>`;
+      };
+      const sit = round.sitOuts.length ? `<div class="tvk-sit">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : '';
+      const nM = round.matches.length;
+      tvShell.pane('left', {
+        title: `Kentät · kierros ${r + 1}`,
+        info: `${done}/${nM}`,
+        layouts: [1, 2, 3, 4].filter(c => c === 1 || c <= nM),
+        build: (cols) => `<div class="tvx-grid" style="--c:${cols}">${round.matches.map(card).join('')}${sit}</div>`
+      });
+      const rows = mxStandings(ev);
       const champs = mxKunkkuChampions(ev);
-      host.innerHTML = `<div class="tvw"><div class="tvh"><h1>${esc(ev.name || CODE)}</h1>
-          <div class="st">${esc(mxFormatLabel(ev))} · ${closed() ? 'Päätetty · ' : ''}Kierros ${r + 1} · ${done}/${round.matches.length} tulosta${target ? ' · ' + esc(target) : ''}</div>
-          <div class="tvqr" id="tvQr"></div><button type="button" id="tvFs" title="Koko näyttö (F)">Koko näyttö</button><button type="button" id="tvX" title="Sulje">✕</button></div>
-        <div class="tvb"><div class="tvc">${courts}</div>
-          <div class="tvr"><div class="ttl"><span>${closed() ? 'Lopputulokset' : 'Sijoitus'}</span><span id="tvPg"></span></div>
-          ${champs ? `<div class="tvcrown">Kunkut: ${champs.names.map(esc).join(' & ')}</div>` : ''}<div class="tvcols" id="tvCols"></div></div></div></div>`;
-      $('tvX').onclick = () => { const q = new URLSearchParams(location.search); q.delete('tv'); window.location.href = 'peli.html?' + q.toString(); };
-      $('tvFs').onclick = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else document.documentElement.requestFullscreen().catch(() => {}); };
-      tvQr();
-      // Sijoitus palstoihin: mitataan rivin korkeus ja jaetaan rivit kahteen palstaan sivuittain
-      const rows = mxStandings(ev), cols = $('tvCols');
-      const head = `<thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th>Piste-ero</th>'}<th>Tauot</th></tr></thead>`;
-      const tr = (x) => `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
-      cols.innerHTML = `<div class="tvcol"><table>${head}<tbody>${rows.length ? tr(rows[0]) : ''}</tbody></table></div>`;
-      const tbl = cols.querySelector('table'), rowEl = tbl.querySelector('tbody tr');
-      const headH = tbl.querySelector('thead').offsetHeight, rowH = rowEl ? rowEl.offsetHeight : 30;
-      const perCol = Math.max(3, Math.floor((cols.clientHeight - headH) / Math.max(1, rowH)));
-      const nCols = rows.length > perCol ? 2 : 1, perPage = perCol * nCols;
-      const pages = Math.max(1, Math.ceil(rows.length / perPage)), pg = tvPage % pages;
-      const slice = rows.slice(pg * perPage, pg * perPage + perPage);
-      let html = '';
-      for (let i = 0; i < nCols; i++) {
-        const part = slice.slice(i * perCol, i * perCol + perCol);
-        if (part.length || i === 0) html += `<div class="tvcol"><table>${head}<tbody>${part.map(tr).join('')}</tbody></table></div>`;
-      }
-      cols.innerHTML = html;
-      $('tvPg').textContent = pages > 1 ? `sivu ${pg + 1}/${pages}` : '';
+      const crown = champs ? `<div class="tvx-crown">Kunkut: ${champs.names.map(esc).join(' & ')}</div>` : '';
+      const head = `<colgroup><col style="width:2em"><col><col style="width:4em"><col style="width:3.4em">${win ? '' : '<col style="width:4.6em">'}<col style="width:3.4em"></colgroup>
+        <thead><tr><th class="n">#</th><th>Pelaaja</th><th class="n">Voitot</th><th class="n">Pelit</th>${win ? '' : '<th class="n">Piste-ero</th>'}<th class="n">Tauot</th></tr></thead>`;
+      const tr = (x) => `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td class="n">${x.ranked ? x.place : '–'}</td><td class="fx">${esc(x.name)}</td><td class="n">${winsLabel(x)}</td><td class="n">${x.played}</td>${win ? '' : `<td class="n">${fmtSum(x.pointDiffSum)}</td>`}<td class="n">${x.sitOuts}</td></tr>`;
+      tvShell.pane('right', {
+        title: closed() ? 'Lopputulokset' : 'Sijoitus',
+        info: rows.length ? `${rows.length} pelaajaa` : '',
+        layouts: [1, 2, 3, 4, 5, 6].filter(c => c === 1 || c <= Math.ceil(rows.length / 3)),
+        build: (cols) => tvStandCols(rows, cols, head, tr, crown)
+      });
     }
     function initTV() {
       document.body.classList.add('tv');
       $('tvHost').classList.remove('hidden');
       document.title = '3 Erää – TV';
-      setInterval(() => { tvPage++; renderTV(); }, 10000);
-      let rt = null;
-      window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(renderTV, 150); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') $('tvFs') && $('tvFs').click(); });
+      tvShell = createTVShell($('tvHost'), { onClose: () => { const q = new URLSearchParams(location.search); q.delete('tv'); window.location.href = 'peli.html?' + q.toString(); } });
       const wake = () => { document.body.classList.remove('tv-idle'); clearTimeout(tvIdle); tvIdle = setTimeout(() => document.body.classList.add('tv-idle'), 3000); };
       ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(n => document.addEventListener(n, wake));
       wake();
