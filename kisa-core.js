@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.2.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.3.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1186,10 +1186,13 @@
       return { round: res.round, engine: Object.assign({}, (ev && ev.engine) || {}, res.engine) };
     }
     // Seuraava kierros backend.update-muodossa tapahtuman polkuun (events/{koodi}).
+    // startedAt ja roundStartedAt (ms): kierroksen alkamisaika. Säännöt sallivat pelaajan laitteen luoda kierroksen vain,
+    // jos roundStartedAt kasvaa samassa päivityksessä ja kierrosta ei vielä ole (automaattinen vaihto, 5.3.0).
     function mxNextRoundUpdate(ev, opts = {}) {
       const r = mxNextRound(ev, opts);
       if (r.error) return r;
-      return { update: { ['games/' + mxRounds(ev).length]: r.round, engine: r.engine } };
+      const t = nextRoundStartedAt(ev, opts.now != null ? opts.now : Date.now());
+      return { update: { ['games/' + mxRounds(ev).length]: Object.assign({}, r.round, { startedAt: t }), engine: r.engine, roundStartedAt: t } };
     }
 
     // Americanon raja (15 pelaajaa) ylittyy: pelaajat sijoituksen mukaan (pois peleistä merkityt pois), uudet perään.
@@ -1400,6 +1403,141 @@
       if (type === 'kisa' ? !(ev.courts && ev.rounds) : !ev.games) throw new Error('Tiedostosta puuttuu tapahtuman kierrokset.');
       return ev;
     }
+    // ---------- Kierroksen vaihto ja kierrosilmoitus (5.3.0) ----------
+    // Seuraava kierros alkaa automaattisesti, kun kierroksen kaikki tulokset on kirjattu: sen aloittaa laite, joka
+    // tallensi viimeisen tuloksen (varalla mikä tahansa auki oleva laite). roundStartedAt (ms) kasvaa jokaisessa
+    // vaihdossa, ja tietokannan säännöt hylkäävät toisen laitteen yrityksen luoda sama kierros uudelleen.
+    const ROUND_POPUP_MS = 30000;          // kierrosilmoitus näkyy 30 s
+    const RESULT_FIX_MS = 3 * 60000;       // pelaaja voi korjata edellisen kierroksen tulosta 3 min vaihdon jälkeen
+    const AUTO_ADVANCE_FALLBACK_MS = 6000; // varalaitteet odottavat 6–12 s ennen kuin aloittavat kierroksen itse
+    function nextRoundStartedAt(ev, now) {
+      const prev = Number(ev && ev.roundStartedAt) || 0;
+      return Math.max(Math.round(Number(now) || 0), prev + 1);
+    }
+    // Käynnissä oleva kierros: index (0 = ensimmäinen), complete (kaikki tulokset kirjattu), startedAt (ms tai null)
+    function roundState(ev) {
+      if (!ev) return { index: 0, complete: false, startedAt: null };
+      if (isMxEvent(ev)) {
+        const r = mxRounds(ev).length - 1;
+        const g = r >= 0 ? mxList(ev.games)[r] : null;
+        const t = Number(g && g.startedAt);
+        return { index: Math.max(0, r), complete: r >= 0 && mxRoundComplete(ev, r), startedAt: t > 0 ? t : null };
+      }
+      const cycles = ev.previousCycles || [];
+      const last = cycles[cycles.length - 1];
+      const t = last && last.completedAt ? Date.parse(last.completedAt) : NaN;
+      return { index: cycles.length, complete: isCycleComplete(ev), startedAt: t > 0 ? t : null };
+    }
+    // Kisa: seuraava kierros backend.update-muodossa (events/{koodi}). Päättynyt kierros lisätään historiaan omaan
+    // polkuunsa, jotta säännöt voivat tarkistaa, ettei sitä ole jo lisätty.
+    function kisaNextCycleUpdate(ev, now) {
+      if (!isCycleComplete(ev)) return { error: 'Kierros ei ole vielä valmis.' };
+      const t = nextRoundStartedAt(ev, now);
+      const standings = computeStandings(ev);
+      const { courts, restCounts, lastRestCycle } = computeNextCycle(ev);
+      const n = (ev.previousCycles || []).length;
+      return {
+        update: {
+          ['previousCycles/' + n]: { courts: ev.courts, rounds: ev.rounds, standings, completedAt: new Date(t).toISOString() },
+          courts, rounds: [0, 1, 2].map(i => ({ roundIndex: i, results: {} })),
+          restCounts: encodeMap(restCounts), lastRestCycle: encodeMap(lastRestCycle), roundStartedAt: t
+        }
+      };
+    }
+    function nextRoundUpdate(ev, now) {
+      if (!ev || isEventClosed(ev, now)) return { error: 'Tapahtuma on päätetty.' };
+      return isMxEvent(ev) ? mxNextRoundUpdate(ev, { now }) : kisaNextCycleUpdate(ev, now);
+    }
+    // Uudet pelimuodot: pelaaja voi kirjata käynnissä olevan kierroksen ja korjata edellisen kierroksen tulosta
+    // RESULT_FIX_MS ajan uuden kierroksen alusta (jo arvotut parit eivät muutu, sijoitus päivittyy).
+    function mxPlayerCanEdit(ev, r, now) {
+      if (!ev || isEventClosed(ev, now)) return false;
+      const cur = mxRounds(ev).length - 1;
+      if (r === cur) return true;
+      if (r !== cur - 1) return false;
+      const st = roundState(ev).startedAt;
+      return st != null && now - st < RESULT_FIX_MS;
+    }
+    const rpTeam = (t, me) => { const o = t.filter(p => p !== me); return o.length ? o.join(' + ') : ''; };
+    // Kierrosilmoituksen sisältö. name = tämän laitteen pelaaja (tai null: yleisnäkymä kaikista kentistä).
+    // { title, subtitle, personal: { last, move, headline, lines } | null, overview: [{ label, text }], sitOuts }
+    function roundPopupInfo(ev, name) {
+      return isMxEvent(ev) ? mxRoundPopupInfo(ev, name) : kisaRoundPopupInfo(ev, name);
+    }
+    function mxRoundPopupInfo(ev, name) {
+      const rounds = mxRounds(ev), r = rounds.length - 1, round = rounds[r] || { matches: [], sitOuts: [] }, prev = rounds[r - 1];
+      const win = mxSettings(ev).scoring === 'win', kunkku = eventType(ev) === 'kunkku';
+      const out = {
+        title: `Kierros ${r} päättyi`, subtitle: `Kierros ${r + 1} alkaa`, personal: null,
+        overview: round.matches.map((m, c) => ({ label: `Kenttä ${c + 1}`, text: `${m.t1.join(' + ')} – ${m.t2.join(' + ')}` })),
+        sitOuts: round.sitOuts.slice()
+      };
+      if (!name) return out;
+      const p = { last: null, move: null, headline: '', lines: [] };
+      const pc = prev ? prev.matches.findIndex(m => m.t1.includes(name) || m.t2.includes(name)) : -1;
+      if (prev && pc >= 0) {
+        const m = prev.matches[pc], inT1 = m.t1.includes(name), res = mxResult(ev, r - 1, pc);
+        if (!res) p.last = { text: mxSkipped(ev, r - 1, pc) ? 'Peliä ei pelattu' : 'Ei tulosta', tone: 'stay', played: true };
+        else {
+          const my = inT1 ? res.a : res.b, op = inT1 ? res.b : res.a;
+          const w = my > op ? 'Voitto' : my < op ? 'Tappio' : 'Tasapeli';
+          p.last = { text: win ? w : `${w} ${my}–${op}`, tone: my > op ? 'up' : my < op ? 'down' : 'stay', played: true };
+        }
+      } else if (prev && prev.sitOuts.includes(name)) p.last = { text: 'Olit tauolla', tone: 'stay' };
+      const c = round.matches.findIndex(m => m.t1.includes(name) || m.t2.includes(name));
+      if (c >= 0) {
+        const m = round.matches[c], mine = m.t1.includes(name) ? m.t1 : m.t2, opp = mine === m.t1 ? m.t2 : m.t1;
+        p.headline = `Kenttä ${c + 1}`;
+        const partner = rpTeam(mine, name);
+        if (partner) p.lines.push(`Parisi: ${partner}`);
+        p.lines.push(`Vastassa: ${opp.join(' + ')}`);
+        if (kunkku && pc >= 0) p.move = c < pc ? { text: `▲ Nousit kentälle ${c + 1}`, tone: 'up' } : c > pc ? { text: `▼ Siirryt kentälle ${c + 1}`, tone: 'down' } : { text: `Pysyt kentällä ${c + 1}`, tone: 'stay' };
+      } else if (round.sitOuts.includes(name)) { p.headline = 'Tauko'; p.lines.push('Olet tauolla tällä kierroksella.'); }
+      else { p.headline = 'Et pelaa'; p.lines.push('Et ole mukana tällä kierroksella.'); }
+      out.personal = p;
+      return out;
+    }
+    function kisaRoundPopupInfo(ev, name) {
+      const cycles = ev.previousCycles || [], n = cycles.length, last = cycles[n - 1] || null;
+      const courts = ev.courts || [];
+      const out = {
+        title: `Kierros ${n} päättyi`, subtitle: `Kierros ${n + 1} alkaa`, personal: null,
+        overview: courts.map(c => ({ label: `Kenttä ${c.courtNumber}`, text: (c.players || []).join(', ') })),
+        sitOuts: []
+      };
+      if (!name) return out;
+      const p = { last: null, move: null, headline: '', lines: [] };
+      const oc = last ? (last.courts || []).find(c => (c.players || []).includes(name)) : null;
+      if (oc) {
+        let w = 0, t = 0, l = 0;
+        for (let r = 0; r < 3; r++) {
+          const pair = getRoundPairing(oc, r), res = last.rounds && last.rounds[r] && last.rounds[r].results && last.rounds[r].results[oc.courtIndex];
+          if (!pair || !res || pair.resting === name) continue;
+          const inT1 = (pair.team1 || []).includes(name);
+          const my = inT1 ? res.team1Score : res.team2Score, op = inT1 ? res.team2Score : res.team1Score;
+          if (my > op) w++; else if (my < op) l++; else t++;
+        }
+        p.last = { text: `Kenttä ${oc.courtNumber}, ${w}–${t}–${l} (V–T–H)`, tone: w > l ? 'up' : w < l ? 'down' : 'stay' };
+      }
+      const nc = courts.find(c => (c.players || []).includes(name));
+      if (nc) {
+        p.headline = `Kenttä ${nc.courtNumber}`;
+        if (oc) p.move = nc.courtNumber < oc.courtNumber ? { text: `▲ Nousit kentälle ${nc.courtNumber}`, tone: 'up' }
+          : nc.courtNumber > oc.courtNumber ? { text: `▼ Siirryt kentälle ${nc.courtNumber}`, tone: 'down' } : { text: `Pysyt kentällä ${nc.courtNumber}`, tone: 'stay' };
+        const others = nc.players.filter(x => x !== name);
+        p.lines.push(`Kentällä myös: ${others.join(', ')}`);
+        const pair = getRoundPairing(nc, 0);
+        if (pair) {
+          if (pair.resting === name) p.lines.push('Erä 1: lepäät');
+          else {
+            const mine = (pair.team1 || []).includes(name) ? pair.team1 : pair.team2, opp = mine === pair.team1 ? pair.team2 : pair.team1;
+            p.lines.push(`Erä 1: sinä + ${rpTeam(mine, name)} vs. ${(opp || []).join(' + ')}`);
+          }
+        }
+      } else { p.headline = 'Et pelaa'; p.lines.push('Et ole mukana tällä kierroksella.'); }
+      out.personal = p;
+      return out;
+    }
     // ==== PURE-LOGIC-END
 
     // ---------- Firebase-tietokanta (ladataan vain tuotantotilassa) ----------
@@ -1590,4 +1728,135 @@ function downloadEventFile(ev) {
   a.download = `${safe}_${(ev.createdAt || new Date().toISOString()).slice(0, 10)}.json`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- Automaattinen kierroksen vaihto ja kierrosilmoitus (5.3.0) ----------
+// Kun kierroksen viimeinen tulos tallentuu, sen tallentanut laite aloittaa seuraavan kierroksen heti (afterWrite).
+// Varalla jokainen auki oleva laite, jolla on yhteys, aloittaa sen 6–12 s kuluttua, jos kukaan ei ehtinyt
+// (esim. viimeisen tuloksen kirjaajan yhteys katkesi). Tietokannan säännöt päästävät läpi vain ensimmäisen.
+// Kun kierros vaihtuu, jokainen laite näyttää kierrosilmoituksen 30 s ajan (tai kunnes OK:ta painetaan).
+// opts: { code(), me() (pelaajan nimi tai null), canAuto() (yhteys kunnossa), tv, fixHint(ev, info) (teksti tai null) }
+function createRoundFlow(opts) {
+  let timer = null, busy = false, lastIdx = null, lastCode = null, closePopup = null;
+  const seenKey = () => 'APP_roundSeen_' + opts.code();
+  const getSeen = () => { try { return Number(localStorage.getItem(seenKey())) || 0; } catch (e) { return 0; } };
+  const setSeen = (i) => { try { localStorage.setItem(seenKey(), String(i)); } catch (e) {} };
+  async function start() {
+    const code = opts.code();
+    if (busy || !code) return false;
+    busy = true;
+    try {
+      const fresh = await withTimeout(backend.get('events/' + code));
+      if (!fresh || !roundState(fresh).complete) return false;
+      const u = nextRoundUpdate(fresh, Date.now());
+      if (u.error) return false;
+      await withTimeout(backend.update('events/' + code, u.update), OP_TIMEOUT_MS, true);
+      return true;
+    } catch (e) {
+      // Toinen laite ehti ensin (säännöt hylkäävät saman kierroksen) tai säännöt eivät vielä salli pelaajalle
+      console.warn('Seuraavaa kierrosta ei aloitettu tältä laitteelta:', (e && e.message) || e);
+      return false;
+    } finally { busy = false; }
+  }
+  function show(ev, st, ms) {
+    if (closePopup) closePopup();
+    setSeen(st.index);
+    const info = roundPopupInfo(ev, opts.tv ? null : (opts.me() || null));
+    const hint = !opts.tv && opts.fixHint ? opts.fixHint(ev, info) : null;
+    closePopup = showRoundPopup(info, { ms, tv: !!opts.tv, hint, onClose: () => { closePopup = null; } });
+  }
+  return {
+    afterWrite() { clearTimeout(timer); timer = null; return start(); },
+    onData(ev) {
+      clearTimeout(timer); timer = null;
+      if (!ev) return;
+      if (lastCode !== opts.code()) { lastCode = opts.code(); lastIdx = null; }
+      const st = roundState(ev);
+      if (st.complete && !isEventClosed(ev, Date.now()) && opts.canAuto()) {
+        timer = setTimeout(() => { timer = null; if (opts.canAuto()) start(); }, AUTO_ADVANCE_FALLBACK_MS * (1 + Math.random()));
+      }
+      if (lastIdx === null) {
+        // Sivu avattiin: ilmoitus, jos kierros alkoi alle 30 s sitten eikä sitä ole vielä nähty tällä laitteella
+        lastIdx = st.index;
+        const age = st.startedAt ? Date.now() - st.startedAt : Infinity;
+        if (st.index > 0 && age < ROUND_POPUP_MS && getSeen() < st.index) show(ev, st, Math.max(10000, ROUND_POPUP_MS - Math.max(0, age)));
+        return;
+      }
+      if (st.index > lastIdx) show(ev, st, ROUND_POPUP_MS);
+      lastIdx = st.index;
+    },
+    reset() { clearTimeout(timer); timer = null; lastIdx = null; lastCode = null; if (closePopup) closePopup(); }
+  };
+}
+
+// Kierrosilmoitus (molemmat sivut ja TV). Palauttaa sulkufunktion.
+function showRoundPopup(info, o = {}) {
+  if (!document.getElementById('rpStyle')) {
+    const st = document.createElement('style');
+    st.id = 'rpStyle';
+    st.textContent = `
+      .rp-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(8,10,16,.55); display: flex; align-items: center; justify-content: center; padding: 16px; animation: rpIn .18s ease-out; }
+      .rp-card { background: var(--surface, #fff); color: var(--text, #151827); width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto; border-radius: 20px; padding: 18px 18px 16px; box-shadow: 0 18px 50px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 10px; }
+      .rp-kicker { font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted, #5d6478); }
+      .rp-card h2 { margin: 0; font-size: 1.35rem; }
+      .rp-last { font-weight: 700; font-size: .95rem; padding: 8px 12px; border-radius: 12px; background: var(--surface-2, #eef0f5); }
+      .rp-last.up { background: var(--win-soft, #e2f6e9); color: var(--win, #12813e); }
+      .rp-last.down { background: var(--loss-soft, var(--danger-soft, #fdeaea)); color: var(--loss, var(--danger, #c62828)); }
+      .rp-next { border: 2px solid var(--primary, #3d55f5); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+      .rp-head { font-size: 1.9rem; font-weight: 900; line-height: 1.1; }
+      .rp-move { font-weight: 800; font-size: 1.05rem; }
+      .rp-move.up { color: var(--win, #12813e); } .rp-move.down { color: var(--loss, var(--danger, #c62828)); } .rp-move.stay { color: var(--text-muted, #5d6478); }
+      .rp-line { font-size: .98rem; }
+      .rp-ov { display: flex; flex-direction: column; gap: 4px; }
+      .rp-ov div { display: grid; grid-template-columns: 5.2em 1fr; gap: 8px; font-size: .92rem; padding: 6px 10px; border-radius: 10px; background: var(--surface-2, #eef0f5); }
+      .rp-ov b { white-space: nowrap; }
+      .rp-rest { font-size: .88rem; font-weight: 700; color: var(--rest, #9a5b00); }
+      .rp-hint { font-size: .8rem; color: var(--text-muted, #5d6478); }
+      .rp-card details summary { cursor: pointer; font-size: .85rem; font-weight: 700; color: var(--text-muted, #5d6478); padding: 4px 0; }
+      .rp-bar { height: 4px; border-radius: 4px; background: var(--surface-2, #eef0f5); overflow: hidden; }
+      .rp-bar i { display: block; height: 100%; width: 100%; background: var(--primary, #3d55f5); transform-origin: left; animation: rpBar linear forwards; }
+      .rp-ok { min-height: 50px; border: 0; border-radius: 14px; background: var(--primary, #3d55f5); color: var(--on-primary, #fff); font-weight: 800; font-size: 1.05rem; cursor: pointer; }
+      .rp-wrap.tv .rp-card { max-width: 72vw; font-size: 2.3vh; padding: 3vh 3.5vh; gap: 1.6vh; border-radius: 2vh; background: #171a23; color: #eceef4; }
+      .rp-wrap.tv .rp-card h2 { font-size: 4.6vh; } .rp-wrap.tv .rp-kicker { font-size: 2vh; color: #a0a7b8; }
+      .rp-wrap.tv .rp-ov { display: grid; grid-template-columns: repeat(auto-fit, minmax(28vw, 1fr)); gap: 1vh; }
+      .rp-wrap.tv .rp-ov div { font-size: 2.4vh; background: #1f2330; padding: 1.2vh 1.4vh; border-radius: 1.2vh; }
+      .rp-wrap.tv .rp-rest { font-size: 2.2vh; color: #ffc864; } .rp-wrap.tv .rp-bar { height: .6vh; background: #1f2330; }
+      .rp-wrap.tv .rp-ok { display: none; }
+      @keyframes rpBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+      @keyframes rpIn { from { opacity: 0; } to { opacity: 1; } }`;
+    document.head.appendChild(st);
+  }
+  const e = (s) => esc(s);
+  const ms = Math.max(1000, o.ms || ROUND_POPUP_MS);
+  const wrap = document.createElement('div');
+  wrap.className = 'rp-wrap' + (o.tv ? ' tv' : '');
+  wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'rpTitle');
+  const ov = info.overview.map(x => `<div><b>${e(x.label)}</b><span>${e(x.text)}</span></div>`).join('');
+  const rest = info.sitOuts.length ? `<div class="rp-rest">Tauolla: ${info.sitOuts.map(e).join(', ')}</div>` : '';
+  let body;
+  if (info.personal) {
+    const p = info.personal;
+    body = `${p.last ? `<div class="rp-last ${e(p.last.tone)}">Edellinen kierros: ${e(p.last.text)}</div>` : ''}
+      <div class="rp-next"><div class="rp-head">${e(p.headline)}</div>${p.move ? `<div class="rp-move ${e(p.move.tone)}">${e(p.move.text)}</div>` : ''}
+      ${p.lines.map(l => `<div class="rp-line">${e(l)}</div>`).join('')}</div>
+      ${ov ? `<details><summary>Kaikki kentät</summary><div class="rp-ov">${ov}</div>${rest}</details>` : ''}`;
+  } else body = `<div class="rp-ov">${ov}</div>${rest}`;
+  wrap.innerHTML = `<div class="rp-card"><div><div class="rp-kicker">${e(info.title)}</div><h2 id="rpTitle">${e(info.subtitle)}</h2></div>${body}
+    ${o.hint ? `<div class="rp-hint">${e(o.hint)}</div>` : ''}<div class="rp-bar"><i style="animation-duration:${ms}ms"></i></div>
+    <button class="rp-ok" type="button">OK</button></div>`;
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true; clearTimeout(t); wrap.remove(); document.removeEventListener('keydown', onKey);
+    if (o.onClose) o.onClose();
+  };
+  const onKey = (ev) => { if (ev.key === 'Escape' || ev.key === 'Enter') close(); };
+  const t = setTimeout(close, ms);
+  wrap.querySelector('.rp-ok').onclick = close;
+  wrap.addEventListener('click', (ev) => { if (ev.target === wrap) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(wrap);
+  if (!o.tv) { try { wrap.querySelector('.rp-ok').focus({ preventScroll: true }); } catch (_) {} }
+  try { if (!o.tv && navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (_) {}
+  return close;
 }

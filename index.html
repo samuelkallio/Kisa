@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.2.0
+  Versio: 5.3.0
+
+  v5.3: Automaattinen kierroksen vaihto kaikissa pelimuodoissa: kun kierroksen viimeinen tulos tallentuu, sen
+        tallentanut laite aloittaa seuraavan kierroksen heti (varalla mikä tahansa auki oleva laite 6–12 s
+        kuluttua). Jokainen laite näyttää kierrosilmoituksen 30 s ajan: oma tulos, uusi kenttä, siirto ja
+        ensimmäinen erä (TV:ssä ja ilman nimeä kaikki kentät). Tietokannan säännöt sallivat pelaajan laitteen
+        luoda seuraavan kierroksen vain kerran (roundStartedAt). Kisassa siirtojen vahvistus jää pois.
 
   v5.2: Americano, mexicano ja kunkku (auditoinnin korjaukset): sijoitus voittoprosentin ja piste-eron keskiarvon
         mukaan (ei tasoa), vähimmäispelimäärä sijoitukseen; americanossa arvottu aloitus ilman tasoa, yli 15 pelaajaa
@@ -713,11 +719,11 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.2.0"></script>
+  <script src="qrcode.js?v=5.3.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.2.0"></script>
-  <script src="americano.js?v=5.2.0"></script>
+  <script src="kisa-core.js?v=5.3.0"></script>
+  <script src="americano.js?v=5.3.0"></script>
 
   <script type="module">
     // ============================================================
@@ -725,7 +731,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.2.0';
+    const APP_VERSION = '5.3.0';
 
     async function copyToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
@@ -988,6 +994,12 @@
     // ============================================================
     let currentEventId = null;
     let currentEventData = null;
+    // Automaattinen kierroksen vaihto ja kierrosilmoitus (kisa-core.js). Uudet pelimuodot käyttävät peli.html:ää.
+    const roundFlow = createRoundFlow({
+      code: () => (currentEventData && !isMxEvent(currentEventData) ? currentEventId : null),
+      me: () => currentPlayerName, tv: URL_PARAMS.get('tv') === '1',
+      canAuto: () => backend.isDevice() || (connState === 'ok' && backend.pendingWrites() === 0)
+    });
     let currentRole = null;
     let currentPlayerName = null;
     let currentOrganizerCode = null;
@@ -1169,6 +1181,7 @@
       currentEventId = null; currentEventData = null; currentRole = null; currentPlayerName = null; currentOrganizerCode = null;
       editingRounds.clear(); scoreDrafts.clear(); lastCycleCount = 0; eventMode = 'tabs';
       playSel = { key: null, view: null, manual: false }; standCourt = null; pm = null; lastRenderSig = null;
+      roundFlow.reset();
       Object.keys(pageState).forEach(k => delete pageState[k]);
       Object.keys(listScroll).forEach(k => delete listScroll[k]);
       closeAllSheets();
@@ -1334,6 +1347,7 @@
       }
       renderEventView();
       refreshLiveSheets();
+      roundFlow.onData(d);
     }
 
     async function loadOrganizerSecret(eventId) {
@@ -1999,6 +2013,7 @@
       if (resultsLocked()) throw new Error('Tapahtuma on päätetty – tuloksia ei voi enää lisätä tai muuttaa.');
       const data = { team1Score: s1, team2Score: s2, timestamp: new Date().toISOString() };
       await withAuthRetry(() => backend.set(`events/${currentEventId}/rounds/${roundIdx}/results/${courtIdx}`, data), { write: true });
+      roundFlow.afterWrite(); // viimeinen tulos: tämä laite aloittaa seuraavan kierroksen
       return true;
     }
 
@@ -2187,7 +2202,7 @@
       const waiting = (d.courts || []).filter(c => courtResults(d, c).some(x => !x)).map(c => c.courtNumber);
       const box = el('div', 'summary-big');
       let title, text;
-      if (st.completed) { title = 'Kierros valmis'; text = 'Kaikki tulokset on syötetty. Järjestäjä vahvistaa siirrot.'; }
+      if (st.completed) { title = 'Kierros valmis'; text = 'Kaikki tulokset on syötetty. Seuraava kierros alkaa hetken kuluttua.'; }
       else if (done === 3) { title = 'Kenttäsi on valmis'; text = waiting.length ? `Odotetaan kenttiä ${waiting.join(', ')}.` : ''; }
       else { title = `${done}/3 erää pelattu`; text = 'Tilanne päivittyy jokaisen tuloksen jälkeen.'; }
       box.innerHTML = `<div class="ring">${icon(done === 3 ? 'check' : 'trophy')}</div><h2>${esc(title)}</h2><div class="muted small">${esc(text)}</div>`;
@@ -2268,7 +2283,10 @@
       courts.forEach(c => grid.appendChild(courtTile(d, c, mc && mc.courtIndex === c.courtIndex, () => openCourtSheet(c.courtIndex))));
       v.appendChild(grid);
       if (orgMode) {
-        if (st.completed) v.appendChild(btn(isCompact() ? `Päätä kierros ${cycleNo(d)}` : `Päätä kierros ${cycleNo(d)} – näytä siirrot`, 'big success', () => { eventMode = 'moves'; renderEventView(); }, 'flag'));
+        if (st.completed) {
+          v.appendChild(el('div', 'hint', 'Seuraava kierros alkaa automaattisesti. Nappi on varalla, jos se ei käynnisty.'));
+          v.appendChild(btn(isCompact() ? `Päätä kierros ${cycleNo(d)}` : `Päätä kierros ${cycleNo(d)} – näytä siirrot`, 'big success', () => { eventMode = 'moves'; renderEventView(); }, 'flag'));
+        }
         else if (LOCAL_MODE) v.appendChild(btn(isCompact() ? 'Täytä tulokset (testi)' : 'Täytä puuttuvat tulokset (testi)', 'ghost', () => fillRandomResults(), 'dice'));
       } else {
         v.appendChild(el('div', 'hint', resultsLocked(d) ? 'Napauta kenttää nähdäksesi erien tulokset.' : 'Napauta kenttää nähdäksesi erät ja syöttääksesi tuloksen.'));
@@ -3155,7 +3173,7 @@
         });
       }
       if (Object.keys(updates).length === 0) { showToast('Kaikki tulokset on jo syötetty'); return; }
-      try { await withAuthRetry(() => backend.update('events/' + currentEventId, updates), { write: true }); }
+      try { await withAuthRetry(() => backend.update('events/' + currentEventId, updates), { write: true }); roundFlow.afterWrite(); }
       catch (e) { notify('Virhe: ' + e.message); }
     }
 
@@ -3225,23 +3243,16 @@
       try {
         const fresh = await loadEvent(currentEventId);
         if (!fresh) throw new Error('Tapahtumaa ei löytynyt.');
-        if (!isCycleComplete(fresh)) throw new Error('Kierros ei ole vielä valmis.');
-        const standings = computeStandings(fresh);
-        const { courts: newCourts, restCounts, lastRestCycle } = computeNextCycle(fresh);
-        const prevCycle = { courts: fresh.courts, rounds: fresh.rounds, standings, completedAt: new Date().toISOString() };
-        const cycles = [...(fresh.previousCycles || []), prevCycle];
-        const newRounds = [{ roundIndex: 0, results: {} }, { roundIndex: 1, results: {} }, { roundIndex: 2, results: {} }];
-        await withAuthRetry(() => backend.update('events/' + currentEventId, {
-          previousCycles: cycles, courts: newCourts, rounds: newRounds,
-          restCounts: encodeMap(restCounts), lastRestCycle: encodeMap(lastRestCycle)
-        }), { write: true });
+        if (!isCycleComplete(fresh)) throw new Error('Kierros on jo vaihtunut tai ei ole vielä valmis.');
+        const u = kisaNextCycleUpdate(fresh, Date.now());
+        if (u.error) throw new Error(u.error);
+        await withAuthRetry(() => backend.update('events/' + currentEventId, u.update), { write: true });
         editingRounds.clear(); scoreDrafts.clear();
         hideLoading();
         eventMode = 'tabs';
         activeTab = 'round';
         lastRenderSig = null;
         renderEventView();
-        showToast(`Kierros ${cycles.length + 1} alkoi`, { type: 'success' });
       } catch (e) { hideLoading(); notify('Virhe: ' + e.message); }
     }
 
@@ -3476,7 +3487,7 @@
       listenEvent(eventId, (d) => {
         if (!d) return;
         if (isMxEvent(d)) { const q = new URLSearchParams(location.search); window.location.href = 'peli.html?' + q.toString(); return; }
-        currentEventData = d; renderTVView(d);
+        currentEventData = d; renderTVView(d); roundFlow.onData(d);
       });
       tvTimer = setInterval(() => { if (currentEventData) { tvPage++; renderTVView(currentEventData); } }, 10000);
       let rt = null;

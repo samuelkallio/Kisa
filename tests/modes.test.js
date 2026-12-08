@@ -363,8 +363,10 @@ test('tauolle merkitty pelaaja ei pelaa seuraavalla kierroksella', () => {
 test('seuraava kierros backend.update-muodossa', () => {
   const ev = build('kunkku', 8, { courts: 2 });
   playRound(ev, () => [11, 4]);
-  const u = K.mxNextRoundUpdate(ev, { rng: rng(2), schedules: SCH });
-  assert.deepEqual(Object.keys(u.update).sort(), ['engine', 'games/1']);
+  const u = K.mxNextRoundUpdate(ev, { rng: rng(2), schedules: SCH, now: NOW });
+  assert.deepEqual(Object.keys(u.update).sort(), ['engine', 'games/1', 'roundStartedAt']);
+  assert.equal(u.update['games/1'].startedAt, NOW);
+  assert.equal(u.update.roundStartedAt, NOW);
   assert.equal(u.update['games/1'].matches.length, 2);
   assert.ok(u.update.engine.kocInitialOrder.length === 8);
 });
