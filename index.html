@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.4.0
+  Versio: 5.5.0
+
+  v5.5: Hallinta yhtenäiseksi kaikissa pelimuodoissa. Yhteiset tyylit ja ikkunat tiedostoissa kisa-ui.css ja
+        kisa-ui.js (Jaa pelaajille, järjestäjäkoodi, tapahtuman nimi, asetukset, Pelaaja-lomake, Hallinnan ruudut).
+        QR-ikkunassa "Näytä isona" ja järjestäjäkoodin QR. Pelaajat-näkymässä usean pelaajan lisäys ja haku
+        (yli 20 pelaajaa); Poista on nyt "Poista tapahtumasta". Hallinnan Pelaaja-ruutu poistui (sama Pelaajat-
+        näkymässä). Pelaajan välilehti Kentät on nyt Kierros, kuten muissa pelimuodoissa.
 
   v5.4: TV-näkymä uudistettu kaikkiin tapahtumatyyppeihin (yhteinen createTVShell kisa-core.js:ssä): toimii myös
         pystynäytöllä, kaksi saraketta (vasemmalla kenttätilanne, nyt myös Kisassa; oikealla sijoitus), joiden
@@ -132,193 +138,8 @@
       } catch (e) {}
     })();
   </script>
+  <link rel="stylesheet" href="kisa-ui.css?v=5.5.0">
   <style>
-    :root {
-      color-scheme: light dark; --text-scale: 1;
-      --bg: #f3f4f8; --surface: #ffffff; --surface-2: #eef0f5; --surface-3: #e3e6ee;
-      --text: #151827; --text-muted: #5d6478; --text-faint: #8a90a2;
-      --border: #e2e5ec; --border-strong: #cfd3dd;
-      --primary: #3d55f5; --primary-soft: #e9ecff; --primary-strong: #2236c9; --on-primary: #ffffff;
-      --danger: #d32f2f; --danger-soft: #fdecec;
-      --win: #12813e; --win-soft: #e2f6e9;
-      --loss: #c62828; --loss-soft: #fdeaea;
-      --warn: #8a5a00; --warn-soft: #fff3dc; --warn-border: #f5d48f;
-      --rest: #9a5b00; --rest-soft: #fff1d6;
-      --shadow: 0 1px 2px rgba(16,24,40,0.06), 0 1px 3px rgba(16,24,40,0.05);
-      --shadow-lg: 0 10px 30px rgba(16,24,40,0.18);
-      --radius: 16px; --radius-sm: 11px;
-      --nav-h: 62px; --top-h: 52px;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #0d0f15; --surface: #171a23; --surface-2: #1f2330; --surface-3: #2a2f3e;
-        --text: #eceef4; --text-muted: #a0a7b8; --text-faint: #6f7689;
-        --border: #272c3a; --border-strong: #363c4d;
-        --primary: #7f8cff; --primary-soft: #1d2342; --primary-strong: #a9b2ff; --on-primary: #0d0f15;
-        --danger: #ff6b6b; --danger-soft: #3a1717;
-        --win: #6fdc98; --win-soft: #143221;
-        --loss: #ff8080; --loss-soft: #3a1818;
-        --warn: #ffd27a; --warn-soft: #33270e; --warn-border: #6b5010;
-        --rest: #ffc864; --rest-soft: #33270e;
-        --shadow: 0 1px 2px rgba(0,0,0,0.4); --shadow-lg: 0 10px 30px rgba(0,0,0,0.6);
-      }
-    }
-    :root[data-theme="dark"] {
-      --bg: #0d0f15; --surface: #171a23; --surface-2: #1f2330; --surface-3: #2a2f3e;
-      --text: #eceef4; --text-muted: #a0a7b8; --text-faint: #6f7689;
-      --border: #272c3a; --border-strong: #363c4d;
-      --primary: #7f8cff; --primary-soft: #1d2342; --primary-strong: #a9b2ff; --on-primary: #0d0f15;
-      --danger: #ff6b6b; --danger-soft: #3a1717;
-      --win: #6fdc98; --win-soft: #143221;
-      --loss: #ff8080; --loss-soft: #3a1818;
-      --warn: #ffd27a; --warn-soft: #33270e; --warn-border: #6b5010;
-      --rest: #ffc864; --rest-soft: #33270e;
-      --shadow: 0 1px 2px rgba(0,0,0,0.4); --shadow-lg: 0 10px 30px rgba(0,0,0,0.6);
-      color-scheme: dark;
-    }
-    :root[data-theme="light"] { color-scheme: light; }
-
-    /* touch-action: manipulation estää tuplanäpäytyszoomin (iOS 13+, Android Chrome),
-       mutta jättää vierityksen ja nipistyszoomin toimimaan. Sovelluksen oma
-       tekstikoko (--text-scale) ei riipu tästä. */
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-    html { font-size: calc(16px * var(--text-scale)); -webkit-text-size-adjust: 100%; height: 100%; }
-    body {
-      margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      line-height: 1.35; overscroll-behavior: none;
-    }
-    .hidden { display: none !important; }
-    button { font: inherit; color: inherit; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-    input, select, textarea { font: inherit; color: var(--text); }
-    .ic { width: 1.25em; height: 1.25em; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
-
-    /* ===== Sovelluksen runko: aina täsmälleen yksi näyttö ===== */
-    .app { position: fixed; inset: 0; display: flex; flex-direction: column; height: 100dvh; padding-top: env(safe-area-inset-top); }
-    .topbar {
-      flex: 0 0 var(--top-h); display: flex; align-items: center; gap: 4px; padding: 0 6px;
-      background: var(--surface); border-bottom: 1px solid var(--border); position: relative; z-index: 5;
-    }
-    .topbar .tb-title { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 4px; }
-    .tb-name { font-weight: 800; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
-    .tb-sub { font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tb-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: transparent; }
-    .tb-progress span { display: block; height: 100%; background: var(--primary); transition: width .4s ease; border-radius: 0 3px 3px 0; }
-    .icon-btn {
-      width: 44px; height: 44px; border: 0; background: transparent; border-radius: 12px; display: inline-flex;
-      align-items: center; justify-content: center; cursor: pointer; color: var(--text); flex: 0 0 auto; padding: 0;
-    }
-    .icon-btn:active { background: var(--surface-2); }
-    .icon-btn .ic { width: 24px; height: 24px; }
-    .icon-btn.spin .ic { animation: spin .8s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .conn { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; margin: 0 6px; flex: 0 0 auto; box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
-    .conn.wait { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.2); }
-    .conn.off { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.2); animation: pulse 1.2s infinite; }
-    @keyframes pulse { 50% { opacity: .35; } }
-    .local-banner { flex: 0 0 auto; background: var(--warn-soft); color: var(--warn); font-size: 0.72rem; font-weight: 700; text-align: center; padding: 3px 8px; }
-
-    .main { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
-    .view { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 12px 14px; gap: 10px; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
-    /* Jos sisältö ei mahdu (esim. suuri zoom), näkymä vierii – elementtejä ei rutisteta. */
-    .view > * { flex-shrink: 0; }
-    .pane { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-    .grow { flex: 1 1 auto; min-height: 0; }
-    .scroll-y { overflow-y: auto; -webkit-overflow-scrolling: touch; }
-    .view > .grow.scroll-y { flex: 1 1 0; min-height: 8rem; }
-
-    .bottom-nav {
-      flex: 0 0 auto; display: flex; background: var(--surface); border-top: 1px solid var(--border);
-      padding-bottom: env(safe-area-inset-bottom); z-index: 5;
-    }
-    .nav-item {
-      flex: 1; height: var(--nav-h); border: 0; background: transparent; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 3px; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); cursor: pointer; position: relative; padding: 0;
-    }
-    .nav-item .ic { width: 24px; height: 24px; }
-    .nav-item > span:not(.badge) { font-size: min(1em, 3.3vw); white-space: nowrap; }
-    .nav-item.active { color: var(--primary); }
-    .nav-item.active::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: var(--primary); }
-    .nav-item .badge { position: absolute; top: 7px; left: calc(50% + 8px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 0.66rem; line-height: 17px; font-weight: 800; }
-    body.kb-open .bottom-nav { display: none; }
-
-    /* ===== Peruskomponentit ===== */
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); min-height: 0; }
-    .card.tight { padding: 10px 12px; }
-    h1, h2, h3 { margin: 0; letter-spacing: -0.015em; }
-    h1 { font-size: 1.8rem; font-weight: 850; }
-    h2 { font-size: 1.15rem; font-weight: 800; }
-    h3 { font-size: 0.95rem; font-weight: 800; }
-    .muted { color: var(--text-muted); }
-    .faint { color: var(--text-faint); }
-    .small { font-size: 0.82rem; }
-    .tiny { font-size: 0.72rem; }
-    .row { display: flex; align-items: center; gap: 8px; }
-    .between { justify-content: space-between; }
-    .col { display: flex; flex-direction: column; gap: 8px; }
-    .center { text-align: center; }
-    .label { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
-
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 18px;
-      border-radius: 14px; border: 0; background: var(--primary); color: var(--on-primary); font-weight: 750; font-size: 1rem;
-      cursor: pointer; width: 100%; transition: transform .08s ease, opacity .15s; text-align: center; line-height: 1.15;
-    }
-    .btn:active { transform: scale(0.98); }
-    .btn:disabled { opacity: .45; cursor: default; transform: none; }
-    .btn.big { min-height: 58px; font-size: 1.08rem; }
-    .btn.sm { min-height: 40px; font-size: 0.88rem; padding: 0 12px; border-radius: 11px; width: auto; }
-    .btn.ghost { background: var(--surface-2); color: var(--text); }
-    .btn.outline { background: transparent; color: var(--text); border: 1.5px solid var(--border-strong); }
-    .btn.danger { background: var(--danger); color: #fff; }
-    .btn.danger-ghost { background: var(--danger-soft); color: var(--danger); }
-    .btn.success { background: var(--win); color: #fff; }
-    .btn-row { display: flex; gap: 8px; }
-    .btn-row > .btn { flex: 1; min-width: 0; }
-    .btn-row > .btn.icon-only, .compact .btn-row > .btn.icon-only { flex: 0 0 auto; width: auto; padding: 0 16px; }
-    .btn.icon-only > span:empty { display: none; }
-    .btn-row.wrap, .compact .btn-row { flex-wrap: wrap; }
-    .btn-row.wrap > .btn, .compact .btn-row > .btn { flex: 1 1 auto; width: auto; }
-
-    .field { width: 100%; min-height: 50px; padding: 12px 14px; border-radius: 13px; border: 1.5px solid var(--border-strong); background: var(--surface); font-size: 1rem; outline: none; }
-    .field:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-    textarea.field { resize: none; line-height: 1.45; }
-    .code-input { text-align: center; letter-spacing: .35em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; text-transform: uppercase; font-size: 1.35rem; }
-    .error { color: var(--danger); font-size: 0.85rem; font-weight: 600; margin: 0; min-height: 1.1em; }
-
-    .seg { display: flex; background: var(--surface-2); border-radius: 13px; padding: 3px; gap: 3px; flex: 0 0 auto; }
-    .seg button { flex: 1; min-height: 38px; border: 0; background: transparent; border-radius: 10px; font-weight: 700; font-size: 0.88rem; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; white-space: nowrap; }
-    .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-    .seg button .st { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
-    .seg button .st.done { background: var(--win); }
-    .seg button .st.cur { background: var(--primary); }
-
-    .chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
-    .chips::-webkit-scrollbar { display: none; }
-    .chip { flex: 0 0 auto; min-height: 36px; padding: 0 13px; border-radius: 18px; border: 1.5px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
-    .chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-    .chip.me:not(.on) { border-color: var(--primary); color: var(--primary); }
-
-    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; background: var(--surface-2); color: var(--text-muted); white-space: nowrap; }
-    .pill.win { background: var(--win-soft); color: var(--win); }
-    .pill.loss { background: var(--loss-soft); color: var(--loss); }
-    .pill.tie { background: var(--surface-3); color: var(--text-muted); }
-    .pill.rest { background: var(--rest-soft); color: var(--rest); }
-    .pill.primary { background: var(--primary-soft); color: var(--primary); }
-    .up { color: var(--win); font-weight: 800; }
-    .down { color: var(--loss); font-weight: 800; }
-    .stay { color: var(--text-faint); font-weight: 700; }
-
-    .dots { display: inline-flex; gap: 4px; }
-    .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); display: block; }
-    .dots i.done { background: var(--win); }
-    .dots i.cur { background: var(--primary); }
-
-    .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; color: var(--text-muted); padding: 20px; }
-    .empty .big-ic { width: 64px; height: 64px; border-radius: 20px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; }
-    .empty .big-ic .ic { width: 32px; height: 32px; }
-    .empty h2 { color: var(--text); }
-
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
     .logo { width: 64px; height: 64px; border-radius: 20px; background: linear-gradient(135deg, var(--primary), #8b5cf6); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 1.7rem; box-shadow: var(--shadow-lg); margin-bottom: 6px; }
@@ -334,32 +155,12 @@
     .steps { display: flex; gap: 6px; }
     .steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); }
     .steps i.on { background: var(--primary); }
-    .count-badge { white-space: nowrap; font-size: 0.78rem; font-weight: 800; padding: 3px 9px; border-radius: 8px; background: var(--surface-2); color: var(--text-muted); }
-    .count-badge.ok { background: var(--win-soft); color: var(--win); }
-    .count-badge.bad { background: var(--loss-soft); color: var(--loss); }
-    .toggle-line { display: flex; gap: 12px; align-items: center; padding: 10px 12px; background: var(--surface-2); border-radius: 13px; cursor: pointer; }
-    .toggle-line input { width: 22px; height: 22px; accent-color: var(--primary); flex: 0 0 auto; }
-
-    /* Nimivalinta (ruudukko) */
-    .name-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 6em), 1fr)); gap: 6px; align-content: start; }
-    .name-btn { min-height: 44px; border-radius: 12px; border: 1.5px solid var(--border-strong); background: var(--surface); font-weight: 700; font-size: 0.9rem; cursor: pointer; padding: 4px 6px; overflow-wrap: break-word; line-height: 1.2; }
-    .name-btn.on { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-    .name-btn.alt { border-style: dashed; color: var(--text-muted); }
-    .group-label { font-size: 0.72rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; margin: 8px 0 4px; }
-    .group-label:first-child { margin-top: 0; }
 
     /* ===== Peli: oma erä ===== */
     .court-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
     .court-no { display: flex; align-items: baseline; gap: 8px; }
     .court-no .k { font-size: 0.78rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .07em; }
     .court-no .n { font-size: 2rem; font-weight: 900; line-height: 1; color: var(--primary); }
-    .banner { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 13px; font-size: 0.88rem; font-weight: 650; flex: 0 0 auto; }
-    .banner .ic { width: 20px; height: 20px; }
-    .banner.up { background: var(--win-soft); color: var(--win); }
-    .banner.down { background: var(--loss-soft); color: var(--loss); }
-    .banner.info { background: var(--primary-soft); color: var(--primary); }
-    .banner.rest { background: var(--rest-soft); color: var(--rest); }
-    .banner.ok { background: var(--win-soft); color: var(--win); }
 
     .match { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
     .sheet .match { flex: 0 0 auto; }
@@ -378,12 +179,7 @@
     .team .t-score { font-size: 2.6rem; font-weight: 900; font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: right; line-height: 1; }
     .vs { text-align: center; font-size: 0.72rem; font-weight: 800; color: var(--text-faint); letter-spacing: .12em; flex: 0 0 auto; margin: -2px 0; }
     .stepper { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
-    .step {
-      width: 48px; height: 48px; border-radius: 14px; border: 0; background: var(--surface-2); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text);
-    }
     .team.mine .step { background: var(--surface); }
-    .step:active { transform: scale(0.94); background: var(--surface-3); }
-    .step .ic { width: 22px; height: 22px; stroke-width: 2.6; }
     .score-in {
       width: 64px; height: 56px; border-radius: 14px; border: 2px solid var(--border-strong); background: var(--surface); text-align: center;
       font-size: 1.9rem; font-weight: 900; font-variant-numeric: tabular-nums; padding: 0; -moz-appearance: textfield; outline: none;
@@ -391,8 +187,6 @@
     .score-in:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
     .score-in::-webkit-outer-spin-button, .score-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .rest-line { font-size: 0.85rem; color: var(--text-muted); text-align: center; flex: 0 0 auto; }
-    .hint { font-size: 0.82rem; color: var(--text-muted); text-align: center; min-height: 1.1em; flex: 0 0 auto; margin: 0; }
-    .hint.err { color: var(--danger); font-weight: 650; }
 
     .summary-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; flex: 1 0 auto; min-height: 0; }
     .summary-big .ring { width: 74px; height: 74px; border-radius: 50%; background: var(--win-soft); color: var(--win); display: flex; align-items: center; justify-content: center; }
@@ -433,89 +227,6 @@
     .ring-prog.done { background: conic-gradient(var(--win) 100%, var(--win) 0); }
     .waiting-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 
-    /* ===== Taulukot ja listat ===== */
-    .list { flex: 1 0 0; min-height: 10rem; display: flex; flex-direction: column; overflow: hidden; }
-    .list-rows { flex: 1 1 auto; min-height: 0; overflow: auto; }
-    .scroll-list .list-rows { position: relative; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-    .lrow { display: grid; align-items: center; column-gap: 8px; padding: 4px 8px; min-height: 42px; border-bottom: 1px solid var(--border); font-size: 0.9rem; flex: 0 0 auto; }
-    .lrow:last-child { border-bottom: 0; }
-    .lrow.head { min-height: 30px; font-size: 0.68rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
-    .lrow.me { background: var(--primary-soft); border-radius: 10px; border-bottom-color: transparent; }
-    .lrow .pos { font-weight: 850; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .lrow .nm { font-weight: 750; min-width: 0; }
-    .lrow .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .lrow.head > span { white-space: nowrap; }
-    .lrow .sub { display: block; font-size: 0.72rem; color: var(--text-muted); font-weight: 600; }
-    .lrow .num .sub, .stat small { font-size: 0.66rem; }
-    .stat small { display: block; color: var(--text-muted); font-weight: 700; }
-    /* Sarakeleveydet rem-yksiköissä, jotta otsikko- ja datarivit linjautuvat. Nimi rivittyy tarvittaessa. */
-    .g-court { grid-template-columns: 1.3rem minmax(0,1fr) 3rem 3.1rem 2.7rem; }
-    .g-all { grid-template-columns: 1.6rem minmax(0,1fr) 1.7rem 3rem 3.1rem; }
-    .g-rate { grid-template-columns: 1.6rem minmax(0,1fr) 2.6rem 3rem 2.6rem; }
-    .g-hist { grid-template-columns: 1.8rem minmax(0,1fr) 3rem 2.7rem; }
-    .lrow .nm, .lrow .nm .sub { overflow-wrap: break-word; }
-    /* Tiivis tila: nimi omalle rivilleen koko leveydelle, luvut sen alle omiin sarakkeisiinsa. */
-    .compact .lrow:not(.head) { row-gap: 0; }
-    .compact .lrow:not(.head) > .pos { grid-row: 1 / span 2; }
-    .compact .lrow:not(.head) > .nm { grid-column: 2 / -1; grid-row: 1; }
-    .compact .lrow:not(.head) > .num { grid-row: 2; }
-    .compact .lrow > .num:nth-child(3) { grid-column: 3; }
-    .compact .lrow > .num:nth-child(4) { grid-column: 4; }
-    .compact .lrow > .num:nth-child(5) { grid-column: 5; }
-    .compact .view { padding-left: 10px; padding-right: 10px; }
-    .compact .lrow { column-gap: 6px; padding: 4px 6px; }
-    .compact .lrow .num { font-size: 0.9em; }
-    .compact .lg { display: none; }
-    .lrow .sub.hc { display: none; }
-    .compact .lrow .sub.hc { display: block; }
-    .pager { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 0 0 auto; padding-top: 6px; }
-    .pager .pg { font-size: 0.8rem; font-weight: 750; color: var(--text-muted); min-width: 4em; text-align: center; }
-    .pager .icon-btn { width: 40px; height: 36px; background: var(--surface-2); }
-    .pager .icon-btn:disabled { opacity: .35; }
-
-    /* ===== Pelaajat (järjestäjä) ===== */
-    .pm-grid { flex: 1 0 auto; min-height: 0; display: grid; gap: 8px; grid-auto-rows: minmax(min-content, 1fr); }
-    .pm-court { min-height: 0; min-width: 0; border-radius: var(--radius); background: var(--surface); border: 1.5px solid var(--border); padding: 7px 8px; display: flex; flex-direction: column; gap: 4px; }
-    .pm-court.reset { border-color: var(--warn-border); background: var(--warn-soft); }
-    .pm-court.bad { border-color: var(--loss); background: var(--loss-soft); box-shadow: inset 0 0 0 1px var(--loss); }
-    .pm-court.empty { border-style: dashed; background: transparent; }
-    .pm-court.target { border-color: var(--primary); cursor: pointer; }
-    .pchip .lv { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); font-size: 0.72rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .pchip.sel .lv { background: rgba(255,255,255,.22); color: inherit; }
-    .pm-court .pm-h { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-weight: 850; font-size: 0.85rem; }
-    .pm-chips { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
-    .pchip { min-height: 30px; padding: 0 10px; border-radius: 10px; border: 1.5px solid var(--border-strong); background: var(--surface-2); font-weight: 700; font-size: 0.82rem; cursor: pointer; max-width: 100%; overflow-wrap: break-word; text-align: left; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
-    .pchip.sel { background: var(--primary); color: var(--on-primary); border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-    .pchip.new { border-style: dashed; border-color: var(--win); }
-    .pchip.target { border-color: var(--primary); }
-    .pchip { touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-    .pchip.sel { touch-action: none; cursor: grab; }
-    .pchip.dragging { opacity: .35; }
-    .pchip.drop { background: var(--primary-soft); border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-    .pm-court.drop { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-    .pchip-ghost { position: fixed; left: 0; top: 0; z-index: 80; pointer-events: none; margin: 0; background: var(--primary); color: var(--on-primary); border-color: var(--primary); box-shadow: 0 8px 24px rgba(0,0,0,.25); transform-origin: center; opacity: .95; }
-    .action-bar { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
-
-    /* ===== Hallinta ===== */
-    .launch { flex: 1 0 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; grid-auto-rows: minmax(min-content, 1fr); }
-    .launch-btn { min-height: 0; border-radius: var(--radius); border: 1.5px solid var(--border); background: var(--surface); display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 12px; gap: 6px; cursor: pointer; text-align: left; box-shadow: var(--shadow); min-width: 0; overflow-wrap: break-word; }
-    .compact .launch { grid-template-columns: 1fr; }
-    .compact .launch-btn { flex-direction: row; align-items: center; justify-content: flex-start; padding: 10px 12px; }
-    .compact .launch-btn .lb-ic { flex: 0 0 auto; }
-    .launch-btn .lb-ic { width: 40px; height: 40px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; }
-    .launch-btn .lb-ic .ic { width: 22px; height: 22px; }
-    .launch-btn b { font-size: 0.95rem; font-weight: 800; }
-    .launch-btn span { font-size: 0.74rem; color: var(--text-muted); line-height: 1.25; }
-    .launch-btn.danger .lb-ic { background: var(--danger-soft); color: var(--danger); }
-    .launch-btn.warn .lb-ic { background: var(--warn-soft); color: var(--warn); }
-    .launch-btn:active { transform: scale(0.98); }
-    .codes-row { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
-    .codes-row > .code-box { flex: 1 1 0; min-width: max-content; }
-    .code-box { border-radius: var(--radius); padding: 10px 12px; background: var(--surface); border: 1.5px solid var(--border); cursor: pointer; text-align: left; }
-    .code-box.org { background: var(--warn-soft); border-color: var(--warn-border); }
-    .code-box .cv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.45rem; font-weight: 900; letter-spacing: .14em; }
-    .code-box.org .cv, .code-box.org .label { color: var(--warn); }
-
     /* ===== Siirrot ===== */
     .mv-grid { flex: 1 0 auto; min-height: 0; display: grid; gap: 8px; grid-auto-rows: minmax(min-content, 1fr); }
     .mv-court { min-height: 0; min-width: 0; border-radius: var(--radius); background: var(--surface); border: 1.5px solid var(--border); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
@@ -524,59 +235,6 @@
     .mv-p b { font-weight: 700; overflow-wrap: break-word; min-width: auto; max-width: 100%; }
     .mv-p > span { white-space: nowrap; margin-left: auto; }
 
-    /* ===== Alalaidan paneeli (sheet) ===== */
-    .sheet-wrap { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(8,10,20,0.45); animation: fadeIn .15s ease; }
-    .sheet {
-      background: var(--surface); border-radius: 22px 22px 0 0; max-height: calc(100dvh - 24px - env(safe-area-inset-top)); display: flex; flex-direction: column;
-      padding: 6px 16px calc(14px + env(safe-area-inset-bottom)); box-shadow: var(--shadow-lg); animation: slideUp .2s ease; width: 100%; max-width: 640px; margin: 0 auto;
-    }
-    .sheet.full { height: calc(100dvh - 24px - env(safe-area-inset-top)); }
-    .sheet-handle { width: 40px; height: 5px; border-radius: 3px; background: var(--border-strong); margin: 4px auto 8px; flex: 0 0 auto; cursor: grab; touch-action: none; }
-    .sheet-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-bottom: 10px; }
-    .sheet-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sheet-head .icon-btn { width: 38px; height: 38px; background: var(--surface-2); border-radius: 50%; }
-    .sheet-head .icon-btn .ic { width: 20px; height: 20px; }
-    .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-    .sheet-foot { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
-    @keyframes slideUp { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
-    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-
-    .erä-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 13px; background: var(--surface-2); border: 0; width: 100%; text-align: left; cursor: pointer; }
-    .erä-row.done { background: var(--win-soft); }
-    .erä-row.cur { outline: 2px solid var(--primary); background: var(--primary-soft); }
-    .erä-row .er-n { font-weight: 900; color: var(--text-muted); font-size: 0.72rem; min-width: 2.4em; flex: 0 0 auto; white-space: nowrap; }
-    .erä-row { flex-wrap: wrap; }
-    .erä-row .er-s { margin-left: auto; }
-    .erä-row .er-t { flex: 1 1 0; min-width: auto; max-width: 100%; font-size: 0.9rem; font-weight: 650; line-height: 1.3; }
-    .erä-row .er-t div { overflow-wrap: break-word; }
-    .erä-row .er-s { font-size: 1.15rem; font-weight: 900; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-    .erä-row .er-s.pend { font-size: 0.8rem; color: var(--primary); font-weight: 800; }
-    .qr-box { display: flex; justify-content: center; }
-    .qr-box img { width: min(58vw, 240px); height: auto; image-rendering: pixelated; background: #fff; padding: 10px; border-radius: 14px; }
-    .url-box { font-size: 0.75rem; color: var(--text-muted); word-break: break-all; text-align: center; background: var(--surface-2); padding: 8px; border-radius: 10px; }
-    .radio-seg { display: flex; gap: 6px; }
-    .radio-seg label { flex: 1; }
-    .radio-seg input { display: none; }
-    .radio-seg span { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 12px; border: 1.5px solid var(--border-strong); font-weight: 700; cursor: pointer; }
-    .radio-seg input:checked + span { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-    .size-ctl { display: flex; align-items: center; gap: 10px; }
-    .size-ctl .v { flex: 1; text-align: center; font-weight: 800; font-size: 1.1rem; }
-    .info-text { font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; margin: 0; }
-
-    /* ===== Ilmoitukset ja lataus ===== */
-    #toastHost { position: fixed; left: 0; right: 0; top: calc(var(--top-h) + 8px + env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 200; pointer-events: none; padding: 0 12px; }
-    .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; background: #1d2130; color: #fff; padding: 11px 14px; border-radius: 14px; font-size: 0.9rem; font-weight: 600; box-shadow: var(--shadow-lg); max-width: 520px; width: max-content; animation: slideUp .2s ease; }
-    .toast.success { background: #11733a; }
-    .toast.error { background: #b42318; }
-    .toast button { border: 0; background: rgba(255,255,255,.18); color: #fff; padding: 7px 12px; border-radius: 9px; font-weight: 800; cursor: pointer; }
-    .loading { position: fixed; inset: 0; background: rgba(8,10,20,0.35); display: flex; align-items: center; justify-content: center; z-index: 300; }
-    .loading-box { background: var(--surface); padding: 20px 26px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; box-shadow: var(--shadow-lg); font-weight: 650; }
-    .spinner { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--surface-3); border-top-color: var(--primary); animation: spin .8s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    @media (min-width: 700px) {
-      .view { max-width: 640px; margin: 0 auto; }
-    }
     @media (max-height: 640px) {
       :root { --nav-h: 56px; --top-h: 48px; }
       .view { padding: 8px 12px; gap: 8px; }
@@ -645,11 +303,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.4.0"></script>
+  <script src="qrcode.js?v=5.5.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.4.0"></script>
-  <script src="americano.js?v=5.4.0"></script>
+  <script src="kisa-core.js?v=5.5.0"></script>
+  <script src="americano.js?v=5.5.0"></script>
+  <script src="kisa-ui.js?v=5.5.0"></script>
 
   <script type="module">
     // ============================================================
@@ -657,169 +316,11 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.4.0';
-
-    async function copyToClipboard(text) {
-      if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-      return new Promise((resolve, reject) => {
-        try { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); resolve(); } catch (e) { reject(e); }
-      });
-    }
-    async function copyText(text, okMsg) { try { await copyToClipboard(text); showToast(okMsg || 'Kopioitu'); } catch (e) { notify('Kopiointi ei onnistunut: ' + text); } }
+    const APP_VERSION = '5.5.0';
 
 
 
-    // ============================================================
-    // KÄYTTÖLIITTYMÄN APUFUNKTIOT
-    // ============================================================
-    const ICONS = {
-      back: '<path d="M15 18l-6-6 6-6"/>',
-      plus: '<path d="M12 5v14M5 12h14"/>',
-      minus: '<path d="M5 12h14"/>',
-      close: '<path d="M6 6l12 12M18 6L6 18"/>',
-      court: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M3 12h18"/>',
-      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-      trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
-      settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-      sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
-      edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-      check: '<path d="M5 13l4 4L19 7"/>',
-      share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
-      qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
-      users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M17 4.5a3.5 3.5 0 0 1 0 7M22 20c0-2.5-1.5-4.5-4-5.5"/>',
-      user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/>',
-      rename: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7 1.4 0 2.6.3 3.6.9"/><path d="M18.5 13.5l2 2-5 5H13.5v-2z"/>',
-      tv: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/>',
-      trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
-      history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/>',
-      key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>',
-      up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
-      down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
-      left: '<path d="M15 18l-6-6 6-6"/>',
-      right: '<path d="M9 18l6-6-6-6"/>',
-      rest: '<path d="M17 18a5 5 0 0 1-10 0M12 2v4M4.9 6.9l1.4 1.4M19.1 6.9l-1.4 1.4M2 13h2M20 13h2"/>',
-      coffee: '<path d="M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8zM6 2v2M10 2v2M14 2v2"/>',
-      fullscreen: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-      copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
-      info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
-      dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
-      flag: '<path d="M4 22V4M4 4h13l-2 4 2 4H4"/>',
-      lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-      download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
-      upload: '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>',
-      unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
-      swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
-      refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>',
-      logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
-    };
-    function icon(name, cls) {
-      return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
-    }
 
-    function showToast(msg, opts = {}) {
-      const host = $('toastHost');
-      if (!host) return;
-      const type = opts.type || 'info';
-      const t = document.createElement('div');
-      t.className = 'toast ' + type;
-      t.setAttribute('role', type === 'error' ? 'alert' : 'status');
-      const m = document.createElement('span');
-      m.textContent = msg;
-      t.appendChild(m);
-      const close = () => { if (t.parentNode) t.remove(); };
-      if (opts.action) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = opts.action.label;
-        b.onclick = () => { close(); opts.action.fn(); };
-        t.appendChild(b);
-      }
-      host.appendChild(t);
-      while (host.children.length > 3) host.firstChild.remove();
-      setTimeout(close, opts.ms || (type === 'error' ? 5000 : (opts.action ? 6000 : 2200)));
-    }
-    function notify(msg, type = 'error') { showToast(msg, { type }); }
-
-    // ---------- Alalaidan paneelit (sheet) ----------
-    const sheets = [];
-    function openSheet(o) {
-      const wrap = document.createElement('div');
-      wrap.className = 'sheet-wrap';
-      wrap.innerHTML = `<div class="sheet${o.full ? ' full' : ''}" role="dialog" aria-modal="true">
-        <div class="sheet-handle"></div>
-        <div class="sheet-head"><h2></h2><button class="icon-btn" type="button" aria-label="Sulje">${icon('close')}</button></div>
-        <div class="sheet-body"></div><div class="sheet-foot"></div></div>`;
-      const s = {
-        el: wrap, o, state: o.state || {},
-        body: wrap.querySelector('.sheet-body'), foot: wrap.querySelector('.sheet-foot'),
-        setTitle(t) { wrap.querySelector('h2').textContent = t; },
-        refresh() {
-          const fs = captureFocus(s.body);
-          s.body.innerHTML = ''; s.foot.innerHTML = '';
-          if (o.title) s.setTitle(typeof o.title === 'function' ? o.title(s) : o.title);
-          o.render(s);
-          s.foot.classList.toggle('hidden', !s.foot.childNodes.length);
-          restoreFocus(s.body, fs);
-        },
-        close(v) {
-          const i = sheets.indexOf(s);
-          if (i >= 0) sheets.splice(i, 1);
-          wrap.remove();
-          if (o.onClose) o.onClose(v);
-        }
-      };
-      wrap.querySelector('.sheet-head .icon-btn').onclick = () => s.close();
-      if (o.noClose) wrap.querySelector('.sheet-head .icon-btn').classList.add('hidden');
-      wrap.addEventListener('click', (e) => { if (e.target === wrap && !o.noClose) s.close(); });
-      // Pyyhkäisy alas sulkee
-      const handle = wrap.querySelector('.sheet-handle'), panel = wrap.querySelector('.sheet');
-      handle.addEventListener('pointerdown', (e) => {
-        if (o.noClose) return;
-        const y0 = e.clientY; let dy = 0;
-        panel.style.transition = 'none';
-        const move = (ev) => { dy = Math.max(0, ev.clientY - y0); panel.style.transform = `translateY(${dy}px)`; };
-        const up = () => {
-          document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
-          panel.style.transition = ''; panel.style.transform = '';
-          if (dy > 80) s.close();
-        };
-        document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
-      });
-      $('sheetHost').appendChild(wrap);
-      sheets.push(s);
-      s.refresh();
-      return s;
-    }
-    function closeAllSheets() { [...sheets].reverse().forEach(s => s.close()); }
-    function refreshLiveSheets() { sheets.forEach(s => { if (s.o.live) s.refresh(); }); }
-
-    function el(tag, cls, html) { const n = document.createElement(tag); if (cls) n.className = cls; if (html !== undefined) n.innerHTML = html; return n; }
-    function btn(label, cls, onClick, ic) {
-      const b = el('button', 'btn' + (cls ? ' ' + cls : ''), (ic ? icon(ic) : '') + `<span>${label}</span>`);
-      b.type = 'button';
-      if (onClick) b.onclick = onClick;
-      return b;
-    }
-
-    function askConfirm(text, o = {}) {
-      return new Promise(resolve => {
-        let answered = false;
-        openSheet({
-          title: o.title || 'Vahvista',
-          onClose: (v) => { if (!answered) resolve(false); },
-          render(s) {
-            const p = el('p', 'info-text');
-            p.style.whiteSpace = 'pre-line';
-            p.textContent = text;
-            s.body.appendChild(p);
-            const row = el('div', 'btn-row');
-            row.appendChild(btn('Peruuta', 'ghost', () => s.close()));
-            row.appendChild(btn(o.ok || 'Jatka', o.danger ? 'danger' : '', () => { answered = true; resolve(true); s.close(); }));
-            s.foot.appendChild(row);
-          }
-        });
-      });
-    }
 
     // Yhteyden tila: ok / wait / off
     // Lähettämättömät kirjoitukset näytetään vasta, kun ne ovat odottaneet yli PENDING_SHOW_MS (normaali tallennus
@@ -932,8 +433,6 @@
     let unsubscribeEvent = null;
     let activeTab = 'play';
     let eventMode = 'tabs';          // 'tabs' | 'moves' (siirtojen esikatselu)
-    let uiScaleAdjust = 0;
-    const UI_ZOOM_BASE = 1.25, UI_ZOOM_MIN = -30, UI_ZOOM_MAX = 40;
     let tvMode = false;
     let currentView = 'view-home';
     let lastCycleCount = 0;
@@ -1034,42 +533,6 @@
     }
     function removeRecentEvent(eventId) { saveRecentEvents(getRecentEvents().filter(e => e.id !== eventId)); }
 
-    function applyTheme(theme) {
-      if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-      else if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
-      else document.documentElement.removeAttribute('data-theme');
-      try { localStorage.setItem('APP_ui_theme', theme); } catch (e) {}
-      updateThemeColorMeta();
-    }
-    function getThemeSetting() { try { return localStorage.getItem('APP_ui_theme') || 'auto'; } catch (e) { return 'auto'; } }
-    function updateThemeColorMeta() {
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (!meta) return;
-      const isDark = document.documentElement.getAttribute('data-theme') === 'dark' ||
-        (document.documentElement.getAttribute('data-theme') !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      meta.setAttribute('content', isDark ? '#171a23' : '#ffffff');
-    }
-    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateThemeColorMeta);
-
-    function applyUiScale(adj) {
-      adj = Math.max(UI_ZOOM_MIN, Math.min(UI_ZOOM_MAX, Math.round(adj / 5) * 5));
-      uiScaleAdjust = adj;
-      document.documentElement.style.setProperty('--text-scale', String(UI_ZOOM_BASE * (100 + adj) / 100));
-      try { localStorage.setItem('APP_ui_zoom', String(adj)); } catch (e) {}
-      updateCompact();
-    }
-    // Tiivis tila: näkymän leveys tekstikokoon nähden pieni (suuri zoom / kapea näyttö).
-    // Silloin otsikot lyhennetään (Erä 1 → E1, Kenttä 1 → K1) ja ruudukot kapenevat.
-    function updateCompact() {
-      const fs = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const c = Math.min(window.innerWidth, 640) / fs < 18;
-      document.documentElement.classList.toggle('compact', c);
-      return c;
-    }
-    function isCompact() { return document.documentElement.classList.contains('compact'); }
-    window.addEventListener('resize', updateCompact);
-    updateCompact();
-
     function showLoading(msg) { $('loadingOverlay').classList.remove('hidden'); $('loadingMessage').textContent = msg || 'Ladataan...'; }
     function hideLoading() { $('loadingOverlay').classList.add('hidden'); }
 
@@ -1126,7 +589,7 @@
         t.push(['round', 'grid', 'Kierros'], ['standings', 'trophy', 'Sijoitus'], ['players', 'users', 'Pelaajat'], ['admin', 'sliders', 'Hallinta']);
         return t;
       }
-      return [['play', 'court', 'Peli'], ['courts', 'grid', 'Kentät'], ['standings', 'trophy', 'Sijoitus'], ['me', 'user', 'Minä']];
+      return [['play', 'court', 'Peli'], ['courts', 'grid', 'Kierros'], ['standings', 'trophy', 'Sijoitus'], ['me', 'user', 'Minä']];
     }
     function defaultTab() { return currentRole === 'organizer' ? 'round' : 'play'; }
 
@@ -1154,24 +617,6 @@
       }).join('');
       nav.querySelectorAll('[data-nav]').forEach(b => { b.onclick = () => switchTab(b.dataset.nav); });
       nav.classList.remove('hidden');
-    }
-
-    // ---------- Fokuksen säilytys uudelleenpiirrossa ----------
-    function captureFocus(container) {
-      const act = document.activeElement;
-      if (act && act.dataset && act.dataset.draft && container.contains(act)) {
-        let s = null, e = null;
-        try { s = act.selectionStart; e = act.selectionEnd; } catch (_) {}
-        return { key: act.dataset.draft, s, e };
-      }
-      return null;
-    }
-    function restoreFocus(container, st) {
-      if (!st) return;
-      const inp = Array.from(container.querySelectorAll('input[data-draft]')).find(i => i.dataset.draft === st.key);
-      if (!inp) return;
-      inp.focus();
-      try { if (st.s != null) inp.setSelectionRange(st.s, st.e); } catch (_) {}
     }
 
     // ============================================================
@@ -1658,7 +1103,7 @@
           s.body.querySelector('#ccP').onclick = () => copyText(playerCode, 'Pelaajakoodi kopioitu');
           s.body.querySelector('#ccO').onclick = () => copyText(organizerCode, 'Järjestäjäkoodi kopioitu');
           const row = el('div', 'btn-row');
-          row.appendChild(btn('QR-koodi', 'ghost', () => { s.close(); openShareSheet(); }, 'qr'));
+          row.appendChild(btn('QR-koodi', 'ghost', () => { s.close(); openShare(); }, 'qr'));
           row.appendChild(btn('Aloita', '', () => s.close(), 'check'));
           s.foot.appendChild(row);
         }
@@ -2530,6 +1975,7 @@
       return { sizes, list, ok, plan: ok ? planPlayerChanges(d, list, sizes) : null };
     }
 
+    const pmSearch = { q: '' };
     function renderPlayers(v) {
       const d = currentEventData;
       const base = pmBaseGroups(d);
@@ -2545,6 +1991,7 @@
       info.style.flex = '0 0 auto';
       info.innerHTML = `<div><h2>${list.length} pelaajaa</h2><div class="muted small">${pm.sel !== null ? (isCompact() ? `Raahaa tai napauta kenttää` : `Raahaa tai napauta kenttää tai pelaajaa, jonka kohdalle siirretään`) : 'Valitse pelaaja napauttamalla, niin voit siirtää sen'}</div></div>${ok ? `<span class="count-badge ok">${courtCount} kenttää</span>` : '<span class="count-badge bad">korjaa kentät</span>'}`;
       v.appendChild(info);
+      if (list.length > PM_SEARCH_MIN) renderPlayerSearch(v, pmSearch, v);
 
       const grid = el('div', 'pm-grid');
       const groups = pm.groups;
@@ -2605,8 +2052,8 @@
         const row = el('div', 'btn-row wrap');
         row.appendChild(btn(isCompact() ? 'Peru' : 'Peru valinta', 'ghost', () => { pm.sel = null; renderEventView(); }));
         row.appendChild(btn(isCompact() ? 'Muokkaa' : 'Nimi ja taso', 'ghost', () => openPlayerRenameSheet(name), 'edit'));
-        row.appendChild(btn('Poista', 'danger-ghost', async () => {
-          if (!(await askConfirm(`Poistetaanko ${name} tapahtumasta?`, { ok: 'Poista', danger: true }))) return;
+        row.appendChild(btn(isCompact() ? 'Poista' : 'Poista tapahtumasta', 'danger-ghost', async () => {
+          if (!(await askConfirm(`Poistetaanko ${name} tapahtumasta? Aiemmat tulokset säilyvät sijoituksessa. Muutos tallentuu, kun painat Tallenna.`, { title: 'Poista tapahtumasta', ok: 'Poista', danger: true }))) return;
           const at = pmFind(name);
           if (at) pm.groups[at.ci].splice(at.k, 1);
           delete pm.levels[name];
@@ -2619,8 +2066,34 @@
         const add = btn('Lisää', 'sm', null, 'plus');
         add.style.minHeight = '46px';
         row.appendChild(add);
+        const many = btn('', 'sm ghost icon-only', () => openBulkAddSheet({
+          levels: true, taken: new Set(pmAllNames()),
+          note: 'Neljä tai useampi saa omat uudet kentät, loput lisätään viimeiselle kentälle. Voit siirtää pelaajia ennen tallennusta.',
+          onAdd: (entries) => {
+            entries.forEach(pe => { if (pe.level != null) pm.levels[pe.name] = pe.level; });
+            let rest = entries.map(pe => pe.name), made = 0;
+            while (rest.length >= 4) {
+              const k = rest.length === 5 ? 5 : 4;
+              pm.groups.push(rest.slice(0, k)); rest = rest.slice(k); made++;
+            }
+            if (rest.length) {
+              if (!pm.groups.length) pm.groups.push([]);
+              let ci = pm.groups.length - 1;
+              while (ci > 0 && pm.groups[ci].length === 0) ci--;
+              pm.groups[ci].push(...rest);
+            }
+            renderEventView();
+            showToast(`${entries.length} pelaajaa lisätty${made ? ` (${made} uutta kenttää)` : ''}`);
+            return null;
+          }
+        }), 'list');
+        many.style.minHeight = '46px';
+        many.title = 'Lisää useita pelaajia kerralla';
+        many.setAttribute('aria-label', many.title);
+        row.appendChild(many);
         if (!groups.some(g => g.length === 0)) {
-          const addC = btn(isCompact() ? 'Kenttä' : 'Uusi kenttä', 'sm ghost', () => { pm.groups.push([]); renderEventView(); }, 'plus');
+          const addC = btn('Kenttä', 'sm ghost', () => { pm.groups.push([]); renderEventView(); }, 'plus');
+          addC.title = 'Uusi kenttä';
           addC.style.minHeight = '46px';
           row.appendChild(addC);
         }
@@ -2786,79 +2259,41 @@
     // ============================================================
     // HALLINTA (järjestäjä)
     // ============================================================
-    function adminLink(orgCode) { return `${location.origin}${location.pathname}?admin=${encodeURIComponent(orgCode)}${LOCAL_MODE ? '&local=1' : ''}`; }
-
-    function renderAdmin(v) {
-      const d = currentEventData;
-      if (backend.isDevice()) { renderDeviceAdmin(v); return; }
-      const orgCode = currentOrganizerCode || d.organizerCode || null;
-      const codes = el('div', 'codes-row');
-      codes.innerHTML = `<button class="code-box" type="button" id="adP"><div class="label">${isCompact() ? 'Pelaajat' : 'Pelaajakoodi'}</div><div class="cv">${esc(d.playerCode)}</div><div class="tiny muted">Jaa kaikille</div></button>
-        <button class="code-box org" type="button" id="adO"><div class="label">${isCompact() ? 'Järjestäjä' : 'Järjestäjäkoodi'}</div><div class="cv">${orgCode ? esc(orgCode) : '…'}</div><div class="tiny">Älä jaa pelaajille</div></button>`;
-      v.appendChild(codes);
-      codes.querySelector('#adP').onclick = () => openShareSheet();
-      codes.querySelector('#adO').onclick = () => { if (orgCode) openOrgCodeSheet(orgCode); };
-      const tiles = [
-        ['edit', 'Tapahtuman nimi', d.name || 'Ei nimeä', () => openRenameSheet()],
-        ['qr', 'Jaa pelaajille', 'QR-koodi ja linkki', () => openShareSheet()],
-        ['rename', 'Pelaaja', 'Korjaa nimeä tai aloitustasoa', () => openPlayerRenameSheet()],
-        ['tv', 'TV-näkymä', 'Isolle näytölle vaakaan', () => {
-          const url = window.location.origin + window.location.pathname + '?event=' + encodeURIComponent(currentEventId) + '&tv=1' + (LOCAL_MODE ? '&local=1' : '');
-          window.open(url, '_blank', 'noopener');
-        }],
-        ['history', 'Historia', `${(d.previousCycles || []).length} päättynyttä kierrosta`, () => openHistorySheet()],
-        ['user', currentPlayerName ? 'Pelaan: ' + esc(currentPlayerName) : 'Pelaan itse', currentPlayerName ? 'Vaihda tai poista nimi' : 'Valitse nimesi, niin saat Peli-näkymän', () => askIdentify()]
-      ];
-      const closedNow = eventClosed(d);
-      const autoAt = eventAutoCloseAt(d);
-      tiles.splice(4, 0, closedNow
-        ? ['unlock', 'Avaa tapahtuma', d.status === 'closed' ? 'Päätetty · pelaajat voivat taas syöttää' : `Päättyi automaattisesti ${fmtCloseTime(autoAt)}`, () => reopenEvent(), 'warn']
-        : ['lock', 'Päätä tapahtuma', autoAt ? `Pelaajien syöttö lukitaan · muuten ${fmtCloseTime(autoAt)}` : 'Pelaajat eivät voi enää syöttää tuloksia', () => closeEvent()]);
-      if (LOCAL_MODE) tiles.push(['dice', 'Täytä tulokset', 'Testi: satunnaiset tulokset', () => fillRandomResults(), 'warn']);
-      tiles.push(['trash', 'Poista tapahtuma', 'Pysyvästi kaikilta laitteilta', () => deleteEvent(), 'danger']);
-      tiles.splice(7, 0, ['logout', 'Poistu', 'Takaisin etusivulle', () => leaveEvent()]);
-      const grid = el('div', 'launch');
-      tiles.forEach(([ic, title, sub, fn, cls]) => {
-        const b = el('button', 'launch-btn' + (cls ? ' ' + cls : ''), `<div class="lb-ic">${icon(ic)}</div><div><b>${title}</b><br><span>${esc(sub)}</span></div>`);
-        b.type = 'button'; b.onclick = fn;
-        grid.appendChild(b);
-      });
-      v.appendChild(grid);
+    function adminLink(orgCode) { return adminUrlFor(orgCode); }
+    function openShare() {
+      if (!currentEventData) return;
+      openShareSheet({ code: currentEventData.playerCode || currentEventId, title: currentRole === 'organizer' ? 'Jaa pelaajille' : 'Jaa tapahtuma' });
+    }
+    function openOrgCode(orgCode) { openOrgCodeSheet({ code: orgCode, adminUrl: adminLink(orgCode) }); }
+    function openSettings() { openSettingsSheet({ version: APP_VERSION, onZoom: () => { lastRenderSig = null; renderCurrent(); } }); }
+    function openTV() {
+      const url = window.location.origin + window.location.pathname + '?event=' + encodeURIComponent(currentEventId) + '&tv=1' + (LOCAL_MODE ? '&local=1' : '');
+      window.open(url, '_blank', 'noopener');
     }
 
-    // Hallinta "Vain tällä laitteella" -tapahtumalle: ei koodeja eikä jakoa, sen sijaan Lähetä verkkoon ja vienti
-    function renderDeviceAdmin(v) {
+    // Hallinta: sama koodirivi ja ruudukko kuin muissa pelimuodoissa (peli.html). Laitteelle tallennetussa
+    // tapahtumassa koodirivin tilalla on vienti ja Lähetä verkkoon, eikä jakoa ole.
+    function renderAdmin(v) {
       const d = currentEventData;
-      const card = el('div', 'card col');
-      card.innerHTML = `<div class="label">Vain tällä laitteella</div>
-        <div class="small muted">Tapahtuma on tallessa vain tällä laitteella, eikä pelaajat näe sitä omilla puhelimillaan. Kun verkko on käytössä, lähetä tapahtuma verkkoon: se saa koodit, ja pelaajat ja ranking löytävät sen.</div>`;
-      const row = el('div', 'btn-row');
-      row.appendChild(btn('Vie tiedostoon', 'ghost', () => downloadEventFile(d), 'download'));
-      row.appendChild(btn('Lähetä verkkoon', '', () => sendEventOnline(), 'upload'));
-      card.appendChild(row);
-      v.appendChild(card);
+      const device = backend.isDevice();
+      const orgCode = currentOrganizerCode || d.organizerCode || null;
+      if (device) renderDeviceCard(v, { onExport: () => downloadEventFile(d), onUpload: () => sendEventOnline() });
+      else renderCodesRow(v, { playerCode: d.playerCode, orgCode, onPlayer: () => openShare(), onOrg: () => openOrgCode(orgCode) });
       const closedNow = eventClosed(d);
-      const tiles = [
+      const autoAt = eventAutoCloseAt(d);
+      renderLaunchTiles(v, [
         ['edit', 'Tapahtuman nimi', d.name || 'Ei nimeä', () => openRenameSheet()],
-        ['rename', 'Pelaaja', 'Korjaa nimeä tai aloitustasoa', () => openPlayerRenameSheet()],
-        ['tv', 'TV-näkymä', 'Isolle näytölle vaakaan', () => {
-          const url = window.location.origin + window.location.pathname + '?event=' + encodeURIComponent(currentEventId) + '&tv=1' + (LOCAL_MODE ? '&local=1' : '');
-          window.open(url, '_blank', 'noopener');
-        }],
+        device ? null : ['qr', 'Jaa pelaajille', 'QR-koodi ja linkki', () => openShare()],
+        ['tv', 'TV-näkymä', 'Isolle näytölle vaakaan', () => openTV()],
         ['history', 'Historia', `${(d.previousCycles || []).length} päättynyttä kierrosta`, () => openHistorySheet()],
-        closedNow ? ['unlock', 'Avaa tapahtuma', 'Päätetty', () => reopenEvent(), 'warn'] : ['lock', 'Päätä tapahtuma', 'Merkitsee tapahtuman päättyneeksi', () => closeEvent()],
-        ['user', currentPlayerName ? 'Pelaan: ' + esc(currentPlayerName) : 'Pelaan itse', currentPlayerName ? 'Vaihda tai poista nimi' : 'Valitse nimesi, niin saat Peli-näkymän', () => askIdentify()],
-        ['logout', 'Poistu', 'Takaisin etusivulle', () => leaveEvent()]
-      ];
-      if (LOCAL_MODE) tiles.push(['dice', 'Täytä tulokset', 'Testi: satunnaiset tulokset', () => fillRandomResults(), 'warn']);
-      tiles.push(['trash', 'Poista tapahtuma', 'Tältä laitteelta', () => deleteEvent(), 'danger']);
-      const grid = el('div', 'launch');
-      tiles.forEach(([ic, title, sub, fn, cls]) => {
-        const b = el('button', 'launch-btn' + (cls ? ' ' + cls : ''), `<div class="lb-ic">${icon(ic)}</div><div><b>${title}</b><br><span>${esc(sub)}</span></div>`);
-        b.type = 'button'; b.onclick = fn;
-        grid.appendChild(b);
-      });
-      v.appendChild(grid);
+        closedNow
+          ? ['unlock', 'Avaa tapahtuma', d.status === 'closed' ? 'Päätetty · pelaajat voivat taas syöttää' : `Päättyi automaattisesti ${fmtCloseTime(autoAt)}`, () => reopenEvent(), 'warn']
+          : ['lock', 'Päätä tapahtuma', !device && autoAt ? `Pelaajien syöttö lukitaan · muuten ${fmtCloseTime(autoAt)}` : 'Pelaajat eivät voi enää syöttää tuloksia', () => closeEvent()],
+        ['user', currentPlayerName ? 'Pelaan: ' + currentPlayerName : 'Pelaan itse', currentPlayerName ? 'Vaihda tai poista nimi' : 'Valitse nimesi, niin saat Peli-näkymän', () => askIdentify()],
+        ['logout', 'Poistu', 'Takaisin etusivulle', () => leaveEvent()],
+        LOCAL_MODE ? ['dice', 'Täytä tulokset', 'Testi: satunnaiset tulokset', () => fillRandomResults(), 'warn'] : null,
+        ['trash', 'Poista tapahtuma', device ? 'Tältä laitteelta' : 'Pysyvästi kaikilta laitteilta', () => deleteEvent(), 'danger']
+      ]);
     }
 
     // Lähetä verkkoon: kopio verkkoon uusilla koodeilla, laitteen kopio poistetaan, ja tapahtuma avataan verkosta
@@ -2908,115 +2343,56 @@
 
     function openRenameSheet() {
       if (!currentEventData) return;
-      openSheet({
-        title: 'Tapahtuman nimi',
-        render(s) {
-          s.body.innerHTML = `<input id="rnName" class="field" type="text" maxlength="60" enterkeyhint="done" placeholder="Tapahtuman nimi" value="${esc(currentEventData.name || '')}"><div class="hint" id="rnErr"></div>`;
-          const inp = s.body.querySelector('#rnName');
-          const save = async () => {
-            const name = inp.value.trim().slice(0, 60);
-            if (!name) { s.body.querySelector('#rnErr').textContent = 'Anna tapahtumalle nimi.'; return; }
-            if (name === currentEventData.name) { s.close(); return; }
-            sv.disabled = true;
-            try {
-              await withAuthRetry(() => backend.update('events/' + currentEventId, { name }), { write: true });
-              const entry = getEventEntry(currentEventId);
-              if (entry) upsertRecentEvent({ ...entry, name });
-              s.close();
-              showToast('Nimi vaihdettu', { type: 'success' });
-            } catch (e) { sv.disabled = false; notify('Virhe: ' + e.message); }
-          };
-          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-          const row = el('div', 'btn-row');
-          row.appendChild(btn('Peruuta', 'ghost', () => s.close()));
-          const sv = btn('Tallenna', '', save, 'check');
-          row.appendChild(sv);
-          s.foot.appendChild(row);
-          setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
+      openEventNameSheet({
+        name: currentEventData.name || '',
+        save: async (name) => {
+          await withAuthRetry(() => backend.update('events/' + currentEventId, { name }), { write: true });
+          const entry = getEventEntry(currentEventId);
+          if (entry) upsertRecentEvent({ ...entry, name });
         }
       });
     }
 
-    // Pelaajan nimen muokkaus (järjestäjä). preset = valmiiksi valittu nimi.
-    function openPlayerRenameSheet(preset) {
-      if (!currentEventData) return;
+    // Pelaaja-lomake (järjestäjä, Pelaajat-näkymä): nimi ja aloitustaso. Lomake on yhteinen muiden pelimuotojen kanssa
+    // (renderPlayerForm, kisa-ui.js); tallennus käsittelee myös Pelaajat-näkymän tallentamattomat muutokset (pm).
+    function openPlayerRenameSheet(oldName) {
+      if (!currentEventData || !oldName) return;
+      const d0 = currentEventData;
+      const oldLevel = pmLevelOf(d0, oldName);
       openSheet({
-        title: 'Pelaajan nimi ja taso',
-        full: !preset && (currentEventData.playerNames || []).length > 16,
-        state: { name: preset || null },
+        title: 'Pelaaja',
         render(s) {
-          const d = currentEventData;
-          const pending = pm && pmDirty() ? pmAllNames() : null;
-          if (!s.state.name) {
-            s.body.appendChild(el('div', 'muted small', 'Valitse pelaaja, jonka nimeä tai aloitustasoa haluat muokata.'));
-            const lvMap = eventStartLevels(d);
-            const seen = new Set();
-            const group = (label, names) => {
-              if (!names.length) return;
-              s.body.appendChild(el('div', 'group-label', esc(label)));
-              const g = el('div', 'name-grid');
-              names.forEach(n => {
-                const b = el('button', 'name-btn');
-                const lv = pm && Object.prototype.hasOwnProperty.call(pm.levels || {}, n) ? pm.levels[n] : lvMap[n];
-                b.type = 'button'; b.textContent = n + (lv != null ? ` (${levelLabel(lv)})` : '');
-                b.onclick = () => { s.state.name = n; s.refresh(); };
-                g.appendChild(b); seen.add(n);
-              });
-              s.body.appendChild(g);
-            };
-            (d.courts || []).forEach(c => group(`Kenttä ${c.courtNumber}`, c.players || []));
-            group('Muut', (d.playerNames || []).filter(n => !seen.has(n)));
-            if (pending) group('Lisätyt (tallentamatta)', pending.filter(n => !seen.has(n)));
-            return;
-          }
-          const oldName = s.state.name;
-          const oldLevel = pmLevelOf(d, oldName);
-          s.body.innerHTML = `<div class="muted small">Nykyinen nimi: <b>${esc(oldName)}</b></div><label class="label" for="prName">Nimi</label><input id="prName" class="field" type="text" maxlength="30" enterkeyhint="next" placeholder="Uusi nimi"><label class="label" for="prLevel">Aloitustaso</label><input id="prLevel" class="field" type="text" inputmode="decimal" maxlength="10" enterkeyhint="done" placeholder="esim. 7 (tyhjä = ei tasoa)"><div class="hint" id="prErr" style="text-align:left;">Nimi vaihtuu kaikkialle: kentät, erät, sijoitus ja historia. Aloitustaso näkyy Pelaajat-näkymässä nimen vieressä.</div>`;
-          const inp = s.body.querySelector('#prName');
-          const lvInp = s.body.querySelector('#prLevel');
-          inp.value = oldName;
-          lvInp.value = levelLabel(oldLevel);
-          const err = (m) => { const e = s.body.querySelector('#prErr'); e.className = 'hint err'; e.style.textAlign = 'left'; e.textContent = m; };
-          const save = async () => {
-            const newName = inp.value.trim();
-            const newLevel = parseLevel(lvInp.value);
-            if (Number.isNaN(newLevel)) return err(`Taso "${lvInp.value.trim()}" ei ole luku.`);
-            const levelChanged = newLevel !== oldLevel;
-            const ev = currentEventData;
-            const inEvent = (ev.playerNames || []).includes(oldName) || (ev.courts || []).some(c => (c.players || []).includes(oldName));
-            if (newName === oldName) {
-              if (!levelChanged) { s.close(); return; }
-              if (!inEvent) { if (pm) pm.levels[oldName] = newLevel; s.close(); lastRenderSig = null; renderEventView(); showToast(`${oldName}: taso ${levelLabel(newLevel) || 'poistettu'}`); return; }
-              sv.disabled = true;
-              try {
+          renderPlayerForm(s, {
+            name: oldName, level: oldLevel, showLevel: true,
+            hint: 'Nimi vaihtuu kaikkialle: kentät, erät, sijoitus ja historia. Aloitustaso näkyy Pelaajat-näkymässä nimen vieressä.',
+            onSave: async (newName, newLevel) => {
+              const levelChanged = newLevel !== oldLevel;
+              const ev = currentEventData;
+              const inEvent = (ev.playerNames || []).includes(oldName) || (ev.courts || []).some(c => (c.players || []).includes(oldName));
+              const done = (msg, type) => { s.close(); lastRenderSig = null; renderEventView(); showToast(msg, type ? { type } : {}); return null; };
+              if (newName === oldName) {
+                if (!inEvent) { if (pm) pm.levels[oldName] = newLevel; return done(`${oldName}: taso ${levelLabel(newLevel) || 'poistettu'}`); }
                 await withAuthRetry(() => backend.update('events/' + currentEventId, { ['startLevels/' + encKey(oldName)]: newLevel }), { write: true });
-                s.close(); lastRenderSig = null; renderEventView();
-                showToast(newLevel == null ? `${oldName}: taso poistettu` : `${oldName}: taso ${levelLabel(newLevel)}`, { type: 'success' });
-              } catch (e) { sv.disabled = false; err('Virhe: ' + e.message); }
-              return;
-            }
-            const ne = playerNameError(newName);
-            if (ne) return err(ne);
-            const taken = new Set([...(ev.playerNames || []), ...pmAllNames()]);
-            (ev.courts || []).forEach(c => (c.players || []).forEach(p => taken.add(p)));
-            (ev.previousCycles || []).forEach(pc => (pc.courts || []).forEach(c => (c.players || []).forEach(p => taken.add(p))));
-            if (taken.has(newName)) return err(`Nimi "${newName}" on jo käytössä tässä tapahtumassa.`);
-            const fixPm = () => {
-              if (!pm) return;
-              const ren = (g) => g.map(n => n === oldName ? newName : n);
-              pm.groups = pm.groups.map(ren);
-              pm.base = pm.base.map(ren);
-              if (pm.sel === oldName) pm.sel = newName;
-              if (Object.prototype.hasOwnProperty.call(pm.levels, oldName)) { pm.levels[newName] = pm.levels[oldName]; delete pm.levels[oldName]; }
-              if (!inEvent && levelChanged) pm.levels[newName] = newLevel;
-            };
-            if (!inEvent) { fixPm(); s.close(); lastRenderSig = null; renderEventView(); showToast(`${oldName} → ${newName}`); return; }
-            sv.disabled = true;
-            try {
+                return done(newLevel == null ? `${oldName}: taso poistettu` : `${oldName}: taso ${levelLabel(newLevel)}`, 'success');
+              }
+              const taken = new Set([...(ev.playerNames || []), ...pmAllNames()]);
+              (ev.courts || []).forEach(c => (c.players || []).forEach(p => taken.add(p)));
+              (ev.previousCycles || []).forEach(pc => (pc.courts || []).forEach(c => (c.players || []).forEach(p => taken.add(p))));
+              if (taken.has(newName)) return `Nimi "${newName}" on jo käytössä tässä tapahtumassa.`;
+              const fixPm = () => {
+                if (!pm) return;
+                const ren = (g) => g.map(n => n === oldName ? newName : n);
+                pm.groups = pm.groups.map(ren);
+                pm.base = pm.base.map(ren);
+                if (pm.sel === oldName) pm.sel = newName;
+                if (Object.prototype.hasOwnProperty.call(pm.levels, oldName)) { pm.levels[newName] = pm.levels[oldName]; delete pm.levels[oldName]; }
+                if (!inEvent && levelChanged) pm.levels[newName] = newLevel;
+              };
+              if (!inEvent) { fixPm(); return done(`${oldName} → ${newName}`); }
               const fresh = await loadEvent(currentEventId);
-              if (!fresh) throw new Error('Tapahtumaa ei löytynyt.');
-              if (!(fresh.playerNames || []).includes(oldName)) throw new Error('Pelaajaa ei enää löydy.');
-              if ((fresh.playerNames || []).includes(newName)) throw new Error(`Nimi "${newName}" on jo käytössä.`);
+              if (!fresh) return 'Tapahtumaa ei löytynyt.';
+              if (!(fresh.playerNames || []).includes(oldName)) return 'Pelaajaa ei enää löydy.';
+              if ((fresh.playerNames || []).includes(newName)) return `Nimi "${newName}" on jo käytössä.`;
               const fields = renamePlayerFields(fresh, oldName, newName);
               if (levelChanged) {
                 const m = decodeMap(fields.startLevels || fresh.startLevels);
@@ -3030,56 +2406,9 @@
                 const entry = getEventEntry(currentEventId);
                 if (entry) upsertRecentEvent({ ...entry, myPlayerName: newName });
               }
-              s.close();
-              lastRenderSig = null;
-              renderEventView();
-              showToast(`Nimi vaihdettu: ${newName}`, { type: 'success' });
-            } catch (e) { sv.disabled = false; err('Virhe: ' + e.message); }
-          };
-          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lvInp.focus(); } });
-          lvInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-          const row = el('div', 'btn-row');
-          row.appendChild(btn(preset ? 'Peruuta' : 'Takaisin', 'ghost', () => { if (preset) s.close(); else { s.state.name = null; s.refresh(); } }));
-          const sv = btn('Tallenna', '', save, 'check');
-          row.appendChild(sv);
-          s.foot.appendChild(row);
-          setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
-        }
-      });
-    }
-
-    function openShareSheet() {
-      if (!currentEventData) return;
-      const playerCode = currentEventData.playerCode || currentEventId;
-      const url = `${location.origin}${location.pathname}?event=${encodeURIComponent(playerCode)}${LOCAL_MODE ? '&local=1' : ''}`;
-      openSheet({
-        title: currentRole === 'organizer' ? 'Jaa pelaajille' : 'Jaa tapahtuma',
-        render(s) {
-          const qrBox = el('div', 'qr-box');
-          if (typeof qrcode === 'function') {
-            try { const qr = qrcode(0, 'M'); qr.addData(url); qr.make(); qrBox.innerHTML = qr.createImgTag(6, 0); } catch (e) {}
-          }
-          s.body.appendChild(qrBox);
-          s.body.appendChild(el('div', 'center', `<div class="label">Pelaajakoodi</div><div class="cv" style="font-family:ui-monospace,monospace;font-size:2rem;font-weight:900;letter-spacing:.2em;">${esc(playerCode)}</div>`));
-          s.body.appendChild(el('div', 'url-box', esc(url)));
-          const row = el('div', 'btn-row');
-          row.appendChild(btn('Kopioi koodi', 'ghost', () => copyText(playerCode, 'Pelaajakoodi kopioitu'), 'copy'));
-          row.appendChild(btn('Kopioi linkki', '', () => copyText(url, 'Linkki kopioitu'), 'share'));
-          s.foot.appendChild(row);
-        }
-      });
-    }
-
-    function openOrgCodeSheet(orgCode) {
-      openSheet({
-        title: 'Järjestäjäkoodi',
-        render(s) {
-          s.body.appendChild(el('div', 'code-box org center', `<div class="label">Järjestäjäkoodi</div><div class="cv" style="font-size:2rem;">${esc(orgCode)}</div>`));
-          s.body.appendChild(el('p', 'info-text', 'Hallintalinkki avaa tapahtuman suoraan järjestäjänä toisella laitteella. Älä jaa sitä pelaajille.'));
-          const row = el('div', 'btn-row');
-          row.appendChild(btn('Kopioi koodi', 'ghost', () => copyText(orgCode, 'Järjestäjäkoodi kopioitu'), 'copy'));
-          row.appendChild(btn('Hallintalinkki', '', () => copyText(adminLink(orgCode), 'Hallintalinkki kopioitu'), 'key'));
-          s.foot.appendChild(row);
+              return done(`Nimi vaihdettu: ${newName}`, 'success');
+            }
+          });
         }
       });
     }
@@ -3314,47 +2643,6 @@
     // ============================================================
     // ASETUKSET
     // ============================================================
-    function openSettings() {
-      openSheet({
-        title: 'Asetukset',
-        render(s) {
-          const theme = getThemeSetting();
-          s.body.innerHTML = `<div class="label">Teema</div>
-            <div class="radio-seg">${[['auto', 'Auto'], ['light', 'Vaalea'], ['dark', 'Tumma']].map(([val, l]) => `<label><input type="radio" name="uiTheme" value="${val}" ${theme === val ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-            <div class="label">Zoom</div>
-            <div class="size-ctl"><button class="step" type="button" id="szM" aria-label="Pienempi">${icon('minus')}</button><div class="v" id="szV"></div><button class="step" type="button" id="szP" aria-label="Suurempi">${icon('plus')}</button></div>`;
-          const upd = () => { s.body.querySelector('#szV').textContent = (uiScaleAdjust > 0 ? '+' : '') + uiScaleAdjust + ' %'; s.body.querySelector('#szM').disabled = uiScaleAdjust <= UI_ZOOM_MIN; s.body.querySelector('#szP').disabled = uiScaleAdjust >= UI_ZOOM_MAX; };
-          s.body.querySelectorAll('input[name="uiTheme"]').forEach(r => { r.onchange = () => { if (r.checked) applyTheme(r.value); }; });
-          s.body.querySelector('#szM').onclick = () => { applyUiScale(uiScaleAdjust - 5); upd(); lastRenderSig = null; renderCurrent(); };
-          s.body.querySelector('#szP').onclick = () => { applyUiScale(uiScaleAdjust + 5); upd(); lastRenderSig = null; renderCurrent(); };
-          upd();
-          if (LOCAL_MODE) {
-            s.body.appendChild(el('div', 'label', 'Testityökalut (paikallinen tila)'));
-            s.body.appendChild(btn('Tyhjennä paikallinen data', 'danger-ghost', async () => {
-              if (!(await askConfirm('Tyhjennetäänkö kaikki paikallinen testidata?', { ok: 'Tyhjennä', danger: true }))) return;
-              backend._reset();
-              try { sessionStorage.removeItem('APP_events'); } catch (e) {}
-              window.location.href = window.location.pathname + '?local=1';
-            }, 'trash'));
-          }
-          const ver = el('button', 'btn sm ghost', `Versio ${APP_VERSION}${LOCAL_MODE ? ' · paikallinen' : ''} · lataa uudelleen`);
-          ver.type = 'button'; ver.style.alignSelf = 'center';
-          ver.onclick = () => { s.close(); updateApp(); };
-          s.foot.appendChild(ver);
-        }
-      });
-    }
-
-    async function updateApp() {
-      if (!(await askConfirm('Lataa sovellus uudelleen? Tallentamattomat muutokset menetetään.', { ok: 'Lataa uudelleen' }))) return;
-      try {
-        if ('caches' in window) {
-          const names = await caches.keys();
-          await Promise.all(names.map(n => caches.delete(n)));
-        }
-      } catch (e) {}
-      location.reload();
-    }
     function moveBadge(courtNum, nc, tv) {
       if (nc === undefined || nc === null) return tv ? '<span class="tv-same">–</span>' : '<span class="mv-stay">–</span>';
       const cls = nc < courtNum ? 'up' : (nc > courtNum ? 'down' : 'stay');
@@ -3521,7 +2809,7 @@
         }
       };
       $('btnSettingsTop').onclick = () => openSettings();
-      $('btnShareTop').onclick = () => openShareSheet();
+      $('btnShareTop').onclick = () => openShare();
       $('btnRefreshTop').onclick = () => refreshEvent();
     }
 
@@ -3597,11 +2885,7 @@
           '</div>';
         return;
       }
-      try {
-        const num = parseFloat(localStorage.getItem('APP_ui_zoom') || '0');
-        if (!isNaN(num)) applyUiScale(num);
-      } catch (e) {}
-      updateThemeColorMeta();
+      initUiPrefs();
       attachShellHandlers();
       initViewportHelpers();
       initConnection();
