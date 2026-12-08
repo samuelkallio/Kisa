@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.5.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.6.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1195,7 +1195,7 @@
       return { update: { ['games/' + mxRounds(ev).length]: Object.assign({}, r.round, { startedAt: t }), engine: r.engine, roundStartedAt: t } };
     }
 
-    // ---------- Järjestäjän Pelaajat-näkymä (5.5.0) ----------
+    // ---------- Järjestäjän Pelaajat-näkymä (5.6.0) ----------
     // Pelaajan paikka kierroksella: { c, team: 't1' | 't2', i } ottelussa, { sit: j } tauolla tai null.
     function mxSlotOf(round, name) {
       if (!round) return null;

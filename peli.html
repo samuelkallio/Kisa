@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.5.0
+  3 Erää – americano, mexicano ja kunkku (peli.html). Versio: 5.6.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -11,6 +11,7 @@
   5.5.0: hallinta ja käyttö kuten Kisassa: yhteiset tyylit ja ikkunat (kisa-ui.css, kisa-ui.js), QR-koodi ja asetukset
   yläpalkissa, välilehdet Peli · Kierros · Sijoitus · Minä (järjestäjä: Kierros · Sijoitus · Pelaajat · Hallinta),
   Pelaajat-näkymä (nimi, aloitustaso, paikkojen vaihto kierroksella, pois peleistä, usean lisäys), Hallinnan ruudukko.
+  5.6.0: tuloksen syöttö samalla −/arvo/+ -syötöllä kuin Kisassa (joukkuekortit, VASTAAN, tyhjä = –).
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -34,7 +35,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.5.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.6.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -53,9 +54,6 @@
     td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
     th:nth-child(2), td:nth-child(2) { text-align: left; }
     tr.me td { background: var(--primary-soft); font-weight: 700; }
-    .rstepper { display: flex; align-items: center; gap: 8px; }
-    .rstepper button { width: 48px; height: 48px; border-radius: 12px; border: 0; background: var(--surface-2); font-size: 1.4rem; font-weight: 800; cursor: pointer; }
-    .rstepper input { width: 72px; text-align: center; font-size: 1.4rem; font-weight: 800; min-height: 48px; border: 1.5px solid var(--border-strong); border-radius: 12px; background: var(--surface); }
     .tag { font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); }
     .warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 8px 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
     .warntext { color: var(--warn); font-weight: 800; }
@@ -111,13 +109,13 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.5.0"></script>
-  <script src="kisa-core.js?v=5.5.0"></script>
-  <script src="americano.js?v=5.5.0"></script>
-  <script src="kisa-ui.js?v=5.5.0"></script>
+  <script src="qrcode.js?v=5.6.0"></script>
+  <script src="kisa-core.js?v=5.6.0"></script>
+  <script src="americano.js?v=5.6.0"></script>
+  <script src="kisa-ui.js?v=5.6.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.5.0';
+    const PELI_VERSION = '5.6.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -397,22 +395,34 @@
           });
           sh.appendChild(g);
         } else {
+          // Sama −/arvo/+ -syöttö kuin Kisassa (scoreTeamHtml, kisa-ui.js). Tyhjä = ei vielä syötetty.
           const total = s.pointsMode === 'total' ? s.winningScore : 0;
-          const start = info ? [info.a, info.b] : (total ? [Math.ceil(total / 2), Math.floor(total / 2)] : [0, 0]);
-          const inputs = [];
-          [0, 1].forEach(i => {
-            const t = i === 0 ? mt.t1 : mt.t2;
-            const box = document.createElement('div'); box.className = 'row between';
-            box.innerHTML = `<div class="team">${teamStrPlain(t)}</div><div class="rstepper"><button type="button" data-d="-1" aria-label="Vähennä">−</button><input type="number" inputmode="numeric" min="0" max="99" value="${start[i]}" aria-label="Pisteet"><button type="button" data-d="1" aria-label="Lisää">+</button></div>`;
-            const inp = box.querySelector('input');
-            inputs[i] = inp;
+          const max = total || 99;
+          const start = info && !skipped ? [info.a, info.b] : ['', ''];
+          const mine = [mt.t1, mt.t2].map(t => !!me && t.includes(me));
+          const tag = isCompact() ? 'Sinä' : 'Sinun joukkueesi';
+          const box = document.createElement('div'); box.className = 'col score-entry';
+          box.innerHTML = `${scoreTeamHtml(mt.t1, start[0], { mine: mine[0], tag: mine[0] ? tag : '', max })}
+            <div class="score-vs">VASTAAN</div>
+            ${scoreTeamHtml(mt.t2, start[1], { mine: mine[1], tag: mine[1] ? tag : '', max })}`;
+          const inputs = [...box.querySelectorAll('input.score-in')];
+          bindScoreSteppers(box, max);
+          sh.appendChild(box);
+          const sb = document.createElement('button'); sb.className = 'btn big'; sb.type = 'button';
+          const base = info && !skipped ? 'Tallenna muutos' : 'Tallenna tulos';
+          const upd = () => {
+            const a = inputs[0].value, b = inputs[1].value, filled = a !== '' && b !== '';
+            sb.innerHTML = `${icon('check')}<span>${base}${filled ? ` ${esc(a)}–${esc(b)}` : ''}</span>`;
+            sb.disabled = !filled;
+          };
+          inputs.forEach((inp, i) => {
             // Yhteispistemuodossa toinen tulos täyttyy automaattisesti (summa = tavoite)
-            const sync = () => { if (total) { const v = Math.max(0, Math.min(total, parseInt(inp.value, 10) || 0)); inp.value = v; inputs[1 - i].value = total - v; } };
-            box.querySelectorAll('button').forEach(b => { b.onclick = () => { inp.value = Math.max(0, Math.min(99, (parseInt(inp.value, 10) || 0) + Number(b.dataset.d))); sync(); err.textContent = ''; }; });
-            inp.addEventListener('input', () => { sync(); err.textContent = ''; });
-            sh.appendChild(box);
+            inp.addEventListener('input', () => {
+              if (total && inp.value !== '') { const v = Math.max(0, Math.min(total, parseInt(inp.value, 10) || 0)); inp.value = v; inputs[1 - i].value = total - v; }
+              err.textContent = ''; upd();
+            });
           });
-          const sb = document.createElement('button'); sb.className = 'btn'; sb.type = 'button'; sb.textContent = 'Tallenna tulos';
+          upd();
           sb.onclick = () => save({ team1Score: parseInt(inputs[0].value, 10), team2Score: parseInt(inputs[1].value, 10) });
           sh.appendChild(sb);
         }

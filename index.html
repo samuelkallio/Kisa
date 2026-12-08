@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.5.0
+  Versio: 5.6.0
+
+  v5.6: Pisteiden −/arvo/+ -syöttö yhteiseksi (kisa-ui.js: scoreStepperHtml, scoreTeamHtml) ja käyttöön myös
+        americanon, mexicanon ja kunkun tulosikkunassa.
 
   v5.5: Hallinta yhtenäiseksi kaikissa pelimuodoissa. Yhteiset tyylit ja ikkunat tiedostoissa kisa-ui.css ja
         kisa-ui.js (Jaa pelaajille, järjestäjäkoodi, tapahtuman nimi, asetukset, Pelaaja-lomake, Hallinnan ruudut).
@@ -138,7 +141,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.5.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.6.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -178,14 +181,8 @@
     .team .t-tag { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--primary); }
     .team .t-score { font-size: 2.6rem; font-weight: 900; font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: right; line-height: 1; }
     .vs { text-align: center; font-size: 0.72rem; font-weight: 800; color: var(--text-faint); letter-spacing: .12em; flex: 0 0 auto; margin: -2px 0; }
-    .stepper { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
     .team.mine .step { background: var(--surface); }
-    .score-in {
-      width: 64px; height: 56px; border-radius: 14px; border: 2px solid var(--border-strong); background: var(--surface); text-align: center;
-      font-size: 1.9rem; font-weight: 900; font-variant-numeric: tabular-nums; padding: 0; -moz-appearance: textfield; outline: none;
-    }
-    .score-in:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-    .score-in::-webkit-outer-spin-button, .score-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    /* .stepper ja .score-in: kisa-ui.css (yhteinen kaikille pelimuodoille) */
     .rest-line { font-size: 0.85rem; color: var(--text-muted); text-align: center; flex: 0 0 auto; }
 
     .summary-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; flex: 1 0 auto; min-height: 0; }
@@ -240,8 +237,6 @@
       .view { padding: 8px 12px; gap: 8px; }
       .team .t-score { font-size: 2.1rem; }
       .btn.big { min-height: 52px; }
-      .step { width: 44px; height: 44px; }
-      .score-in { height: 50px; width: 58px; font-size: 1.6rem; }
     }
 
     /* ===== TV-tila (runko ja sarakkeet: createTVShell kisa-core.js:ssä) ===== */
@@ -303,12 +298,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.5.0"></script>
+  <script src="qrcode.js?v=5.6.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.5.0"></script>
-  <script src="americano.js?v=5.5.0"></script>
-  <script src="kisa-ui.js?v=5.5.0"></script>
+  <script src="kisa-core.js?v=5.6.0"></script>
+  <script src="americano.js?v=5.6.0"></script>
+  <script src="kisa-ui.js?v=5.6.0"></script>
 
   <script type="module">
     // ============================================================
@@ -316,7 +311,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.5.0';
+    const APP_VERSION = '5.6.0';
 
 
 
@@ -1268,11 +1263,7 @@
     function teamEditor(team, mine, k, v, tag) {
       return `<div class="team${mine ? ' mine' : ''}">
         <div class="t-names">${tag ? `<span class="t-tag">${tag}</span>` : ''}${(team || []).map(p => `<b>${esc(p)}</b>`).join('')}</div>
-        <div class="stepper">
-          <button type="button" class="step" data-step="-1" aria-label="Vähennä pistettä">${icon('minus')}</button>
-          <input class="score-in" type="number" min="0" max="99" inputmode="numeric" placeholder="–" value="${esc(v)}" data-draft="${k}" aria-label="Pisteet: ${esc((team || []).join(' ja '))}">
-          <button type="button" class="step" data-step="1" aria-label="Lisää piste">${icon('plus')}</button>
-        </div>
+        ${scoreStepperHtml(v, { draft: k, label: (team || []).join(' ja ') })}
       </div>`;
     }
     function teamResult(team, mine, score, won, tag) {
@@ -1300,15 +1291,7 @@
       wrap.innerHTML = `${teamEditor(pair.team1, me1, k1, v1, me1 ? tag : '')}
         <div class="vs">VASTAAN</div>
         ${teamEditor(pair.team2, me2, k2, v2, me2 ? tag : '')}`;
-      wrap.querySelectorAll('.step').forEach(b => {
-        b.onclick = () => {
-          const inp = b.parentNode.querySelector('input');
-          const cur = parseInt(inp.value);
-          const nv = Math.max(0, Math.min(99, (isNaN(cur) ? 0 : cur) + parseInt(b.dataset.step)));
-          inp.value = String(nv);
-          inp.dispatchEvent(new Event('input', { bubbles: true }));
-        };
-      });
+      bindScoreSteppers(wrap);
       return wrap;
     }
 

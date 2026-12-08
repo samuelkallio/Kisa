@@ -373,3 +373,27 @@ textarea.field { resize: none; line-height: 1.45; }
 .pm-court .pm-sub { font-size: 0.7rem; font-weight: 700; color: var(--text-muted); }
 .pm-court.side { border-style: dashed; background: transparent; }
 .pchip.off { text-decoration: line-through; opacity: .7; }
+
+/* Pisteiden syöttö −/arvo/+ (5.6.0, kaikki pelimuodot: scoreStepperHtml, scoreTeamHtml kisa-ui.js:ssä) */
+.stepper { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.score-in {
+  width: 64px; height: 56px; border-radius: 14px; border: 2px solid var(--border-strong); background: var(--surface); text-align: center;
+  font-size: 1.9rem; font-weight: 900; font-variant-numeric: tabular-nums; padding: 0; -moz-appearance: textfield; appearance: textfield; outline: none;
+}
+.score-in:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.score-in::-webkit-outer-spin-button, .score-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.score-team {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; min-height: 92px;
+  border-radius: var(--radius); background: var(--surface); border: 1.5px solid var(--border);
+}
+.score-team.mine { border-color: var(--primary); background: var(--primary-soft); }
+.score-team.mine .step { background: var(--surface); }
+.score-team .t-names { flex: 1 1 0; min-width: auto; max-width: 100%; display: flex; flex-direction: column; gap: 1px; }
+.score-team .t-names b { font-size: 1.15rem; font-weight: 800; line-height: 1.2; overflow-wrap: break-word; }
+.score-team .t-tag { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--primary); }
+.score-team .stepper { margin-left: auto; }
+.score-vs { text-align: center; font-size: 0.72rem; font-weight: 800; color: var(--text-faint); letter-spacing: .12em; margin: -2px 0; }
+@media (max-height: 640px) {
+  .step { width: 44px; height: 44px; }
+  .score-in { height: 50px; width: 58px; font-size: 1.6rem; }
+}
