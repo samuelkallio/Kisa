@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.3.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.4.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1859,4 +1859,244 @@ function showRoundPopup(info, o = {}) {
   if (!o.tv) { try { wrap.querySelector('.rp-ok').focus({ preventScroll: true }); } catch (_) {} }
   try { if (!o.tv && navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (_) {}
   return close;
+}
+
+// ---------- TV-näkymän runko (5.4.0), yhteinen Kisalle ja peli.html:lle ----------
+// Matala ylätunniste (nimi, tila, QR), alla kaksi saraketta: vasemmalla kentät, oikealla sijoitus. Sarakkeiden
+// välistä jakoa voi vetää ja kumman tahansa voi piilottaa; valinnat muistetaan tällä laitteella (localStorage).
+// Kummankin sarakkeen sisältö skaalataan suurimpaan fonttiin, jolla kaikki mahtuu näkyviin (fitPane).
+const TV_LAYOUT_KEY = 'APP_tvLayout';
+const TV_SPLIT_MIN = 0.15, TV_SPLIT_MAX = 0.85, TV_SPLIT_DEFAULT = 0.45;
+
+function tvLoadLayout() {
+  let c = {};
+  try { c = JSON.parse(localStorage.getItem(TV_LAYOUT_KEY) || '{}') || {}; } catch (e) { c = {}; }
+  const split = Number(c.split);
+  return {
+    split: split >= TV_SPLIT_MIN && split <= TV_SPLIT_MAX ? split : TV_SPLIT_DEFAULT,
+    hideLeft: c.hideLeft === true && c.hideRight !== true,
+    hideRight: c.hideRight === true
+  };
+}
+
+function tvInjectStyle() {
+  if (document.getElementById('tvxStyle')) return;
+  const st = document.createElement('style');
+  st.id = 'tvxStyle';
+  st.textContent = `
+    .tvx { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 1vh; padding: 1vh 1.2vw 1.2vh; background: #0a0a0f; color: #fff; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; --qr: clamp(84px, min(12vh, 24vw), 180px); }
+    .tvx-top { flex: 0 0 auto; display: flex; align-items: center; gap: 1.2vw; min-height: calc(var(--qr) * 0.6); padding-bottom: 0.8vh; border-bottom: 2px solid #2a2a3a; }
+    .tvx-qr { flex: 0 0 auto; display: flex; align-items: center; gap: 0.8vw; }
+    .tvx-qr:empty { display: none; }
+    .tvx-qr img { display: block; width: var(--qr); height: var(--qr); background: #fff; padding: calc(var(--qr) * 0.04); border-radius: 6px; object-fit: contain; image-rendering: pixelated; box-sizing: border-box; }
+    .tvx-join { font-size: calc(var(--qr) * 0.15); color: #aab1c2; line-height: 1.25; white-space: nowrap; }
+    .tvx-join b { display: block; color: #fff; font-size: 1.45em; letter-spacing: 0.08em; }
+    .tvx-info { flex: 1; min-width: 0; }
+    .tvx-title { margin: 0; font-size: calc(var(--qr) * 0.34); font-weight: 800; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; }
+    .tvx-status { font-size: calc(var(--qr) * 0.2); color: #aab1c2; margin-top: 0.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvx-status strong { color: #9aa6ff; }
+    .tvx-ctl { position: absolute; top: 1vh; right: 1vw; display: flex; gap: 0.6vh; z-index: 6; transition: opacity .2s; }
+    .tvx-ctl button { margin: 0; min-height: 36px; min-width: 36px; padding: 0.6vh 1.2vh; font: inherit; font-size: clamp(13px, 1.8vh, 24px); font-weight: 700; background: #1f232e; color: #fff; border: 1px solid #3a4050; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.5em; }
+    .tvx-ctl button:hover { background: #2c3242; }
+    .tvx-ctl button.off { color: #7d8496; text-decoration: line-through; background: #14171f; }
+    .tvx-ctl button .ic { width: 1.2em; height: 1.2em; }
+    body.tv-idle .tvx-ctl { opacity: 0; pointer-events: none; }
+    body.tv-idle .tvx { cursor: none; }
+    .tvx-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, var(--l, 1fr)) auto minmax(0, var(--r, 1fr)); }
+    .tvx-body.only-left, .tvx-body.only-right { grid-template-columns: minmax(0, 1fr); }
+    .tvx-body.only-left .tvx-split, .tvx-body.only-left .tvx-pane.right,
+    .tvx-body.only-right .tvx-split, .tvx-body.only-right .tvx-pane.left { display: none; }
+    .tvx-split { width: clamp(12px, 1.6vh, 26px); cursor: col-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
+    .tvx-split i { display: block; width: 3px; height: 100%; border-radius: 3px; background: #22283a; transition: background .2s, width .2s; }
+    .tvx-split:hover i, .tvx-split.drag i { background: #7d8bff; width: 5px; }
+    body:not(.tv-idle) .tvx-split i { background: #2f3854; }
+    .tvx-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0.6vh; }
+    .tvx-ph { flex: 0 0 auto; display: flex; justify-content: space-between; gap: 1em; font-size: clamp(12px, 1.9vh, 28px); font-weight: 800; color: #9aa6ff; text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; }
+    .tvx-ph span:last-child { color: #aab1c2; }
+    .tvx-pc { flex: 1; min-height: 0; overflow: hidden; line-height: 1.25; }
+    .tvx-flash { position: absolute; left: 50%; bottom: 3vh; transform: translate(-50%, 20px); background: #4a5df9; color: #fff; font-size: 3vh; font-weight: 800; padding: 1.4vh 2.4vw; border-radius: 1.6vh; box-shadow: 0 1vh 4vh rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.3s, transform 0.3s; z-index: 7; max-width: 90vw; text-align: center; pointer-events: none; }
+    .tvx-flash.show { opacity: 1; transform: translate(-50%, 0); }
+    /* Sisältö: kaikki mitat em-yksiköissä, jotta fitPane voi skaalata koko sarakkeen yhdellä fonttikoolla */
+    .tvx-grid { display: grid; gap: 0.45em; grid-template-columns: repeat(var(--c, 1), minmax(0, 1fr)); align-content: start; align-items: start; }
+    .tvk { background: #171a22; border-radius: 0.45em; padding: 0.3em 0.5em 0.35em; border-left: 0.28em solid #7d8bff; min-width: 0; }
+    .tvk.done { border-left-color: #3aa564; }
+    .tvk.rest { border-left-color: #fbd38d; }
+    .tvk-h { font-size: 0.72em; font-weight: 800; color: #aab1c2; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvk-t { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5em; font-weight: 700; }
+    .tvk-t .fx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvk-t b { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+    .tvk-t.w { color: #7ee2a0; }
+    .tvk-r { margin-top: 0.25em; padding: 0.15em 0.35em; border-radius: 0.35em; background: #1f232e; }
+    .tvk-r.done { background: #16351f; }
+    .tvk-r.pending { background: #2a2410; box-shadow: inset 0 0 0 0.1em #ffd27a; }
+    .tvk-r .tvk-t { font-weight: 600; }
+    .tvk-r .tvk-t.w { font-weight: 800; }
+    .tvk-rl { font-size: 0.66em; color: #aab1c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvk-sit { grid-column: 1 / -1; background: #33270e; color: #ffc864; border-radius: 0.45em; padding: 0.3em 0.6em; font-weight: 700; }
+    .tvs-col { background: #171a22; border-radius: 0.4em; padding: 0.15em 0.4em; min-width: 0; }
+    .tvx-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 1em; }
+    .tvx-t th { text-align: left; color: #aab1c2; padding: 0.15em 0.3em; font-variant-numeric: normal; border-bottom: 1px solid #2a2f3c; font-size: 0.66em; font-weight: 700; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+    .tvx-t td { text-align: left; font-size: 1em; padding: 0.1em 0.3em; border-bottom: 1px solid #232836; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvx-t .n { text-align: right; font-variant-numeric: tabular-nums; }
+    .tvx-t .m { text-align: center; }
+    .tvx-crown { font-weight: 800; color: #ffd27a; margin-bottom: 0.3em; grid-column: 1 / -1; }`;
+  document.head.appendChild(st);
+}
+
+// Etsii suurimman fonttikoon (px), jolla sisältö mahtuu elementtiin: korkeus ei ylity eikä yksikään .fx-solu
+// (nimet) katkea. layouts = sarakemäärävaihtoehdot; build(cols) palauttaa HTML:n. Paras = suurin fontti, tasan
+// pienempi sarakemäärä. Palauttaa { cols, font }.
+function tvFitPane(pc, build, layouts, o = {}) {
+  const H = pc.clientHeight, W = pc.clientWidth;
+  if (H < 20 || W < 20) { pc.innerHTML = build(layouts[0]); return { cols: layouts[0], font: 0 }; }
+  const minF = o.min || 9;
+  const maxF = Math.max(minF, Math.min(o.max || Infinity, H / 2.2, window.innerHeight * 0.1));
+  const fits = () => {
+    if (pc.scrollHeight > H + 1 || pc.scrollWidth > W + 1) return false;
+    const fx = pc.querySelectorAll('.fx');
+    for (let i = 0; i < fx.length; i++) if (fx[i].scrollWidth > fx[i].clientWidth + 1) return false;
+    return true;
+  };
+  let best = null;
+  for (const cols of layouts) {
+    pc.innerHTML = build(cols);
+    let lo = minF, hi = maxF;
+    pc.style.fontSize = lo + 'px';
+    if (!fits()) { if (!best) best = { cols, font: minF }; continue; }
+    for (let k = 0; k < 9 && hi - lo > 0.5; k++) {
+      const mid = (lo + hi) / 2;
+      pc.style.fontSize = mid + 'px';
+      if (fits()) lo = mid; else hi = mid;
+    }
+    if (!best || lo > best.font * 1.04) best = { cols, font: lo };
+  }
+  pc.innerHTML = build(best.cols);
+  pc.style.fontSize = Math.floor(best.font * 10) / 10 + 'px';
+  return best;
+}
+
+// host = tyhjä elementti. opts: { leftName, rightName, onClose }. Palauttaa ohjausolion.
+function createTVShell(host, opts = {}) {
+  tvInjectStyle();
+  const cfg = tvLoadLayout();
+  const ic = (p) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const leftName = opts.leftName || 'Kentät', rightName = opts.rightName || 'Sijoitus';
+  host.innerHTML = `<div class="tvx">
+    <div class="tvx-top"><div class="tvx-qr"></div><div class="tvx-info"><h1 class="tvx-title"></h1><div class="tvx-status"></div></div></div>
+    <div class="tvx-ctl">
+      <button type="button" data-a="left" title="Näytä tai piilota ${leftName.toLowerCase()}">${ic('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><path d="M3 4h9v16H3z" fill="currentColor" opacity=".35"/>')}${esc(leftName)}</button>
+      <button type="button" data-a="right" title="Näytä tai piilota ${rightName.toLowerCase()}">${ic('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><path d="M12 4h9v16h-9z" fill="currentColor" opacity=".35"/>')}${esc(rightName)}</button>
+      <button type="button" data-a="fs" title="Koko näyttö (F)">${ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>')}Kokonäyttö</button>
+      <button type="button" data-a="close" title="Sulje TV-näkymä" aria-label="Sulje TV-näkymä">${ic('<path d="M6 6l12 12M18 6L6 18"/>')}</button>
+    </div>
+    <div class="tvx-body">
+      <section class="tvx-pane left"><div class="tvx-ph"><span class="pt"></span><span class="pi"></span></div><div class="tvx-pc"></div></section>
+      <div class="tvx-split" role="separator" aria-orientation="vertical" title="Vedä: sarakkeiden leveys · tuplaklikkaus: palauta"><i></i></div>
+      <section class="tvx-pane right"><div class="tvx-ph"><span class="pt"></span><span class="pi"></span></div><div class="tvx-pc"></div></section>
+    </div>
+    <div class="tvx-flash" role="status"></div>
+  </div>`;
+  const q = (s) => host.querySelector(s);
+  const body = q('.tvx-body'), split = q('.tvx-split');
+  const panes = {};
+  ['left', 'right'].forEach(side => {
+    const p = q('.tvx-pane.' + side);
+    panes[side] = { el: p, pt: p.querySelector('.pt'), pi: p.querySelector('.pi'), pc: p.querySelector('.tvx-pc'), spec: null };
+  });
+  const save = () => { try { localStorage.setItem(TV_LAYOUT_KEY, JSON.stringify(cfg)); } catch (e) {} };
+  function applyLayout() {
+    body.classList.toggle('only-left', cfg.hideRight);
+    body.classList.toggle('only-right', cfg.hideLeft);
+    body.style.setProperty('--l', cfg.split + 'fr');
+    body.style.setProperty('--r', (1 - cfg.split) + 'fr');
+    q('[data-a="left"]').classList.toggle('off', cfg.hideLeft);
+    q('[data-a="right"]').classList.toggle('off', cfg.hideRight);
+  }
+  function fitSide(side) {
+    const p = panes[side];
+    if (!p.spec || (side === 'left' ? cfg.hideLeft : cfg.hideRight)) return;
+    tvFitPane(p.pc, p.spec.build, p.spec.layouts || [1], p.spec);
+  }
+  function fitAll() { fitSide('left'); fitSide('right'); }
+  // Piilotus: toinen sarake jää aina näkyviin (piilotetun painike palauttaa sen)
+  function toggle(side) {
+    if (side === 'left') { if (!cfg.hideLeft && cfg.hideRight) cfg.hideRight = false; cfg.hideLeft = !cfg.hideLeft; }
+    else { if (!cfg.hideRight && cfg.hideLeft) cfg.hideLeft = false; cfg.hideRight = !cfg.hideRight; }
+    applyLayout(); save(); fitAll();
+  }
+  q('[data-a="left"]').onclick = () => toggle('left');
+  q('[data-a="right"]').onclick = () => toggle('right');
+  q('[data-a="fs"]').onclick = () => {
+    if (document.fullscreenElement) { if (document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  };
+  q('[data-a="close"]').onclick = () => { if (opts.onClose) opts.onClose(); };
+  // Jaon vetäminen (hiiri ja kosketus)
+  let drag = null, raf = 0;
+  split.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    drag = { id: e.pointerId };
+    split.classList.add('drag');
+    try { split.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  split.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const r = body.getBoundingClientRect();
+    cfg.split = Math.min(TV_SPLIT_MAX, Math.max(TV_SPLIT_MIN, (e.clientX - r.left) / Math.max(1, r.width)));
+    applyLayout();
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; fitAll(); });
+  });
+  const end = () => { if (!drag) return; drag = null; split.classList.remove('drag'); save(); fitAll(); };
+  split.addEventListener('pointerup', end);
+  split.addEventListener('pointercancel', end);
+  split.addEventListener('dblclick', () => { cfg.split = TV_SPLIT_DEFAULT; applyLayout(); save(); fitAll(); });
+  document.addEventListener('keydown', (e) => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) q('[data-a="fs"]').click(); });
+  let rt = null;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fitAll, 120); });
+  applyLayout();
+  let flashT = null;
+  return {
+    header({ title, status, qr }) {
+      q('.tvx-title').textContent = title || '';
+      q('.tvx-status').innerHTML = status || '';
+      if (qr !== undefined && q('.tvx-qr').innerHTML !== qr) q('.tvx-qr').innerHTML = qr;
+    },
+    // spec: { title, info, build(cols) => html, layouts: [1, 2, ...], max?: px }
+    pane(side, spec) {
+      const p = panes[side];
+      p.pt.textContent = spec.title || '';
+      p.pi.textContent = spec.info || '';
+      p.spec = spec;
+      fitSide(side);
+    },
+    fit: fitAll,
+    flash(html, ms = 8000) {
+      const el = q('.tvx-flash');
+      el.innerHTML = html; el.classList.add('show');
+      clearTimeout(flashT); flashT = setTimeout(() => el.classList.remove('show'), ms);
+    },
+    layout: () => Object.assign({}, cfg)
+  };
+}
+
+// QR-koodi ja liittymiskoodi TV:n ylätunnisteeseen. Tyhjä merkkijono, jos QR ei ole käytettävissä.
+function tvQrHtml(url, code) {
+  if (typeof qrcode !== 'function' || !url) return '';
+  try {
+    const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+    return qr.createImgTag(6, 0) + (code ? `<div class="tvx-join">Liity<b>${esc(code)}</b></div>` : '');
+  } catch (e) { return ''; }
+}
+
+// Sijoitustaulukon palstat: rivit jaetaan tasaisesti cols palstaan, jokaisessa oma otsikkorivi.
+function tvStandCols(rows, cols, head, rowHtml, before = '') {
+  const per = Math.max(1, Math.ceil(rows.length / cols));
+  let h = `<div class="tvx-grid" style="--c:${cols};gap:0.3em 0.8em">${before}`;
+  for (let c = 0; c < cols; c++) {
+    const part = rows.slice(c * per, (c + 1) * per);
+    if (!part.length && c > 0) break;
+    h += `<div class="tvs-col"><table class="tvx-t">${head}<tbody>${part.map((r, k) => rowHtml(r, c * per + k, k)).join('')}</tbody></table></div>`;
+  }
+  return h + '</div>';
 }
