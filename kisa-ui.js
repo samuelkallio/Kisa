@@ -486,3 +486,32 @@ function renderPlayerSearch(container, state, root) {
   setTimeout(apply, 0);
   return box;
 }
+
+// ---------- Pisteiden syöttö (5.6.0): −/arvo/+ -syöttö, sama kaikissa pelimuodoissa ----------
+// scoreStepperHtml: yhden joukkueen syöttö. o.draft: data-draft-avain (Kisa), o.label: ruudunlukijan nimi.
+// Tyhjä arvo näkyy viivana (–). Painikkeet sidotaan bindScoreSteppers-funktiolla; ne lähettävät input-tapahtuman.
+function scoreStepperHtml(value, o = {}) {
+  const max = o.max || 99;
+  return `<div class="stepper">
+          <button type="button" class="step" data-step="-1" aria-label="Vähennä pistettä">${icon('minus')}</button>
+          <input class="score-in" type="number" min="0" max="${max}" inputmode="numeric" placeholder="–" value="${esc(value === undefined || value === null ? '' : value)}"${o.draft ? ` data-draft="${esc(o.draft)}"` : ''} aria-label="Pisteet${o.label ? ': ' + esc(o.label) : ''}">
+          <button type="button" class="step" data-step="1" aria-label="Lisää piste">${icon('plus')}</button>
+        </div>`;
+}
+// Joukkuekortti nimillä ja syötöllä (peli.html:n tulosikkuna). names: pelaajien nimet, o.mine: oma joukkue, o.tag: merkintä.
+function scoreTeamHtml(names, value, o = {}) {
+  return `<div class="score-team${o.mine ? ' mine' : ''}">
+        <div class="t-names">${o.tag ? `<span class="t-tag">${esc(o.tag)}</span>` : ''}${(names || []).map(p => `<b>${esc(p)}</b>`).join('')}</div>
+        ${scoreStepperHtml(value, Object.assign({ label: (names || []).join(' ja ') }, o))}
+      </div>`;
+}
+function bindScoreSteppers(root, max = 99) {
+  root.querySelectorAll('.stepper .step').forEach(b => {
+    b.onclick = () => {
+      const inp = b.parentNode.querySelector('input');
+      const cur = parseInt(inp.value, 10);
+      inp.value = String(Math.max(0, Math.min(max, (isNaN(cur) ? 0 : cur) + parseInt(b.dataset.step, 10))));
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+  });
+}
