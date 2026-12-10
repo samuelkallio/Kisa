@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.8.0
+  Versio: 5.9.0
+
+  v5.9: Parisarjan luonnissa valinta vastustajista: Saman sarjan parit tai Kaikki parit. Kaikki parit -tilassa mikä
+        tahansa pari voi pelata mitä tahansa paria vastaan, vastustajat jaetaan tasaisesti eri sarjoista ja
+        parisijoitus on yksi lista (tasatilanteessa vastusten voitto-%).
 
   v5.8: Parisarjan tauot pelaaja kerrallaan (pari hajoaa tauon ajaksi, toinen pelaa tilapäisparina parittoman
         kanssa), eri sarjojen pelit samalle kierrokselle, sijoituksessa myös pelaajalista kaikista peleistä.
@@ -149,7 +153,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.8.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.9.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -306,12 +310,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.8.0"></script>
+  <script src="qrcode.js?v=5.9.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.8.0"></script>
-  <script src="americano.js?v=5.8.0"></script>
-  <script src="kisa-ui.js?v=5.8.0"></script>
+  <script src="kisa-core.js?v=5.9.0"></script>
+  <script src="americano.js?v=5.9.0"></script>
+  <script src="kisa-ui.js?v=5.9.0"></script>
 
   <script type="module">
     // ============================================================
@@ -319,7 +323,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.8.0';
+    const APP_VERSION = '5.9.0';
 
 
 
@@ -938,6 +942,8 @@
         ${cs.scoring === 'points' ? `<div class="seg" id="cPoints">${createPointModes(cs.type).map(([v, l]) => `<button type="button" data-v="${v}" class="${createPointsMode(cs) === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${createPointsMode(cs) !== 'free' ? `<label class="small" style="display:flex;align-items:center;gap:8px;">${createPointsMode(cs) === 'total' ? 'Pisteitä yhteensä' : 'Pisteeseen'} <input id="cTarget" class="field" type="number" inputmode="numeric" min="1" max="99" value="${createTarget(cs)}" style="min-height:40px;padding:4px 10px;width:5.5em;"><span class="muted">${createPointsMode(cs) === 'total' ? 'esim. 24 tai 32, toinen tulos täyttyy itse' : 'esim. 11 tai 21'}</span></label>` : '<div class="small muted">Vapaa pistemäärä (esim. aikaan pelattu). 0–0 ei kelpaa tulokseksi.</div>'}` : ''}
         ${cs.type === 'mexicano' ? `<div class="seg" id="cPairing"><button type="button" data-v="1+4" class="${cs.pairingMode === '1+4' ? 'on' : ''}">1+4 vs 2+3</button><button type="button" data-v="1+3" class="${cs.pairingMode === '1+3' ? 'on' : ''}">1+3 vs 2+4</button></div>` : ''}
+        ${cs.type === 'parisarja' ? `<div class="label" style="margin-top:2px;">Vastustajat</div><div class="seg" id="cPxMode"><button type="button" data-v="series" class="${cs.pxMode !== 'all' ? 'on' : ''}">Saman sarjan parit</button><button type="button" data-v="all" class="${cs.pxMode === 'all' ? 'on' : ''}">Kaikki parit</button></div>
+        <div class="small muted">${cs.pxMode === 'all' ? 'Mikä tahansa pari voi pelata mitä tahansa paria vastaan (esim. miespari sekaparia vastaan). Parisijoitus on yksi yhteinen lista.' : 'Miehet, seka ja naiset pelaavat omissa sarjoissaan, ja jokaisella sarjalla on oma sijoitus.'}</div>` : ''}
       </div>`;
     }
     // Pisteytystapa luonnissa: americano ja mexicano oletuksena yhteensä 24, kunkku voittoon 21 (kunkussa ei tasapeliä)
@@ -958,7 +964,7 @@
       if (tg) tg.oninput = () => { cs.target = Object.assign({}, cs.target, { [createPointsMode(cs)]: tg.value }); };
       const sel = $('cCourts');
       if (sel) sel.onchange = () => { cs.courts = Number(sel.value); renderCreate(); };
-      [['cScoring', 'scoring'], ['cPairing', 'pairingMode'], ['cPoints', 'pointsMode']].forEach(([id, key]) => {
+      [['cScoring', 'scoring'], ['cPairing', 'pairingMode'], ['cPoints', 'pointsMode'], ['cPxMode', 'pxMode']].forEach(([id, key]) => {
         const g = $(id);
         if (g) g.querySelectorAll('button').forEach(b => { b.onclick = () => { cs[key] = b.dataset.v; renderCreate(); }; });
       });
@@ -982,7 +988,7 @@
     }
 
     function newCreateState(o = {}) {
-      return Object.assign({ step: 1, type: 'kisa', name: '', names: '', self: null, seed: true, courts: null, scoring: 'points', pointsMode: null, target: {}, pairingMode: '1+4', device: false }, o);
+      return Object.assign({ step: 1, type: 'kisa', name: '', names: '', self: null, seed: true, courts: null, scoring: 'points', pointsMode: null, target: {}, pairingMode: '1+4', pxMode: 'series', device: false }, o);
     }
     // peli.html: americano jatkuu Kisana (yli 15 pelaajaa) -> luonti valmiiksi täytettynä, pelaajat sijoituksen mukaan
     function openPrefilledCreate() {
@@ -1089,7 +1095,7 @@
             resetEventState();
             backend.useDevice(!!cs.device);
             const pm = createPointsMode(cs);
-            const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode, pointsMode: pm, winningScore: cs.scoring === 'points' && pm !== 'free' ? createTarget(cs) : 0 } };
+            const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode, pxCross: cs.type === 'parisarja' && cs.pxMode === 'all', pointsMode: pm, winningScore: cs.scoring === 'points' && pm !== 'free' ? createTarget(cs) : 0 } };
             if (px) Object.assign(mxOpts, { genders: pxr.genders, pairs: pxr.pairs });
             await createAndEnter(name, cs.type === 'kisa' ? names : pe.entries.map(e => e.name), cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels, ...mxOpts });
             hideLoading();

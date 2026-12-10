@@ -237,3 +237,81 @@ test('kierroksen vaihto ja kierrosilmoitus: sarja näkyy kentän otsikossa', () 
   assert.match(info.overview[0].text, /^(Miehet|Seka|Naiset): /);
   assert.match(info.personal.headline, /· (Miehet|Seka|Naiset)/);
 });
+
+// ---------- Kaikki parit -tila (5.9.0, settings.pxCross) ----------
+const crossBuild = (m, w, seed = 7, rich = true) => build(m, w, 3, seed, { settings: { courts: 3, scoring: 'points', pxCross: true } }, rich);
+function checkCross(ev, round) {
+  const seen = new Set(), pairs = K.pxPairs(ev);
+  round.matches.forEach(m => {
+    assert.equal(m.series, 'A');
+    m.t1.concat(m.t2).forEach(p => { assert.ok(!seen.has(p), `${p} pelaa kahdesti`); seen.add(p); });
+    [[m.p1, m.t1], [m.p2, m.t2]].forEach(([id, t]) => { if (id) { const p = pairs.find(x => x.id === id); assert.deepEqual([p.a, p.b], t); } });
+  });
+  round.sitOuts.forEach(p => assert.ok(!seen.has(p)));
+  assert.equal(seen.size + round.sitOuts.length, K.mxActiveNames(ev).length);
+}
+
+test('kaikki parit: asetus tallentuu, 7+5 täyttää 3 kenttää, eri sarjojen parit vastakkain', () => {
+  const ev = crossBuild(7, 5);
+  assert.equal(ev.settings.pxCross, true);
+  assert.equal(K.pxCross(ev), true);
+  assert.equal(build(7, 5).settings.pxCross, undefined);
+  let mixedMatches = 0;
+  for (let i = 0; i < 12; i++) {
+    const rd = K.mxRounds(ev)[i];
+    assert.equal(rd.matches.length, 3, `kierros ${i + 1}: 3 kenttää`);
+    checkCross(ev, rd);
+    rd.matches.forEach(m => { if (K.pxMatchClass(ev, m) === 'A') mixedMatches++; });
+    playRound(ev); nextRound(ev, 11 + i);
+  }
+  assert.ok(mixedMatches > 0, 'eri sarjojen pareja vastakkain');
+  const g = Object.values(gamesOf(ev));
+  assert.ok(Math.max(...g) - Math.min(...g) <= 1, 'pelivuorot tasan');
+});
+
+test('kaikki parit: kiinteän parin vastustajat jakautuvat tasaisesti sarjoittain', () => {
+  // 3 miesparia, 6 sekaparia, 3 naisparia: jokainen pari kohtaa kaikkia sarjoja (ilman tasausta ero oli jopa 6)
+  const ev = crossBuild(6, 6, 5, false);
+  for (let i = 0; i < 11; i++) { playRound(ev); nextRound(ev, 21 + i); }
+  const os = {};
+  const g = K.pxGenders(ev);
+  K.mxRounds(ev).forEach(rd => rd.matches.forEach(m => [[m.p1, m.t2], [m.p2, m.t1]].forEach(([id, opp]) => {
+    if (!id) return; const sr = K.pxSeriesOf(g[opp[0]], g[opp[1]]);
+    os[id] = os[id] || { M: 0, S: 0, N: 0 }; os[id][sr]++;
+  })));
+  Object.entries(os).forEach(([id, c]) => {
+    const v = Object.values(c);
+    assert.ok(Math.max(...v) - Math.min(...v) <= 3, `${id}: vastustajat sarjoittain ${JSON.stringify(c)}`);
+  });
+});
+
+test('kaikki parit: yksi yhteinen sijoitus, vastusten taso ratkaisee tasatilanteen, ottelun nimi', () => {
+  const ev = crossBuild(6, 6, 9, false);
+  for (let i = 0; i < 4; i++) { playRound(ev, () => [11, 7]); nextRound(ev, 31 + i); }
+  playRound(ev, () => [11, 7]);
+  const st = K.pxStandings(ev);
+  assert.deepEqual(Object.keys(st), ['A']);
+  assert.equal(st.A.length, K.pxPairs(ev).length);
+  st.A.forEach(x => assert.ok(x.oppWinRate === null || (x.oppWinRate >= 0 && x.oppWinRate <= 1)));
+  for (let i = 1; i < st.A.length; i++) {
+    const a = st.A[i - 1], b = st.A[i];
+    if (a.ranked && b.ranked && a.winRate === b.winRate && a.avgPointDiff === b.avgPointDiff)
+      assert.ok((a.oppWinRate ?? -1) >= (b.oppWinRate ?? -1), 'tasatilanteessa vahvempia vastaan pelannut ensin');
+  }
+  // Saman sarjan tilassa sijoitus sarjoittain kuten ennen
+  assert.deepEqual(Object.keys(K.pxStandings(build(6, 6))), ['M', 'S', 'N']);
+  const m = { series: 'A', t1: ['Kalle', 'Ville'], t2: ['Kalle', 'Maija'] };
+  const ev2 = crossBuild(6, 6);
+  assert.equal(K.pxMatchLabel(ev2, m), 'Miehet – Seka');
+  assert.equal(K.pxMatchLabel(ev2, { series: 'A', t1: ['Maija', 'Tiina'], t2: ['Anna', 'Liisa'] }), 'Naiset');
+  assert.equal(K.pxMatchLabel(ev2, { series: 'S', t1: ['Kalle', 'Maija'], t2: ['Ville', 'Tiina'] }), 'Seka');
+  const info = K.roundPopupInfo(ev2, 'Kalle');
+  assert.ok(info.overview.every(o => /^(Miehet|Seka|Naiset)( – (Seka|Naiset))?: /.test(o.text)), JSON.stringify(info.overview));
+});
+
+test('kaikki parit: 15 pelaajaa, nopeus', () => {
+  const ev = crossBuild(8, 7, 3);
+  const t0 = Date.now();
+  for (let i = 0; i < 10; i++) { checkCross(ev, K.mxRounds(ev)[i]); playRound(ev); nextRound(ev, 41 + i); }
+  assert.ok(Date.now() - t0 < 5000, `kesto ${Date.now() - t0} ms`);
+});
