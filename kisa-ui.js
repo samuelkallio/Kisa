@@ -433,13 +433,16 @@ function renderPlayerForm(s, opts) {
   s.foot.appendChild(row);
   setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
 }
-// Usean pelaajan lisäys kerralla: rivi per pelaaja. opts: { levels (Nimi;taso sallittu), taken (Set), note, onAdd(entries) => virhe tai null }
+// Usean pelaajan lisäys kerralla: rivi per pelaaja. opts: { levels (Nimi;taso sallittu), taken (Set), note, onAdd(entries) => virhe tai null,
+// parse (oma rivin jäsennys, esim. parisarjan Nimi;M), format (muototeksti), placeholder }
 function openBulkAddSheet(opts) {
   openSheet({
     title: 'Lisää pelaajia',
     render(s) {
-      s.body.innerHTML = `<div class="small muted">Yksi pelaaja per rivi${opts.levels ? ', halutessasi taso muodossa Nimi;taso' : ''}.${opts.note ? ' ' + esc(opts.note) : ''}</div>
-        <textarea id="baNames" class="field" rows="7" placeholder="${opts.levels ? 'Matti;7&#10;Pekka' : 'Matti&#10;Pekka'}"></textarea><div class="hint" id="baErr" style="text-align:left;"></div>`;
+      const fmt = opts.format != null ? opts.format : (opts.levels ? ', halutessasi taso muodossa Nimi;taso' : '');
+      const ph = opts.placeholder || (opts.levels ? 'Matti;7&#10;Pekka' : 'Matti&#10;Pekka');
+      s.body.innerHTML = `<div class="small muted">Yksi pelaaja per rivi${esc(fmt)}.${opts.note ? ' ' + esc(opts.note) : ''}</div>
+        <textarea id="baNames" class="field" rows="7" placeholder="${ph}"></textarea><div class="hint" id="baErr" style="text-align:left;"></div>`;
       const ta = s.body.querySelector('#baNames');
       const err = (m) => { const e = s.body.querySelector('#baErr'); e.className = 'hint err'; e.style.textAlign = 'left'; e.textContent = m; };
       const add = async () => {
@@ -447,7 +450,7 @@ function openBulkAddSheet(opts) {
         if (!lines.length) return err('Kirjoita vähintään yksi nimi.');
         const entries = [], seen = new Set();
         for (const line of lines) {
-          const pe = opts.levels ? parsePlayerEntry(line) : { name: line, level: null, error: playerNameError(line) };
+          const pe = opts.parse ? opts.parse(line) : opts.levels ? parsePlayerEntry(line) : { name: line, level: null, error: playerNameError(line) };
           if (pe.error) return err(pe.error);
           if (seen.has(pe.name) || (opts.taken && opts.taken.has(pe.name))) return err(`Nimi "${pe.name}" on jo käytössä.`);
           seen.add(pe.name); entries.push(pe);

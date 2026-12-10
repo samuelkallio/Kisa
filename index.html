@@ -1,7 +1,12 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.6.0
+  Versio: 5.7.0
+
+  v5.7: Uusi pelimuoto parisarja: kiinteät parit sarjoissa miehet, seka ja naiset (12–15 pelaajaa, esim. 3 kenttää).
+        Luonnissa pari per rivi (Kalle;M + Ville;M), sama pelaaja voi olla useassa parissa. Kierrosmoottori valitsee
+        ottelut niin, että kentät täyttyvät, pelivuorot pysyvät tasan ja parien pelit tasaisina (kisa-core.js pxRound).
+        Sijoitus pareittain sarjoittain, parin muodostus ja poisto kesken tapahtuman Pelaajat-näkymässä.
 
   v5.6: Pisteiden −/arvo/+ -syöttö yhteiseksi (kisa-ui.js: scoreStepperHtml, scoreTeamHtml) ja käyttöön myös
         americanon, mexicanon ja kunkun tulosikkunassa.
@@ -141,7 +146,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.6.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.7.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -298,12 +303,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.6.0"></script>
+  <script src="qrcode.js?v=5.7.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.6.0"></script>
-  <script src="americano.js?v=5.6.0"></script>
-  <script src="kisa-ui.js?v=5.6.0"></script>
+  <script src="kisa-core.js?v=5.7.0"></script>
+  <script src="americano.js?v=5.7.0"></script>
+  <script src="kisa-ui.js?v=5.7.0"></script>
 
   <script type="module">
     // ============================================================
@@ -311,7 +316,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.6.0';
+    const APP_VERSION = '5.7.0';
 
 
 
@@ -655,7 +660,7 @@
     function buildEventData(name, playerNames, opts, playerCode) {
       if (opts.type && opts.type !== 'kisa') {
         // Americano, mexicano, kunkku: tapahtuma ja ensimmäinen kierros kisa-core.js:n buildMxEvent-funktiolla
-        return buildMxEvent({ type: opts.type, playerCode, name, playerNames, startLevels: opts.startLevels, useSeedPrior: opts.useSeedPrior, settings: opts.settings });
+        return buildMxEvent({ type: opts.type, playerCode, name, playerNames, startLevels: opts.startLevels, useSeedPrior: opts.useSeedPrior, settings: opts.settings, genders: opts.genders, pairs: opts.pairs });
       }
       const courts = computeInitialCourts(playerNames);
       const levels = {};
@@ -903,11 +908,13 @@
     function createHint(type) {
       if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita Kisan tai Mexicanon.';
       if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Kentät ja parit muodostetaan sijoituksen mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
+      if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Pelaajista ilman paria voit muodostaa pareja myöhemmin.';
       if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
       return 'Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.';
     }
     function createCountOk(type, n) {
       if (type === 'kisa') return isValidPlayerCount(n);
+      if (type === 'parisarja') return n >= 4;
       if (type === 'americano') return !!(typeof AMERICANO_SCHEDULES !== 'undefined' && AMERICANO_SCHEDULES[n]) || n > MX_AMERICANO_MAX;
       return n >= (type === 'kunkku' ? 8 : 4);
     }
@@ -988,18 +995,26 @@
     function renderCreate() {
       const v = $('view-create');
       const cs = createState;
+      const px = cs.type === 'parisarja';
       if (cs.step === 1) {
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i></i></div>
-          <div class="seg" id="cType" role="radiogroup" aria-label="Pelimuoto">${EVENT_TYPES.map(t => `<button type="button" role="radio" data-type="${t}" class="${cs.type === t ? 'on' : ''}" aria-checked="${cs.type === t}">${esc(EVENT_TYPE_LABELS[t])}</button>`).join('')}</div>
+          <div class="seg wrap" id="cType" role="radiogroup" aria-label="Pelimuoto">${EVENT_TYPES.map(t => `<button type="button" role="radio" data-type="${t}" class="${cs.type === t ? 'on' : ''}" aria-checked="${cs.type === t}">${esc(EVENT_TYPE_LABELS[t])}</button>`).join('')}</div>
           <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. Kisa ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
-          <div class="row between" style="flex:0 0 auto;"><span class="label">Pelaajat – vahvin ylimpänä tai Nimi;taso</span><span id="cCount" class="count-badge">0</span></div>
-          <textarea id="cNames" class="field grow" placeholder="Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3">${esc(cs.names)}</textarea>
+          <div class="row between" style="flex:0 0 auto;"><span class="label">${px ? 'Parit ja pelaajat – Nimi;M tai Nimi;N' : 'Pelaajat – vahvin ylimpänä tai Nimi;taso'}</span><span id="cCount" class="count-badge">0</span></div>
+          <textarea id="cNames" class="field grow" placeholder="${px ? 'Kalle;M + Ville;M&#10;Pekka;M + Jussi;M&#10;Maija;N + Tiina;N&#10;Anna;N + Liisa;N&#10;Kalle + Maija&#10;Pekka + Anna&#10;Ville + Tiina&#10;Jussi + Liisa' : 'Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3'}">${esc(cs.names)}</textarea>
           <p id="cErr" class="hint">${esc(createHint(cs.type))}</p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cCancel" class="btn ghost" type="button">Peruuta</button><button id="cNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
         const upd = () => {
-          const names = parseNames($('cNames').value);
           const b = $('cCount');
+          if (px) {
+            const r = pxParseCreate($('cNames').value);
+            const ok = !r.error && !pxBuildError(r.names, r.genders, r.pairs);
+            b.textContent = `${r.names.length} pelaajaa · ${r.pairs.length} paria`;
+            b.className = 'count-badge' + (r.names.length === 0 ? '' : (ok ? ' ok' : ' bad'));
+            return;
+          }
+          const names = parseNames($('cNames').value);
           const ok = createCountOk(cs.type, names.length);
           b.textContent = names.length + ' pelaajaa' + (ok ? ` · ${createCourts(cs, names.length)} kenttää` : '');
           b.className = 'count-badge' + (names.length === 0 ? '' : (ok ? ' ok' : ' bad'));
@@ -1010,6 +1025,15 @@
         upd();
         $('cCancel').onclick = () => { showView('view-home'); renderHome(); };
         $('cNext').onclick = () => {
+          if (px) {
+            const err = $('cErr');
+            const r = pxParseCreate($('cNames').value);
+            const e = r.error || (r.names.length < 4 ? 'Anna vähintään 4 pelaajaa.' : pxBuildError(r.names, r.genders, r.pairs));
+            if (e) { err.textContent = e; err.className = 'hint err'; return; }
+            if (cs.self && !r.names.includes(cs.self)) cs.self = null;
+            cs.step = 2; renderCreate();
+            return;
+          }
           const pe = parseCreateEntries($('cNames').value);
           const names = pe.names;
           const err = $('cErr');
@@ -1024,7 +1048,8 @@
           cs.step = 2; renderCreate();
         };
       } else {
-        const pe = parseCreateEntries(cs.names);
+        const pxr = px ? pxParseCreate(cs.names) : null;
+        const pe = px ? { names: pxr.names, levels: {}, entries: pxr.names.map(n => ({ name: n })) } : parseCreateEntries(cs.names);
         const names = pe.names;
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i class="on"></i></div>
@@ -1043,7 +1068,7 @@
           g.appendChild(none);
           names.forEach(n => {
             const b = el('button', 'name-btn' + (cs.self === n ? ' on' : ''));
-            b.type = 'button'; b.textContent = n + (pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : '');
+            b.type = 'button'; b.textContent = n + (pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : px ? ` (${pxr.genders[n]})` : '');
             b.onclick = () => { cs.self = n; draw(); };
             g.appendChild(b);
           });
@@ -1062,6 +1087,7 @@
             backend.useDevice(!!cs.device);
             const pm = createPointsMode(cs);
             const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode, pointsMode: pm, winningScore: cs.scoring === 'points' && pm !== 'free' ? createTarget(cs) : 0 } };
+            if (px) Object.assign(mxOpts, { genders: pxr.genders, pairs: pxr.pairs });
             await createAndEnter(name, cs.type === 'kisa' ? names : pe.entries.map(e => e.name), cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels, ...mxOpts });
             hideLoading();
           } catch (e) { backend.useDevice(false); hideLoading(); $('cErr2').textContent = 'Virhe: ' + e.message; }
