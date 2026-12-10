@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.8.0
+  Versio: 1.9.0
+  v1.9.0: Kisan parisarja-tapahtumien tuonti (ottelut 2 vs 2 -erinä pelaajille kuten muissa pelimuodoissa).
 
   v1.8.0: Kisan americano-, mexicano- ja kunkku-tapahtumien sija tapahtumassa kuten peli.html:ssä (voittoprosentti,
           piste-eron keskiarvo); ohitetut kentät ja 0–0-tulokset jätetään pois.
@@ -285,7 +286,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.8.0';
+    const RANK_VERSION = '1.9.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -311,7 +312,7 @@
       inactiveDays: 183,  // passiivinen, jos ei pelannut näin moneen päivään
       seedC: 0.5          // aloituskenttien kvantiilikerroin (sama kuin Kisan SEED_PRIOR_C)
     };
-    const RANK_FORMATS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku' };
+    const RANK_FORMATS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku', parisarja: 'Parisarja' };
     const RANK_SOURCES = { kisa: 'Kisa', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
     const RANK_PLACE_HOW = { kisa: 'tapahtuman oma luokitus kuten Kisan loppusijoituksessa', mexi: 'tapahtuman erien perusteella laskettu luokitus', games: 'tapahtuman erien perusteella laskettu luokitus', levels: 'tuotu lopputaso', placement: 'tuotu loppusijoitus' };
 
@@ -475,7 +476,7 @@
 
     // Kisa-tapahtuma (events/{koodi}) -> erät nimillä + aloituskentät (1. kierroksen kenttäjako)
     function rkFromKisaEvent(ev) {
-      if (ev && ['americano', 'mexicano', 'kunkku'].includes(ev.type)) return rkFromKisaModeEvent(ev);
+      if (ev && ['americano', 'mexicano', 'kunkku', 'parisarja'].includes(ev.type)) return rkFromKisaModeEvent(ev);
       const games = [];
       const add = (courts, rounds) => {
         rkEntries(rounds).forEach(([idx, round]) => {
@@ -626,7 +627,7 @@
     // erätuonneissa (Kisa, Mexi, CSV) tapahtuman oma luokitus kuten Kisan loppusijoituksessa: vain tämän tapahtuman
     // erät, lähtöarvona aloituskentät (jos tiedossa), tasatilanteessa voitto-% ja pisteosuus. Tasasijat jaetaan.
     const EVENT_LAMBDA = 0.02, EVENT_SEED_LAMBDA = 0.5;
-    const RK_MX_FORMATS = ['americano', 'mexicano', 'kunkku'];
+    const RK_MX_FORMATS = ['americano', 'mexicano', 'kunkku', 'parisarja'];
     function rkEventPlaces(imp, P) {
       const pids = rkImportPids(imp);
       const place = {};

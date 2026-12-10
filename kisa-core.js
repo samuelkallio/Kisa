@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.6.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.7.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -409,7 +409,7 @@
     // Aloitustaso kevyeksi lähtöarvoksi luokitukselle (ellei lähtötieto ole pois käytöstä)
     function seedPriorOf(eventData) {
       if (!eventData || eventData.useSeedPrior === false) return null;
-      if (eventType(eventData) === 'americano') return null; // americanossa tasoa ei käytetä (6.12.2026)
+      if (eventType(eventData) === 'americano' || eventType(eventData) === 'parisarja') return null; // americanossa ja parisarjassa ei tasoa (6.12.2026)
       const pr = startLevelMap(eventData);
       return Object.keys(pr).length ? pr : null;
     }
@@ -745,7 +745,7 @@
     // kentistä, eristä, lepovuoroista, historiasta, sijoituksista, aloitusjärjestyksestä ja lepolaskureista.
     // nameChanges (vanha → uusi) kertoo muille laitteille, että niiden valitsema nimi on vaihtunut.
     function renamePlayerFields(ev, oldName, newName) {
-      const KEYED = { restCounts: 1, lastRestCycle: 1, startLevels: 1, inactive: 1 };
+      const KEYED = { restCounts: 1, lastRestCycle: 1, startLevels: 1, inactive: 1, genders: 1 };
       const SKIP = { name: 1, playerCode: 1, createdAt: 1, status: 1, organizerCode: 1, nameChanges: 1, useSeedPrior: 1, seedByCourt: 1, type: 1, settings: 1, autoCloseAt: 1 };
       const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
       const walk = (v) => {
@@ -852,8 +852,8 @@
     // engine {tiebreakOrder, americanoSlots, americanoStart, americanoBlock, kocInitialOrder, switchedTo, switchedAt}.
     // Viimeinen kierros on käynnissä oleva.
     // Pelkkä voittaja -tilassa tulos on 1–0 tai 1–1 (tasapeli), ja tason laskennassa erä on pistesuhde WIN_ONLY_Y.
-    const EVENT_TYPES = ['kisa', 'americano', 'mexicano', 'kunkku'];
-    const EVENT_TYPE_LABELS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku' };
+    const EVENT_TYPES = ['kisa', 'americano', 'mexicano', 'kunkku', 'parisarja'];
+    const EVENT_TYPE_LABELS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku', parisarja: 'Parisarja' };
     const WIN_ONLY_Y = 0.6;
     const MX_MAX_SCORE = 99;
     const MX_POINTS_MODES = ['total', 'to', 'free'];
@@ -906,7 +906,8 @@
     function mxRounds(ev) {
       return mxList(ev && ev.games).map(g => ({
         sitOuts: mxList(g.sitOuts),
-        matches: mxList(g.matches).map(m => ({ t1: mxList(m.t1), t2: mxList(m.t2) })),
+        matches: mxList(g.matches).map(m => Object.assign({ t1: mxList(m.t1), t2: mxList(m.t2) },
+          m.series ? { series: m.series, p1: m.p1 || null, p2: m.p2 || null } : {})),
         skipped: mxSkipList(g.skipped)
       }));
     }
@@ -1172,6 +1173,239 @@
       return null;
     }
 
+    // ---------- Parisarja (5.7.0): kiinteät parit, sarjat miehet / seka / naiset ----------
+    // Lisäkentät events/{koodi}: genders {encKey(nimi): 'M' | 'N'}, pairs {id: {a, b, from, to?}}. from = ensimmäinen
+    // kierros (indeksi), jolla pari voi pelata, to = kierros, josta alkaen pari ei enää pelaa (poistettu pari, jolla on
+    // pelejä). Sarja tulee parin pelaajien sukupuolesta: kaksi miestä = M, kaksi naista = N, mies + nainen = S.
+    // Ottelussa lisäksi series ja parien id:t p1, p2. Pelaajalla voi olla useita pareja, myös samassa sarjassa
+    // (Samuelin päätös 10.12.2026), mutta kierroksella kukin pelaa enintään yhdessä ottelussa.
+    const PX_SERIES = ['M', 'S', 'N'];
+    const PX_SERIES_LABELS = { M: 'Miehet', S: 'Seka', N: 'Naiset' };
+    const PX_MAX_NODES = 400000;
+    function isPxEvent(ev) { return eventType(ev) === 'parisarja'; }
+    // Käyttääkö pelimuoto aloitustasoa (mexicano ja kunkku). Americanossa ja parisarjassa ei tasoja.
+    function mxUsesLevels(ev) { const t = eventType(ev); return t === 'mexicano' || t === 'kunkku'; }
+    function pxGenders(ev) {
+      const g = decodeMap(ev && ev.genders), out = {};
+      Object.keys(g).forEach(k => { if (g[k] === 'M' || g[k] === 'N') out[k] = g[k]; });
+      return out;
+    }
+    function pxSeriesOf(ga, gb) { return (ga === 'M' || ga === 'N') && (gb === 'M' || gb === 'N') ? (ga === gb ? ga : 'S') : null; }
+    const pxIdNum = (id) => { const n = parseInt(String(id).replace(/\D/g, ''), 10); return Number.isFinite(n) ? n : 1e9; };
+    // Kaikki parit (myös poistetut): [{ id, a, b, from, to, series }] id:n mukaan järjestettynä
+    function pxPairs(ev) {
+      const g = pxGenders(ev), raw = ev && ev.pairs && typeof ev.pairs === 'object' ? ev.pairs : {};
+      return Object.keys(raw).filter(k => raw[k] && typeof raw[k].a === 'string' && typeof raw[k].b === 'string').map(id => {
+        const x = raw[id];
+        return { id, a: x.a, b: x.b, from: Math.max(0, Math.floor(Number(x.from)) || 0), to: Number.isInteger(x.to) ? x.to : null, series: pxSeriesOf(g[x.a], g[x.b]) };
+      }).sort((x, y) => pxIdNum(x.id) - pxIdNum(y.id) || (x.id < y.id ? -1 : 1));
+    }
+    const pxPairLabel = (p) => p ? `${p.a} + ${p.b}` : '';
+    // Kierroksella r pelaamaan kelpaavat parit: voimassa, molemmat pelaajat mukana eikä pois peleistä, sarja tiedossa
+    function pxActivePairs(ev, r) {
+      const names = new Set((ev && ev.playerNames) || []), ina = decodeMap(ev && ev.inactive);
+      return pxPairs(ev).filter(p => p.series && p.from <= r && (p.to == null || p.to > r)
+        && names.has(p.a) && names.has(p.b) && !ina[p.a] && !ina[p.b]);
+    }
+    // Voimassa oleva pari kahdelle pelaajalle (järjestyksestä riippumatta) tai null; all = myös poistetut
+    function pxFindPair(ev, a, b, all) {
+      const r = mxRounds(ev).length;
+      return pxPairs(ev).find(p => ((p.a === a && p.b === b) || (p.a === b && p.b === a)) && (all || p.to == null || p.to > r)) || null;
+    }
+    // Rivi "Nimi;M" tai "Nimi;N" -> { name, gender ('M' | 'N' | null), error }
+    function pxParseEntry(line) {
+      const s = String(line || ''), i = s.indexOf(';');
+      const name = (i >= 0 ? s.slice(0, i) : s).trim();
+      const raw = i >= 0 ? s.slice(i + 1).trim().toLowerCase() : '';
+      const gender = !raw ? null : (['m', 'mies', 'miehet'].includes(raw) ? 'M' : ['n', 'nainen', 'naiset'].includes(raw) ? 'N' : undefined);
+      const error = playerNameError(name) || (gender === undefined ? `Pelaajan ${name} sukupuoli "${s.slice(i + 1).trim()}": käytä M (mies) tai N (nainen).` : null);
+      return { name, gender: gender || null, error };
+    }
+    // Luonnin tekstikenttä: rivi per pelaaja (Nimi;M) tai pari (Nimi;M + Nimi;N). Sukupuoli riittää kerran per pelaaja.
+    // -> { names (ensimmäisen maininnan järjestyksessä), genders {nimi: 'M'|'N'}, pairs [[a, b]], error }
+    function pxParseCreate(text) {
+      const names = [], genders = {}, pairs = [], seenPair = new Set();
+      const out = (error) => ({ names, genders, pairs, error });
+      const lines = String(text || '').split('\n').map(x => x.trim()).filter(Boolean);
+      const addPlayer = (pe) => {
+        if (pe.error) return pe.error;
+        if (!names.includes(pe.name)) names.push(pe.name);
+        if (pe.gender) {
+          if (genders[pe.name] && genders[pe.name] !== pe.gender) return `Pelaajan ${pe.name} sukupuoli on annettu kahdesti eri tavalla.`;
+          genders[pe.name] = pe.gender;
+        }
+        return null;
+      };
+      for (const line of lines) {
+        const parts = line.split('+').map(x => x.trim());
+        if (parts.length > 2) return out(`Rivillä "${line}" on enemmän kuin kaksi pelaajaa. Parissa on kaksi pelaajaa: Nimi + Nimi.`);
+        if (parts.some(x => !x)) return out(`Rivi "${line}": parissa pitää olla kaksi nimeä (Nimi + Nimi).`);
+        const pes = parts.map(pxParseEntry);
+        for (const pe of pes) { const e = addPlayer(pe); if (e) return out(e); }
+        if (pes.length === 2) {
+          const [a, b] = pes.map(x => x.name);
+          if (a === b) return out(`Rivi "${line}": pelaaja ei voi olla pari itsensä kanssa.`);
+          const key = [a, b].sort().join('\n');
+          if (seenPair.has(key)) return out(`Pari ${a} + ${b} on annettu kahdesti.`);
+          seenPair.add(key); pairs.push([a, b]);
+        }
+      }
+      const miss = names.find(n => !genders[n]);
+      if (miss) return out(`Anna pelaajan ${miss} sukupuoli: ${miss};M tai ${miss};N.`);
+      return out(null);
+    }
+    // Voiko kahdesta pelaajasta muodostaa parin: { series } tai { error }
+    function pxPairCheck(ev, a, b) {
+      const names = (ev && ev.playerNames) || [], g = pxGenders(ev);
+      if (!a || !b || a === b) return { error: 'Valitse kaksi eri pelaajaa.' };
+      const miss = [a, b].find(p => !names.includes(p));
+      if (miss) return { error: `${miss} ei ole tapahtumassa.` };
+      const ng = [a, b].find(p => !g[p]);
+      if (ng) return { error: `Pelaajalta ${ng} puuttuu sukupuoli.` };
+      if (pxFindPair(ev, a, b)) return { error: `${a} ja ${b} ovat jo pari.` };
+      return { series: pxSeriesOf(g[a], g[b]) };
+    }
+    // Uusi pari (tai aiemmin poistettu pari takaisin, jolloin sen tulokset jatkuvat): { update, id, series } tai { error }.
+    // Pari pelaa seuraavalta kierrokselta.
+    function pxPairUpdate(ev, a, b) {
+      const chk = pxPairCheck(ev, a, b);
+      if (chk.error) return chk;
+      const old = pxFindPair(ev, a, b, true);
+      if (old) return { update: { [`pairs/${old.id}/to`]: null }, id: old.id, series: chk.series, restored: true };
+      const id = 'p' + (pxPairs(ev).reduce((m, p) => Math.max(m, pxIdNum(p.id) < 1e9 ? pxIdNum(p.id) : 0), 0) + 1);
+      return { update: { ['pairs/' + id]: { a, b, from: mxRounds(ev).length } }, id, series: chk.series };
+    }
+    // Parin poisto: pari, joka ei ole vielä pelannut (eikä ole käynnissä olevalla kierroksella), poistetaan kokonaan,
+    // muuten se lopettaa seuraavalta kierrokselta ja sen tulokset säilyvät sijoituksessa.
+    function pxRemovePairUpdate(ev, id) {
+      const p = pxPairs(ev).find(x => x.id === id);
+      if (!p) return { error: 'Paria ei löydy.' };
+      const used = mxRounds(ev).some(r => r.matches.some(m => m.p1 === id || m.p2 === id));
+      return { update: used ? { [`pairs/${id}/to`]: mxRounds(ev).length } : { ['pairs/' + id]: null }, removed: !used };
+    }
+    // Kierroksen ottelut: kaikki mahdolliset otteluyhdistelmät (saman sarjan parit, kukin pelaaja enintään kerran,
+    // enintään kenttien verran otteluita) käydään läpi, ja paras valitaan järjestyksessä (Samuelin päätös 10.12.2026):
+    // 0) kentät täyteen, 1) pelaajien pelivuorot tasan: eniten taukoja pitäneet ensin (painotus 8^taukoja yli vähimmän),
+    // 2) parien pelimäärät tasan: vähiten pelanneet parit ensin, 3) vähiten kohdattu vastustaja (kaikki kohtaavat kaikki),
+    // 4) parit, jotka eivät pelanneet edellisellä kierroksella, 5) arvonta.
+    function pxRound(ev, rounds, rng) {
+      const r = rounds.length, courts = mxSettings(ev).courts;
+      const pairs = pxActivePairs(ev, r);
+      const pg = {}, sit = {}, met = {}, last = new Set();
+      rounds.forEach((rd, i) => {
+        rd.matches.forEach(m => {
+          if (!m.p1 || !m.p2) return;
+          pg[m.p1] = (pg[m.p1] || 0) + 1; pg[m.p2] = (pg[m.p2] || 0) + 1;
+          const k = [m.p1, m.p2].sort().join('|'); met[k] = (met[k] || 0) + 1;
+          if (i === r - 1) { last.add(m.p1); last.add(m.p2); }
+        });
+        rd.sitOuts.forEach(p => { sit[p] = (sit[p] || 0) + 1; });
+      });
+      const eligible = Array.from(new Set(pairs.flatMap(p => [p.a, p.b])));
+      const minSit = eligible.reduce((m, p) => Math.min(m, sit[p] || 0), Infinity);
+      const pw = {}; eligible.forEach(p => { pw[p] = Math.pow(8, Math.min(6, (sit[p] || 0) - minSit)); });
+      const maxPg = pairs.reduce((m, p) => Math.max(m, pg[p.id] || 0), 0);
+      const qw = {}; pairs.forEach(p => { qw[p.id] = Math.pow(8, Math.min(3, maxPg - (pg[p.id] || 0))); });
+      const cands = [];
+      for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+        const x = pairs[i], y = pairs[j];
+        if (x.series !== y.series || x.a === y.a || x.a === y.b || x.b === y.a || x.b === y.b) continue;
+        cands.push({ x, y, pl: [x.a, x.b, y.a, y.b], ps: pw[x.a] + pw[x.b] + pw[y.a] + pw[y.b], qs: qw[x.id] + qw[y.id],
+          rep: met[[x.id, y.id].sort().join('|')] || 0, con: (last.has(x.id) ? 1 : 0) + (last.has(y.id) ? 1 : 0) });
+      }
+      const order = mxShuffled(cands, rng);
+      let best = null, nodes = 0;
+      const used = new Set(), pick = [];
+      const better = (s) => {
+        if (!best) return true;
+        for (let k = 0; k < s.length; k++) { if (Math.abs(s[k] - best.s[k]) > 1e-9) return s[k] > best.s[k]; }
+        return false;
+      };
+      const dfs = (start, ps, qs, rep, con) => {
+        if (++nodes > PX_MAX_NODES) return;
+        if (pick.length) { const s = [pick.length, ps, qs, -rep, -con]; if (better(s)) best = { s, pick: pick.slice() }; }
+        if (pick.length >= courts) return;
+        for (let k = start; k < order.length; k++) {
+          const c = order[k];
+          if (c.pl.some(p => used.has(p))) continue;
+          c.pl.forEach(p => used.add(p)); pick.push(c);
+          dfs(k + 1, ps + c.ps, qs + c.qs, rep + c.rep, con + c.con);
+          pick.pop(); c.pl.forEach(p => used.delete(p));
+          if (nodes > PX_MAX_NODES) return;
+        }
+      };
+      dfs(0, 0, 0, 0, 0);
+      if (!best) return { error: 'Ei pelattavia otteluita: sarjassa tarvitaan vähintään kaksi paria, joilla ei ole yhteisiä pelaajia. Muodosta lisää pareja Pelaajat-näkymässä.' };
+      const chosen = best.pick.slice().sort((u, v) => PX_SERIES.indexOf(u.x.series) - PX_SERIES.indexOf(v.x.series));
+      const playing = new Set(chosen.flatMap(c => c.pl));
+      return {
+        round: {
+          sitOuts: eligible.filter(p => !playing.has(p)),
+          matches: chosen.map(c => ({ t1: [c.x.a, c.x.b], t2: [c.y.a, c.y.b], series: c.x.series, p1: c.x.id, p2: c.y.id }))
+        },
+        engine: {}
+      };
+    }
+    // Sijoitus sarjoittain pareittain, sama järjestys kuin muissa muodoissa (voitto-%, piste-eron keskiarvo, pelit).
+    // Sijoitukseen pääsee, kun pari on pelannut vähintään puolet sarjansa eniten pelanneen parin peleistä.
+    // -> { M: rows, S: rows, N: rows }, rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
+    // pointDiffSum, avgPointDiff, sitOuts, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
+    function pxStandings(ev, opts = {}) {
+      const rounds = mxRounds(ev), cur = rounds.length - 1;
+      const games = [], playedIn = {};
+      rounds.forEach((rd, r) => {
+        if (opts.maxRound !== undefined && r > opts.maxRound) return;
+        rd.matches.forEach((m, c) => {
+          if (!m.p1 || !m.p2) return;
+          (playedIn[m.p1] = playedIn[m.p1] || new Set()).add(r); (playedIn[m.p2] = playedIn[m.p2] || new Set()).add(r);
+          const res = mxResult(ev, r, c);
+          if (res) games.push({ t1: [m.p1], t2: [m.p2], a: res.a, b: res.b });
+        });
+      });
+      const ina = decodeMap(ev && ev.inactive), last = opts.maxRound !== undefined ? Math.min(opts.maxRound, cur) : cur;
+      const all = pxPairs(ev);
+      const st = gameStats(games, all.map(p => p.id));
+      const out = {};
+      PX_SERIES.forEach(sr => {
+        const rows = all.filter(p => p.series === sr && (playedIn[p.id] || p.to == null)).map(p => {
+          const row = statsRow(p.id, st[p.id], 0);
+          delete row.rating;
+          let so = 0;
+          for (let r = p.from; r <= last && (p.to == null || r < p.to); r++) if (!(playedIn[p.id] && playedIn[p.id].has(r))) so++;
+          return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: sr, sitOuts: so,
+            inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
+        });
+        const maxPlayed = rows.reduce((m, x) => Math.max(m, x.played), 0);
+        const minGames = Math.max(1, Math.ceil(maxPlayed * MX_MIN_GAMES_SHARE));
+        rows.forEach(x => { x.ranked = x.played >= minGames; });
+        const same = (x, y) => Math.abs(x.winRate - y.winRate) < 1e-9 && Math.abs(x.avgPointDiff - y.avgPointDiff) < 1e-9;
+        rows.sort((x, y) => {
+          if (x.ranked !== y.ranked) return x.ranked ? -1 : 1;
+          if (Math.abs(y.winRate - x.winRate) > 1e-9) return y.winRate - x.winRate;
+          if (Math.abs(y.avgPointDiff - x.avgPointDiff) > 1e-9) return y.avgPointDiff - x.avgPointDiff;
+          if (y.played !== x.played) return y.played - x.played;
+          return pxIdNum(x.id) - pxIdNum(y.id);
+        });
+        rows.forEach((x, i) => { x.place = !x.ranked ? null : (i > 0 && rows[i - 1].ranked && same(rows[i - 1], x) ? rows[i - 1].place : i + 1); });
+        rows.minGames = minGames;
+        out[sr] = rows;
+      });
+      return out;
+    }
+    // Luonnin tarkistus: kaikilla sukupuoli, parit kelpaavat ja ensimmäiselle kierrokselle löytyy ainakin yksi ottelu.
+    function pxBuildError(names, genders, pairs) {
+      const miss = names.find(n => genders[n] !== 'M' && genders[n] !== 'N');
+      if (miss) return `Anna pelaajan ${miss} sukupuoli: ${miss};M tai ${miss};N.`;
+      for (const [a, b] of pairs) {
+        if (!names.includes(a) || !names.includes(b) || a === b) return `Pari ${a} + ${b} ei kelpaa.`;
+      }
+      const bySeries = {};
+      pairs.forEach(([a, b]) => { const s = pxSeriesOf(genders[a], genders[b]); (bySeries[s] = bySeries[s] || []).push([a, b]); });
+      const ok = Object.values(bySeries).some(list => list.some((x, i) => list.slice(i + 1).some(y => !x.some(p => y.includes(p)))));
+      if (!ok) return 'Ensimmäiselle kierrokselle tarvitaan ainakin yksi ottelu: samaan sarjaan kaksi paria, joilla ei ole yhteisiä pelaajia (esim. Kalle + Ville ja Pekka + Jussi).';
+      return null;
+    }
+
     // Seuraava kierros: { round, engine } tai { error }. opts.rng (testit), opts.schedules (americano.js).
     function mxNextRound(ev, opts = {}) {
       const type = mxEngineType(ev);
@@ -1181,7 +1415,8 @@
       const rounds = mxRounds(ev);
       if (rounds.length && !opts.force && !mxRoundComplete(ev, rounds.length - 1)) return { error: 'Kierroksen kaikki tulokset eivät ole vielä valmiit.' };
       const res = type === 'americano' ? mxAmericanoRound(ev, rounds, rng, schedules)
-        : type === 'mexicano' ? mxMexicanoRound(ev, rounds, rng) : mxKunkkuRound(ev, rounds, rng);
+        : type === 'mexicano' ? mxMexicanoRound(ev, rounds, rng)
+        : type === 'parisarja' ? pxRound(ev, rounds, rng) : mxKunkkuRound(ev, rounds, rng);
       if (res.error) return res;
       return { round: res.round, engine: Object.assign({}, (ev && ev.engine) || {}, res.engine) };
     }
@@ -1210,6 +1445,7 @@
     // määrää parit (Samuelin päätös 8.12.2026), joten siellä ei vaihdeta. Ottelu lukittuu, kun sillä on tulos tai ohitus.
     function mxSwapCheck(ev, name) {
       if (mxEngineType(ev) === 'americano') return { error: 'Americanossa aikataulu määrää parit, joten paikkoja ei vaihdeta.' };
+      if (isPxEvent(ev)) return { error: 'Parisarjassa parit ovat kiinteät, joten paikkoja ei vaihdeta.' };
       const rounds = mxRounds(ev), r = rounds.length - 1;
       const s = mxSlotOf(rounds[r], name);
       if (!s) return { error: `${name} ei pelaa tällä kierroksella.` };
@@ -1263,6 +1499,7 @@
         if (!sch || !sch[playerCount]) return `Americano on 4–15 pelaajalle (nyt ${playerCount}).`;
         return null;
       }
+      if (type === 'parisarja') return null; // pelaajamäärän sijaan parit tarkistetaan (pxBuildError)
       if (type === 'kunkku' && s.courts < 2) return 'Kunkku tarvitsee vähintään 2 kenttää.';
       if (playerCount < s.courts * 4) return `${s.courts} kenttää tarvitsee vähintään ${s.courts * 4} pelaajaa (nyt ${playerCount}).`;
       return null;
@@ -1281,13 +1518,23 @@
       if (s.scoring === 'points' && s.winningScore) settings.pointsMode = s.pointsMode;
       if (type === 'americano') settings.courts = schedules[names.length][0].length;
       if (type === 'mexicano') settings.pairingMode = s.pairingMode;
+      const px = type === 'parisarja';
+      const genders = {}, pairs = {};
+      if (px) {
+        const g = opts.genders || {}, pl = opts.pairs || [];
+        const perr = pxBuildError(names, g, pl);
+        if (perr) throw new Error(perr);
+        names.forEach(n => { genders[n] = g[n]; });
+        pl.forEach(([a, b], i) => { pairs['p' + (i + 1)] = { a, b, from: 0 }; });
+      }
       const levels = {};
-      if (type !== 'americano') Object.keys(opts.startLevels || {}).forEach(k => { if (names.includes(k) && Number.isFinite(opts.startLevels[k])) levels[k] = opts.startLevels[k]; });
+      if (type === 'mexicano' || type === 'kunkku') Object.keys(opts.startLevels || {}).forEach(k => { if (names.includes(k) && Number.isFinite(opts.startLevels[k])) levels[k] = opts.startLevels[k]; });
       const now = opts.now !== undefined ? opts.now : Date.now();
       const ev = {
         playerCode: opts.playerCode, name: opts.name, type, playerNames: names.slice(),
         ...(Object.keys(levels).length ? { startLevels: encodeMap(levels) } : {}),
-        useSeedPrior: type !== 'americano' && opts.useSeedPrior !== false, settings, games: [], results: {}, engine: {},
+        ...(px ? { genders: encodeMap(genders), pairs } : {}),
+        useSeedPrior: (type === 'mexicano' || type === 'kunkku') && opts.useSeedPrior !== false, settings, games: [], results: {}, engine: {},
         status: 'active', createdAt: new Date(now).toISOString(), autoCloseAt: nextMidnightMs(now)
       };
       const first = mxNextRound(ev, { rng: opts.rng, schedules });
@@ -1503,7 +1750,7 @@
       const win = mxSettings(ev).scoring === 'win', kunkku = eventType(ev) === 'kunkku';
       const out = {
         title: `Kierros ${r} päättyi`, subtitle: `Kierros ${r + 1} alkaa`, personal: null,
-        overview: round.matches.map((m, c) => ({ label: `Kenttä ${c + 1}`, text: `${m.t1.join(' + ')} – ${m.t2.join(' + ')}` })),
+        overview: round.matches.map((m, c) => ({ label: `Kenttä ${c + 1}`, text: (m.series ? PX_SERIES_LABELS[m.series] + ': ' : '') + `${m.t1.join(' + ')} – ${m.t2.join(' + ')}` })),
         sitOuts: round.sitOuts.slice()
       };
       if (!name) return out;
@@ -1521,7 +1768,7 @@
       const c = round.matches.findIndex(m => m.t1.includes(name) || m.t2.includes(name));
       if (c >= 0) {
         const m = round.matches[c], mine = m.t1.includes(name) ? m.t1 : m.t2, opp = mine === m.t1 ? m.t2 : m.t1;
-        p.headline = `Kenttä ${c + 1}`;
+        p.headline = `Kenttä ${c + 1}${m.series ? ' · ' + PX_SERIES_LABELS[m.series] : ''}`;
         const partner = rpTeam(mine, name);
         if (partner) p.lines.push(`Parisi: ${partner}`);
         p.lines.push(`Vastassa: ${opp.join(' + ')}`);

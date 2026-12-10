@@ -159,6 +159,8 @@ textarea.field { resize: none; line-height: 1.45; }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .seg button .st { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
 .seg button .st.done { background: var(--win); }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 1 auto; }
 .seg button .st.cur { background: var(--primary); }
 
 .chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
