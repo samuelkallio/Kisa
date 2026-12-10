@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.9.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.10.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1312,9 +1312,12 @@
     // toinen pelaaja pelaa tilapäisparina toisen parittoman kanssa. Sarjassa M on 4 miestä, S 2 + 2 ja N 4 naista, joten
     // pelaavien miesten ja naisten määrän pitää olla parillinen: tauolle valitaan reiluin tämän ehdon täyttävä joukko,
     // ja jos täysiä kenttiä ei saa, kenttiä käytetään yksi vähemmän.
-    // Pelaavista muodostetaan joukkueet ja ottelut järjestyksessä: 1) mahdollisimman monta kiinteää paria, 2) eri
-    // sarjojen pelit samalla kierroksella, 3) sarja, jota on pelattu vähiten, 4) vähiten pelanneet kiinteät parit,
-    // 5) vähiten kohdattu vastustaja, 6) tilapäisparina uusi pari, 7) arvonta.
+    // Pelaavista muodostetaan joukkueet ja ottelut järjestyksessä (5.10.0):
+    // 1) jäljessä olevat kiinteät parit ensin: yksi peli jäljessä sallitaan, kahdesta alkaen paino 8^(jälki-1),
+    //    enintään 8^3. Muita pareja hajotetaan tilapäispareiksi, jotta myös toissijaiset parit (esim. Samu + JukkaH,
+    //    kun molemmilla on myös toinen pari) pääsevät pelaamaan ja kiinteiden parien pelimäärät pysyvät lähellä
+    //    toisiaan. 2) mahdollisimman monta kiinteää paria, 3) eri sarjojen pelit samalla kierroksella, 4) sarja, jota
+    //    on pelattu vähiten, 5) vähiten kohdattu vastustaja, 6) tilapäisparina uusi pari, 7) arvonta.
     function pxPlan(ev, rounds, rng) {
       const g = pxGenders(ev), courtsMax = mxSettings(ev).courts;
       const active = mxActiveNames(ev).filter(p => g[p]);
@@ -1370,7 +1373,8 @@
       }));
       const pc = mxPartnerCounts(rounds);
       const maxPg = fixed.reduce((m, p) => Math.max(m, pg[p.id] || 0), 0);
-      const qw = (id) => Math.pow(8, Math.min(3, maxPg - (pg[id] || 0)));
+      // Parin paino: yhden pelin ero sallitaan (paino 1), kahden pelin jälkeä alkaen pari menee muiden edelle
+      const qw = (id) => { const gap = maxPg - (pg[id] || 0); return gap <= 1 ? 1 : Math.pow(8, Math.min(3, gap - 1)); };
       const better = (s, b) => { if (!b) return true; for (let i = 0; i < s.length; i++) { if (Math.abs(s[i] - b[i]) > 1e-9) return s[i] > b[i]; } return false; };
       // Saman sarjan joukkueet otteluiksi: paras jako (vähiten kohdattuja), [{ t1, t2 }] ja toistot
       // Kaikki parit -tilassa ensin vastustajasarjojen tasainen jako (osRep), sitten kohtaamiset.
@@ -1397,10 +1401,10 @@
           // Kaikki parit: yksi ryhmä, sarjoja ei huomioida
           let nFixed = 0, qs = 0, tempRep = 0;
           teams.forEach(t => { if (t.id) { nFixed++; qs += qw(t.id); } else tempRep += pc[mxPairKey(t.pl[0], t.pl[1])] || 0; });
-          if (best && nFixed < best.s[0]) return;
+          if (best && qs < best.s[0]) return;
           const mu = matchUp(teams);
           // Vastustajien sarjajakauma: sama vastustajasarja uudelleen maksaa sen aiempien kertojen verran
-          const s = [nFixed, qs, -mu.osRep, -mu.rep, -tempRep];
+          const s = [qs, nFixed, -mu.osRep, -mu.rep, -tempRep];
           if (better(s, best && best.s)) best = { s, matches: mu.list.map(([x, y]) => ({ x, y, series: PX_CROSS })) };
           return;
         }
@@ -1419,17 +1423,20 @@
           sgSum += sg[sr] * list.length / 2;
         }
         teams.forEach(t => { if (t.id) { nFixed++; qs += qw(t.id); } else tempRep += pc[mxPairKey(t.pl[0], t.pl[1])] || 0; });
-        const s = [nFixed, distinct, -sgSum, qs, -rep, -tempRep];
+        const s = [qs, nFixed, distinct, -sgSum, -rep, -tempRep];
         if (better(s, best && best.s)) best = { s, matches };
       };
       const rec = () => {
         if (++nodes > PX_MAX_NODES) return;
         const p = P.find(x => !used.has(x));
         if (p === undefined) { leaf(); return; }
-        // Karsinta: kiinteitä pareja ei voi tulla enempää kuin jäljellä olevista pelaajista
+        // Karsinta: parien painoa (qs) ei voi tulla enempää kuin jäljellä olevista pelaajista muodostuvien
+        // kiinteiden parien suurimmat painot
         if (best) {
-          const cur = teams.filter(t => t.id).length, left = P.length - used.size;
-          if (cur + Math.floor(left / 2) < best.s[0]) return;
+          const cur = teams.reduce((x, t) => x + (t.id ? qw(t.id) : 0), 0), k = Math.floor((P.length - used.size) / 2);
+          const avail = fixed.filter(fp => !used.has(fp.a) && !used.has(fp.b)).map(fp => qw(fp.id)).sort((x, y) => y - x);
+          let ub = cur; for (let i = 0; i < k && i < avail.length; i++) ub += avail[i];
+          if (ub < best.s[0]) return;
         }
         used.add(p);
         const opts = [];
@@ -1821,7 +1828,6 @@
     // Seuraava kierros alkaa automaattisesti, kun kierroksen kaikki tulokset on kirjattu: sen aloittaa laite, joka
     // tallensi viimeisen tuloksen (varalla mikä tahansa auki oleva laite). roundStartedAt (ms) kasvaa jokaisessa
     // vaihdossa, ja tietokannan säännöt hylkäävät toisen laitteen yrityksen luoda sama kierros uudelleen.
-    const ROUND_POPUP_MS = 30000;          // kierrosilmoitus näkyy 30 s
     const RESULT_FIX_MS = 3 * 60000;       // pelaaja voi korjata edellisen kierroksen tulosta 3 min vaihdon jälkeen
     const AUTO_ADVANCE_FALLBACK_MS = 6000; // varalaitteet odottavat 6–12 s ennen kuin aloittavat kierroksen itse
     function nextRoundStartedAt(ev, now) {
@@ -1875,6 +1881,7 @@
     const rpTeam = (t, me) => { const o = t.filter(p => p !== me); return o.length ? o.join(' + ') : ''; };
     // Kierrosilmoituksen sisältö. name = tämän laitteen pelaaja (tai null: yleisnäkymä kaikista kentistä).
     // { title, subtitle, personal: { last, move, headline, lines } | null, overview: [{ label, text }], sitOuts }
+    // Kierroksen yhteenveto pelaajalle (käytettiin kierrosilmoituksessa, joka poistettiin 5.10.0:ssa; säilytetty testattuna logiikkana).
     function roundPopupInfo(ev, name) {
       return isMxEvent(ev) ? mxRoundPopupInfo(ev, name) : kisaRoundPopupInfo(ev, name);
     }
@@ -2144,17 +2151,14 @@ function downloadEventFile(ev) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// ---------- Automaattinen kierroksen vaihto ja kierrosilmoitus (5.3.0) ----------
+// ---------- Automaattinen kierroksen vaihto (5.3.0) ----------
 // Kun kierroksen viimeinen tulos tallentuu, sen tallentanut laite aloittaa seuraavan kierroksen heti (afterWrite).
 // Varalla jokainen auki oleva laite, jolla on yhteys, aloittaa sen 6–12 s kuluttua, jos kukaan ei ehtinyt
 // (esim. viimeisen tuloksen kirjaajan yhteys katkesi). Tietokannan säännöt päästävät läpi vain ensimmäisen.
-// Kun kierros vaihtuu, jokainen laite näyttää kierrosilmoituksen 30 s ajan (tai kunnes OK:ta painetaan).
-// opts: { code(), me() (pelaajan nimi tai null), canAuto() (yhteys kunnossa), tv, fixHint(ev, info) (teksti tai null) }
+// Kierrosilmoitus (30 s popup) poistettiin 5.10.0:ssa Samuelin pyynnöstä: uusi kierros näkyy suoraan näkymässä.
+// opts: { code(), canAuto() (yhteys kunnossa) }
 function createRoundFlow(opts) {
-  let timer = null, busy = false, lastIdx = null, lastCode = null, closePopup = null;
-  const seenKey = () => 'APP_roundSeen_' + opts.code();
-  const getSeen = () => { try { return Number(localStorage.getItem(seenKey())) || 0; } catch (e) { return 0; } };
-  const setSeen = (i) => { try { localStorage.setItem(seenKey(), String(i)); } catch (e) {} };
+  let timer = null, busy = false;
   async function start() {
     const code = opts.code();
     if (busy || !code) return false;
@@ -2172,107 +2176,18 @@ function createRoundFlow(opts) {
       return false;
     } finally { busy = false; }
   }
-  function show(ev, st, ms) {
-    if (closePopup) closePopup();
-    setSeen(st.index);
-    const info = roundPopupInfo(ev, opts.tv ? null : (opts.me() || null));
-    const hint = !opts.tv && opts.fixHint ? opts.fixHint(ev, info) : null;
-    closePopup = showRoundPopup(info, { ms, tv: !!opts.tv, hint, onClose: () => { closePopup = null; } });
-  }
   return {
     afterWrite() { clearTimeout(timer); timer = null; return start(); },
     onData(ev) {
       clearTimeout(timer); timer = null;
       if (!ev) return;
-      if (lastCode !== opts.code()) { lastCode = opts.code(); lastIdx = null; }
       const st = roundState(ev);
       if (st.complete && !isEventClosed(ev, Date.now()) && opts.canAuto()) {
         timer = setTimeout(() => { timer = null; if (opts.canAuto()) start(); }, AUTO_ADVANCE_FALLBACK_MS * (1 + Math.random()));
       }
-      if (lastIdx === null) {
-        // Sivu avattiin: ilmoitus, jos kierros alkoi alle 30 s sitten eikä sitä ole vielä nähty tällä laitteella
-        lastIdx = st.index;
-        const age = st.startedAt ? Date.now() - st.startedAt : Infinity;
-        if (st.index > 0 && age < ROUND_POPUP_MS && getSeen() < st.index) show(ev, st, Math.max(10000, ROUND_POPUP_MS - Math.max(0, age)));
-        return;
-      }
-      if (st.index > lastIdx) show(ev, st, ROUND_POPUP_MS);
-      lastIdx = st.index;
     },
-    reset() { clearTimeout(timer); timer = null; lastIdx = null; lastCode = null; if (closePopup) closePopup(); }
+    reset() { clearTimeout(timer); timer = null; }
   };
-}
-
-// Kierrosilmoitus (molemmat sivut ja TV). Palauttaa sulkufunktion.
-function showRoundPopup(info, o = {}) {
-  if (!document.getElementById('rpStyle')) {
-    const st = document.createElement('style');
-    st.id = 'rpStyle';
-    st.textContent = `
-      .rp-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(8,10,16,.55); display: flex; align-items: center; justify-content: center; padding: 16px; animation: rpIn .18s ease-out; }
-      .rp-card { background: var(--surface, #fff); color: var(--text, #151827); width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto; border-radius: 20px; padding: 18px 18px 16px; box-shadow: 0 18px 50px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 10px; }
-      .rp-kicker { font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted, #5d6478); }
-      .rp-card h2 { margin: 0; font-size: 1.35rem; }
-      .rp-last { font-weight: 700; font-size: .95rem; padding: 8px 12px; border-radius: 12px; background: var(--surface-2, #eef0f5); }
-      .rp-last.up { background: var(--win-soft, #e2f6e9); color: var(--win, #12813e); }
-      .rp-last.down { background: var(--loss-soft, var(--danger-soft, #fdeaea)); color: var(--loss, var(--danger, #c62828)); }
-      .rp-next { border: 2px solid var(--primary, #3d55f5); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
-      .rp-head { font-size: 1.9rem; font-weight: 900; line-height: 1.1; }
-      .rp-move { font-weight: 800; font-size: 1.05rem; }
-      .rp-move.up { color: var(--win, #12813e); } .rp-move.down { color: var(--loss, var(--danger, #c62828)); } .rp-move.stay { color: var(--text-muted, #5d6478); }
-      .rp-line { font-size: .98rem; }
-      .rp-ov { display: flex; flex-direction: column; gap: 4px; }
-      .rp-ov div { display: grid; grid-template-columns: 5.2em 1fr; gap: 8px; font-size: .92rem; padding: 6px 10px; border-radius: 10px; background: var(--surface-2, #eef0f5); }
-      .rp-ov b { white-space: nowrap; }
-      .rp-rest { font-size: .88rem; font-weight: 700; color: var(--rest, #9a5b00); }
-      .rp-hint { font-size: .8rem; color: var(--text-muted, #5d6478); }
-      .rp-card details summary { cursor: pointer; font-size: .85rem; font-weight: 700; color: var(--text-muted, #5d6478); padding: 4px 0; }
-      .rp-bar { height: 4px; border-radius: 4px; background: var(--surface-2, #eef0f5); overflow: hidden; }
-      .rp-bar i { display: block; height: 100%; width: 100%; background: var(--primary, #3d55f5); transform-origin: left; animation: rpBar linear forwards; }
-      .rp-ok { min-height: 50px; border: 0; border-radius: 14px; background: var(--primary, #3d55f5); color: var(--on-primary, #fff); font-weight: 800; font-size: 1.05rem; cursor: pointer; }
-      .rp-wrap.tv .rp-card { max-width: 72vw; font-size: 2.3vh; padding: 3vh 3.5vh; gap: 1.6vh; border-radius: 2vh; background: #171a23; color: #eceef4; }
-      .rp-wrap.tv .rp-card h2 { font-size: 4.6vh; } .rp-wrap.tv .rp-kicker { font-size: 2vh; color: #a0a7b8; }
-      .rp-wrap.tv .rp-ov { display: grid; grid-template-columns: repeat(auto-fit, minmax(28vw, 1fr)); gap: 1vh; }
-      .rp-wrap.tv .rp-ov div { font-size: 2.4vh; background: #1f2330; padding: 1.2vh 1.4vh; border-radius: 1.2vh; }
-      .rp-wrap.tv .rp-rest { font-size: 2.2vh; color: #ffc864; } .rp-wrap.tv .rp-bar { height: .6vh; background: #1f2330; }
-      .rp-wrap.tv .rp-ok { display: none; }
-      @keyframes rpBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-      @keyframes rpIn { from { opacity: 0; } to { opacity: 1; } }`;
-    document.head.appendChild(st);
-  }
-  const e = (s) => esc(s);
-  const ms = Math.max(1000, o.ms || ROUND_POPUP_MS);
-  const wrap = document.createElement('div');
-  wrap.className = 'rp-wrap' + (o.tv ? ' tv' : '');
-  wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'rpTitle');
-  const ov = info.overview.map(x => `<div><b>${e(x.label)}</b><span>${e(x.text)}</span></div>`).join('');
-  const rest = info.sitOuts.length ? `<div class="rp-rest">Tauolla: ${info.sitOuts.map(e).join(', ')}</div>` : '';
-  let body;
-  if (info.personal) {
-    const p = info.personal;
-    body = `${p.last ? `<div class="rp-last ${e(p.last.tone)}">Edellinen kierros: ${e(p.last.text)}</div>` : ''}
-      <div class="rp-next"><div class="rp-head">${e(p.headline)}</div>${p.move ? `<div class="rp-move ${e(p.move.tone)}">${e(p.move.text)}</div>` : ''}
-      ${p.lines.map(l => `<div class="rp-line">${e(l)}</div>`).join('')}</div>
-      ${ov ? `<details><summary>Kaikki kentät</summary><div class="rp-ov">${ov}</div>${rest}</details>` : ''}`;
-  } else body = `<div class="rp-ov">${ov}</div>${rest}`;
-  wrap.innerHTML = `<div class="rp-card"><div><div class="rp-kicker">${e(info.title)}</div><h2 id="rpTitle">${e(info.subtitle)}</h2></div>${body}
-    ${o.hint ? `<div class="rp-hint">${e(o.hint)}</div>` : ''}<div class="rp-bar"><i style="animation-duration:${ms}ms"></i></div>
-    <button class="rp-ok" type="button">OK</button></div>`;
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true; clearTimeout(t); wrap.remove(); document.removeEventListener('keydown', onKey);
-    if (o.onClose) o.onClose();
-  };
-  const onKey = (ev) => { if (ev.key === 'Escape' || ev.key === 'Enter') close(); };
-  const t = setTimeout(close, ms);
-  wrap.querySelector('.rp-ok').onclick = close;
-  wrap.addEventListener('click', (ev) => { if (ev.target === wrap) close(); });
-  document.addEventListener('keydown', onKey);
-  document.body.appendChild(wrap);
-  if (!o.tv) { try { wrap.querySelector('.rp-ok').focus({ preventScroll: true }); } catch (_) {} }
-  try { if (!o.tv && navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (_) {}
-  return close;
 }
 
 // ---------- TV-näkymän runko (5.4.0), yhteinen Kisalle ja peli.html:lle ----------
