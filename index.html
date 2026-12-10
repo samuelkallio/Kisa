@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.7.0
+  Versio: 5.8.0
+
+  v5.8: Parisarjan tauot pelaaja kerrallaan (pari hajoaa tauon ajaksi, toinen pelaa tilapäisparina parittoman
+        kanssa), eri sarjojen pelit samalle kierrokselle, sijoituksessa myös pelaajalista kaikista peleistä.
 
   v5.7: Uusi pelimuoto parisarja: kiinteät parit sarjoissa miehet, seka ja naiset (12–15 pelaajaa, esim. 3 kenttää).
         Luonnissa pari per rivi (Kalle;M + Ville;M), sama pelaaja voi olla useassa parissa. Kierrosmoottori valitsee
@@ -146,7 +149,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.7.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.8.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -303,12 +306,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.7.0"></script>
+  <script src="qrcode.js?v=5.8.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.7.0"></script>
-  <script src="americano.js?v=5.7.0"></script>
-  <script src="kisa-ui.js?v=5.7.0"></script>
+  <script src="kisa-core.js?v=5.8.0"></script>
+  <script src="americano.js?v=5.8.0"></script>
+  <script src="kisa-ui.js?v=5.8.0"></script>
 
   <script type="module">
     // ============================================================
@@ -316,7 +319,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.7.0';
+    const APP_VERSION = '5.8.0';
 
 
 
@@ -908,7 +911,7 @@
     function createHint(type) {
       if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita Kisan tai Mexicanon.';
       if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Kentät ja parit muodostetaan sijoituksen mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
-      if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Pelaajista ilman paria voit muodostaa pareja myöhemmin.';
+      if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Tauot kiertävät pelaaja kerrallaan, ja tauon ajan parin toinen pelaa tilapäisparina. Myös pelaajat ilman paria pelaavat tilapäispareina.';
       if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
       return 'Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.';
     }
