@@ -129,13 +129,19 @@ test('9 miestä + 5 naista: eri sarjoja samalla kierroksella, seka mukana', () =
   assert.ok(cnt.S >= 5 && cnt.M >= 5 && cnt.N >= 2, JSON.stringify(cnt));
 });
 
-test('kiinteät parit: 6+6 ilman taukoja pelaavat aina kiinteinä pareina, sarjat samalla kierroksella', () => {
+test('kiinteät parit: 6+6 ilman taukoja pelaavat aina kiinteinä pareina, sarjat yleensä samalla kierroksella', () => {
   const ev = build(6, 6, 3, 2);
-  for (let r = 1; r < 6; r++) { playRound(ev); nextRound(ev, r); }
+  for (let r = 1; r < 9; r++) { playRound(ev); nextRound(ev, r); }
+  let mixedRounds = 0;
   K.mxRounds(ev).forEach(rd => {
     rd.matches.forEach(x => assert.ok(x.p1 && x.p2, `${x.t1} – ${x.t2} kiinteinä`));
-    assert.ok(new Set(rd.matches.map(x => x.series)).size >= 2);
+    if (new Set(rd.matches.map(x => x.series)).size >= 2) mixedRounds++;
   });
+  // 6 sekaparia vs 3 + 3 miesten ja naisten paria: sekaparit saavat välillä oman kierroksen, jotta pelit pysyvät tasan
+  assert.ok(mixedRounds >= 6, `eri sarjoja samalla kierroksella ${mixedRounds}/9`);
+  const pg = {};
+  K.mxRounds(ev).forEach(rd => rd.matches.forEach(m => [m.p1, m.p2].forEach(id => { pg[id] = (pg[id] || 0) + 1; })));
+  assert.ok(Math.max(...Object.values(pg)) - Math.min(...Object.values(pg)) <= 2, JSON.stringify(pg));
 });
 
 test('tauon aikana pari hajoaa: parin toinen pelaa parittoman kanssa', () => {
@@ -314,4 +320,41 @@ test('kaikki parit: 15 pelaajaa, nopeus', () => {
   const t0 = Date.now();
   for (let i = 0; i < 10; i++) { checkCross(ev, K.mxRounds(ev)[i]); playRound(ev); nextRound(ev, 41 + i); }
   assert.ok(Date.now() - t0 < 5000, `kesto ${Date.now() - t0} ms`);
+});
+
+// ---------- Toissijaiset parit pääsevät pelaamaan (5.10.0) ----------
+// Samuelin tapahtuma 10.12.2026: 8 pelaajaa ilman taukoja, 4 erillistä paria + Samu + JukkaH ja Anne + Tiina.
+// Ennen 5.10.0:aa toissijaiset parit eivät saaneet yhtään peliä, koska 4 kiinteää paria mahtui aina kentälle.
+function samuelEvent(cross, seed = 4) {
+  const g = { Tiina: 'N', Mikko: 'M', TiinaE: 'N', Samu: 'M', Essi: 'N', 'Könö': 'M', Anne: 'N', JukkaH: 'M' };
+  const pairs = [['Tiina', 'Mikko'], ['TiinaE', 'Samu'], ['Essi', 'Könö'], ['Anne', 'JukkaH'], ['Samu', 'JukkaH'], ['Anne', 'Tiina']];
+  return K.buildMxEvent({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: Object.keys(g), genders: g, pairs,
+    settings: { courts: 3, scoring: 'points', pxCross: cross }, now: NOW, rng: rng(seed) });
+}
+const pairGames = (ev) => { const pg = {}; K.pxPairs(ev).forEach(p => { pg[p.id] = 0; }); K.mxRounds(ev).forEach(rd => rd.matches.forEach(m => [m.p1, m.p2].forEach(id => { if (id) pg[id]++; }))); return pg; };
+
+test('toissijaiset parit: kaikki parit pelaavat, pelimäärät lähellä toisiaan (kaikki parit ja saman sarjan tila)', () => {
+  for (const cross of [true, false]) for (const seed of [1, 4, 9]) {
+    const ev = samuelEvent(cross, seed);
+    for (let r = 1; r < 9; r++) { playRound(ev); nextRound(ev, seed * 10 + r); }
+    // Essi + Könö eivät ole muissa pareissa, joten he pelaavat aina yhdessä; muut 5 paria jakavat 6 pelaajaa
+    const pg = pairGames(ev), v = Object.keys(pg).filter(id => id !== 'p3').map(id => pg[id]);
+    assert.ok(Math.min(...v) >= 3, `${cross ? 'kaikki' : 'sarjat'} ${seed}: jokainen pari pelaa ${JSON.stringify(pg)}`);
+    assert.ok(Math.max(...v) - Math.min(...v) <= 2, `${cross ? 'kaikki' : 'sarjat'} ${seed}: ${JSON.stringify(pg)}`);
+    K.mxRounds(ev).forEach(rd => assert.equal(rd.matches.length, cross ? 2 : rd.matches.length));
+  }
+});
+
+test('toissijaiset parit: 5 kierroksen jälkeen ilman pelejä olevat parit pelaavat heti seuraavalla kierroksella', () => {
+  const ev = samuelEvent(true);
+  // Pakotetaan Samuelin tilanne: 5 kierrosta pelkillä ensisijaisilla pareilla
+  ev.games = [];
+  for (let r = 0; r < 5; r++) ev.games.push({ sitOuts: [], matches: [
+    { t1: ['Tiina', 'Mikko'], t2: ['TiinaE', 'Samu'], series: 'A', p1: 'p1', p2: 'p2' },
+    { t1: ['Essi', 'Könö'], t2: ['Anne', 'JukkaH'], series: 'A', p1: 'p3', p2: 'p4' }] });
+  ev.results = {};
+  for (let r = 0; r < 5; r++) ev.results[r] = { 0: { team1Score: 11, team2Score: 7, timestamp: 'x' }, 1: { team1Score: 9, team2Score: 11, timestamp: 'x' } };
+  const rd = nextRound(ev, 77);
+  const ids = rd.matches.flatMap(m => [m.p1, m.p2]).filter(Boolean);
+  assert.ok(ids.includes('p5') && ids.includes('p6'), JSON.stringify(rd.matches));
 });

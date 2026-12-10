@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.9.0
+  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.10.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -19,6 +19,7 @@
   parittoman kanssa. Eri sarjojen pelit samalle kierrokselle. Sijoituksessa lisäksi pelaajat kaikista peleistä.
   5.9.0: Kaikki parit -tila (settings.pxCross): ottelun series 'A', vastustajat tasaisesti eri sarjoista, yksi
   yhteinen parisijoitus, tasatilanteessa vastusten voitto-% (Vast.-sarake).
+  5.10.0: kierrosilmoitus (30 s popup) poistettu; parisarjassa kahden pelin jäljessä oleva kiinteä pari menee edelle.
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -42,7 +43,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.9.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.10.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -129,13 +130,13 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.9.0"></script>
-  <script src="kisa-core.js?v=5.9.0"></script>
-  <script src="americano.js?v=5.9.0"></script>
-  <script src="kisa-ui.js?v=5.9.0"></script>
+  <script src="qrcode.js?v=5.10.0"></script>
+  <script src="kisa-core.js?v=5.10.0"></script>
+  <script src="americano.js?v=5.10.0"></script>
+  <script src="kisa-ui.js?v=5.10.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.9.0';
+    const PELI_VERSION = '5.10.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -172,12 +173,10 @@
       catch (e) { showToast((isPermissionError(e) ? 'Ei oikeutta: ' : 'Tallennus epäonnistui: ') + ((e && e.message) || e), 'error'); return false; }
     }
     const isOrg = () => role === 'organizer';
-    // Automaattinen kierroksen vaihto ja kierrosilmoitus (kisa-core.js)
+    // Automaattinen kierroksen vaihto (kisa-core.js)
     const roundFlow = createRoundFlow({
-      code: () => CODE, me: () => me, tv: URL_PARAMS.get('tv') === '1',
-      canAuto: () => backend.isDevice() || (connState === 'ok' && backend.pendingWrites() === 0),
-      fixHint: (e, info) => !isOrg() && info.personal && info.personal.last && info.personal.last.played
-        ? `Väärä tulos? Voit korjata edellisen kierroksen tuloksen 3 minuutin ajan Peli-välilehdeltä.` : null
+      code: () => CODE,
+      canAuto: () => backend.isDevice() || (connState === 'ok' && backend.pendingWrites() === 0)
     });
     const closed = () => !!ev && isEventClosed(ev, Date.now());
     // Pelaaja: käynnissä oleva kierros ja edellinen kierros 3 min ajan uuden alusta (kirjoitusvirheen korjaus)
