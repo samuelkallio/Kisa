@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.11.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.12.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1207,6 +1207,16 @@
     }
     const PX_MAX_NODES = 400000;
     function isPxEvent(ev) { return eventType(ev) === 'parisarja'; }
+    // Parisarja, jonka ensimmäistä kierrosta ei ole vielä aloitettu (järjestäjä muodostaa parit, 5.12.0)
+    function pxNotStarted(ev) { return isPxEvent(ev) && mxRounds(ev).length === 0; }
+    // Aloituksen yhteenveto: voimassa olevat parit sarjoittain ja aktiiviset pelaajat ilman paria
+    // -> { counts: { M, S, N }, pairs, unpaired: [nimi] }
+    function pxStartSummary(ev) {
+      const r = mxRounds(ev).length, act = pxActivePairs(ev, r), counts = { M: 0, S: 0, N: 0 };
+      act.forEach(p => { counts[p.series]++; });
+      const inPair = new Set(act.flatMap(p => [p.a, p.b]));
+      return { counts, pairs: act.length, unpaired: mxActiveNames(ev).filter(n => !inPair.has(n)) };
+    }
     // Käyttääkö pelimuoto aloitustasoa (mexicano ja kunkku). Americanossa ja parisarjassa ei tasoja.
     function mxUsesLevels(ev) { const t = eventType(ev); return t === 'mexicano' || t === 'kunkku'; }
     function pxGenders(ev) {
@@ -1325,30 +1335,42 @@
       const lastSit = rounds.length ? rounds[rounds.length - 1].sitOuts : [];
       const tiebreakOrder = mxTiebreak(e.tiebreakOrder, active, lastSit, rng);
       const order = mxPickSitOuts(active, rounds, 0, tiebreakOrder).playing; // ensimmäinen = ensimmäisenä tauolle
-      const pos = {}; order.forEach((p, i) => { pos[p] = i; });
       if (mxSettings(ev).pxCross) {
         const C = Math.min(courtsMax, Math.floor(active.length / 4));
         if (C < 1) return { error: 'Pelaajia ei saa jaettua otteluihin: tarvitaan vähintään 4 pelaajaa.' };
         const k = active.length - 4 * C;
         return { courts: C, sitOuts: order.slice(0, k), playing: order.slice(k), tiebreakOrder };
       }
-      const men = order.filter(p => g[p] === 'M'), women = order.filter(p => g[p] === 'N');
-      for (let C = Math.min(courtsMax, Math.floor(active.length / 4)); C >= 1; C--) {
-        const k = active.length - 4 * C;
+      // Saman sarjan tila (5.12.0): kenttiä ei jätetä tyhjäksi eikä taukoja pakoteta yhdelle sukupuolelle. Tauolle
+      // menevät reiluimmat (kuten Kaikki parit -tilassa). Jos pelaavien miesten ja naisten määrä ei silloin mene tasan,
+      // haetaan yhtä reilu tauotus, jolla menee (kukaan ei ole tauolla useammin kuin reiluin valinta vaatii); muuten
+      // kierrokselle tulee yksi sarjojen välinen ottelu (pxRound).
+      const C = Math.min(courtsMax, Math.floor(active.length / 4));
+      if (C < 1) return { error: 'Pelaajia ei saa jaettua otteluihin: tarvitaan vähintään 4 pelaajaa.' };
+      const k = active.length - 4 * C;
+      const fair = order.slice(0, k);
+      const parityOk = (sit) => { const s = new Set(sit); return active.filter(p => !s.has(p) && g[p] === 'M').length % 2 === 0; };
+      let sit = fair;
+      if (k && !parityOk(fair)) {
+        const cnt = {}; rounds.forEach(rd => rd.sitOuts.forEach(p => { cnt[p] = (cnt[p] || 0) + 1; }));
+        const played = {}; rounds.forEach(rd => rd.matches.forEach(m => m.t1.concat(m.t2).forEach(p => { played[p] = true; })));
+        const key = (p) => played[p] || !rounds.length ? (cnt[p] || 0) : 1e9;
+        const t = key(fair[k - 1]);
+        // Vaihdetaan yksi tauolle menijä toiseen sukupuoleen, jos tällä on yhtä vähän taukoja (sama taukomäärä t)
         let best = null;
-        for (let km = 0; km <= Math.min(k, men.length); km++) {
-          const kw = k - km;
-          if (kw > women.length || (men.length - km) % 2 || (women.length - kw) % 2) continue;
-          const sit = men.slice(0, km).concat(women.slice(0, kw));
-          const cost = sit.reduce((s, p) => s + pos[p], 0);
-          if (!best || cost < best.cost) best = { cost, sit };
-        }
-        if (best) {
-          const sitSet = new Set(best.sit);
-          return { courts: C, sitOuts: order.filter(p => sitSet.has(p)), playing: order.filter(p => !sitSet.has(p)), tiebreakOrder };
-        }
+        fair.forEach((a, ia) => {
+          if (key(a) !== t) return;
+          order.slice(k).forEach((b, ib) => {
+            if (g[b] === g[a] || key(b) !== t) return;
+            const cand = fair.filter(x => x !== a).concat([b]);
+            const cost = (k - 1 - ia) + ib;
+            if (!best || cost < best.cost) best = { cost, cand };
+          });
+        });
+        if (best) sit = best.cand;
       }
-      return { error: 'Pelaajia ei saa jaettua otteluihin: tarvitaan vähintään 4 pelaajaa, ja joko kaksi tai neljä miestä ja naista.' };
+      const sitSet = new Set(sit);
+      return { courts: C, sitOuts: order.filter(p => sitSet.has(p)), playing: order.filter(p => !sitSet.has(p)), tiebreakOrder };
     }
     function pxRound(ev, rounds, rng) {
       const r = rounds.length, g = pxGenders(ev), cross = mxSettings(ev).pxCross;
@@ -1373,16 +1395,27 @@
       }));
       const pc = mxPartnerCounts(rounds);
       const maxPg = fixed.reduce((m, p) => Math.max(m, pg[p.id] || 0), 0);
-      // Parin paino: yhden pelin ero sallitaan (paino 1), kahden pelin jälkeä alkaen pari menee muiden edelle
-      const qw = (id) => { const gap = maxPg - (pg[id] || 0); return gap <= 1 ? 1 : Math.pow(8, Math.min(3, gap - 1)); };
+      // Parin paino (5.12.0): yhden pelin ero sallitaan (paino 1), kahden pelin jälkeä alkaen pari menee muiden edelle
+      // (8^(jälki-1), enintään 8^6, jotta myös 4+ peliä jäljessä olevien järjestys säilyy). Pari, joka on jo vähintään
+      // 3 peliä vähiten pelanneen parin edellä, saa painon -1: sen pelaajat pelaavat mieluummin muiden kanssa. Vertailu
+      // suhteutetaan kierroksiin, joina pari on ollut voimassa (vain parit, jotka ovat olleet voimassa vähintään 3 kierrosta).
+      const span = (p) => r - p.from;
+      const refPairs = pxActivePairs(ev, r).filter(p => span(p) >= 3);
+      const minRate = refPairs.length ? Math.min(...refPairs.map(p => (pg[p.id] || 0) / span(p))) : null;
+      const qwOf = {};
+      fixed.forEach(p => {
+        const v = pg[p.id] || 0, gap = maxPg - v;
+        qwOf[p.id] = minRate != null && v - minRate * span(p) >= 3 - 1e-9 ? -1 : gap <= 1 ? 1 : Math.pow(8, Math.min(6, gap - 1));
+      });
+      const qw = (id) => qwOf[id];
       const better = (s, b) => { if (!b) return true; for (let i = 0; i < s.length; i++) { if (Math.abs(s[i] - b[i]) > 1e-9) return s[i] > b[i]; } return false; };
       // Saman sarjan joukkueet otteluiksi: paras jako (vähiten kohdattuja), [{ t1, t2 }] ja toistot
-      // Kaikki parit -tilassa ensin vastustajasarjojen tasainen jako (osRep), sitten kohtaamiset.
+      // Kaikki parit -tilassa ensin vähiten kohdatut (5.12.0), sitten vastustajasarjojen tasainen jako (osRep).
       const osCost = (x, y) => (x.id && os[x.id] && os[x.id][y.series] || 0) + (y.id && os[y.id] && os[y.id][x.series] || 0);
       const matchUp = (teams) => {
         let bestM = null;
         const rec = (left, acc, rep, osRep) => {
-          if (!left.length) { if (!bestM || osRep < bestM.osRep || (osRep === bestM.osRep && rep < bestM.rep)) bestM = { rep, osRep, list: acc.slice() }; return; }
+          if (!left.length) { if (!bestM || rep < bestM.rep || (rep === bestM.rep && osRep < bestM.osRep)) bestM = { rep, osRep, list: acc.slice() }; return; }
           const [x, ...rest] = left;
           rest.forEach((y, i) => {
             const k1 = teamKey(x), k2 = teamKey(y), k = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
@@ -1396,35 +1429,52 @@
       };
       let best = null, nodes = 0;
       const teams = [], used = new Set();
+      // Sarjojen välisiä otteluita vähintään: 1, jos pelaavia miehiä (ja naisia) on pariton määrä (saman sarjan tila)
+      const minCross = !cross && P.filter(p => g[p] === 'M').length % 2 ? 1 : 0;
       const leaf = () => {
         if (cross) {
           // Kaikki parit: yksi ryhmä, sarjoja ei huomioida
           let nFixed = 0, qs = 0, tempRep = 0;
           teams.forEach(t => { if (t.id) { nFixed++; qs += qw(t.id); } else tempRep += pc[mxPairKey(t.pl[0], t.pl[1])] || 0; });
-          if (best && qs < best.s[0]) return;
+          if (best && qs < best.s[1]) return;
           const mu = matchUp(teams);
-          // Vastustajien sarjajakauma: sama vastustajasarja uudelleen maksaa sen aiempien kertojen verran
-          const s = [qs, nFixed, -mu.osRep, -mu.rep, -tempRep];
+          // Uudet vastustajat ensin, sitten vastustajien sarjajakauma (sama vastustajasarja uudelleen maksaa sen aiempien kertojen verran)
+          const s = [0, qs, nFixed, -mu.rep, -mu.osRep, -tempRep];
           if (better(s, best && best.s)) best = { s, matches: mu.list.map(([x, y]) => ({ x, y, series: PX_CROSS })) };
           return;
         }
         const bySeries = { M: [], S: [], N: [] };
         teams.forEach(t => bySeries[t.series].push(t));
-        if (PX_SERIES.some(sr => bySeries[sr].length % 2)) return;
-        let rep = 0, nFixed = 0, qs = 0, tempRep = 0, sgSum = 0, distinct = 0;
-        const matches = [];
-        for (const sr of PX_SERIES) {
-          const list = bySeries[sr];
-          if (!list.length) continue;
-          distinct++;
-          const mu = matchUp(list);
-          rep += mu.rep;
-          mu.list.forEach(([x, y]) => matches.push({ x, y, series: sr }));
-          sgSum += sg[sr] * list.length / 2;
-        }
+        // Pariton määrä joukkueita kahdessa sarjassa (miesten tai naisten määrä ei mene tasan): yksi sarjojen välinen
+        // ottelu (series 'A', kuten Kaikki parit -tilassa). Kaikki vaihtoehdot kokeillaan.
+        const odd = PX_SERIES.filter(sr => bySeries[sr].length % 2);
+        let nFixed = 0, qs = 0, tempRep = 0;
         teams.forEach(t => { if (t.id) { nFixed++; qs += qw(t.id); } else tempRep += pc[mxPairKey(t.pl[0], t.pl[1])] || 0; });
-        const s = [qs, nFixed, distinct, -sgSum, -rep, -tempRep];
-        if (better(s, best && best.s)) best = { s, matches };
+        const nCross = odd.length ? 1 : 0;
+        if (best && (-nCross < best.s[0] || (-nCross === best.s[0] && qs < best.s[1]))) return;
+        const options = odd.length ? [] : [null];
+        if (odd.length === 2) bySeries[odd[0]].forEach(x => bySeries[odd[1]].forEach(y => options.push([x, y])));
+        for (const cm of options) {
+          let rep = 0, sgSum = 0, distinct = 0;
+          const matches = [];
+          if (cm) {
+            const k1 = teamKey(cm[0]), k2 = teamKey(cm[1]), k = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
+            rep += met[k] || 0;
+            matches.push({ x: cm[0], y: cm[1], series: PX_CROSS });
+          }
+          for (const sr of PX_SERIES) {
+            const list = cm ? bySeries[sr].filter(t => t !== cm[0] && t !== cm[1]) : bySeries[sr];
+            if (!list.length) continue;
+            distinct++;
+            const mu = matchUp(list);
+            rep += mu.rep;
+            mu.list.forEach(([x, y]) => matches.push({ x, y, series: sr }));
+            sgSum += sg[sr] * list.length / 2;
+          }
+          // 5.12.0: vähiten kohdatut ennen sarjasääntöjä (eri sarjat samalla kierroksella, vähiten pelattu sarja)
+          const s = [-nCross, qs, nFixed, -rep, distinct, -sgSum, -tempRep];
+          if (better(s, best && best.s)) best = { s, matches };
+        }
       };
       const rec = () => {
         if (++nodes > PX_MAX_NODES) return;
@@ -1432,11 +1482,11 @@
         if (p === undefined) { leaf(); return; }
         // Karsinta: parien painoa (qs) ei voi tulla enempää kuin jäljellä olevista pelaajista muodostuvien
         // kiinteiden parien suurimmat painot
-        if (best) {
+        if (best && best.s[0] === -minCross) {
           const cur = teams.reduce((x, t) => x + (t.id ? qw(t.id) : 0), 0), k = Math.floor((P.length - used.size) / 2);
-          const avail = fixed.filter(fp => !used.has(fp.a) && !used.has(fp.b)).map(fp => qw(fp.id)).sort((x, y) => y - x);
+          const avail = fixed.filter(fp => !used.has(fp.a) && !used.has(fp.b)).map(fp => qw(fp.id)).filter(x => x > 0).sort((x, y) => y - x);
           let ub = cur; for (let i = 0; i < k && i < avail.length; i++) ub += avail[i];
-          if (ub < best.s[0]) return;
+          if (ub < best.s[1]) return;
         }
         used.add(p);
         const opts = [];
@@ -1454,7 +1504,8 @@
       };
       rec();
       if (!best) return { error: 'Kierrosta ei saatu muodostettua. Tarkista pelaajien sukupuolet.' };
-      const ms = cross ? best.matches : best.matches.sort((u, v) => PX_SERIES.indexOf(u.series) - PX_SERIES.indexOf(v.series));
+      const sOrd = (x) => x === PX_CROSS ? 9 : PX_SERIES.indexOf(x);
+      const ms = cross ? best.matches : best.matches.sort((u, v) => sOrd(u.series) - sOrd(v.series));
       return {
         round: {
           sitOuts: plan.sitOuts,
@@ -1687,6 +1738,9 @@
         useSeedPrior: (type === 'mexicano' || type === 'kunkku') && opts.useSeedPrior !== false, settings, games: [], results: {}, engine: {},
         status: 'active', createdAt: new Date(now).toISOString(), autoCloseAt: nextMidnightMs(now)
       };
+      // Parisarja (5.12.0, Samuelin pyyntö 11.12.2026): ensimmäistä kierrosta ei luoda heti. Järjestäjä muodostaa ja
+      // tarkistaa parit Pelaajat-näkymässä ja aloittaa ensimmäisen kierroksen itse (pxNotStarted).
+      if (px) return ev;
       const first = mxNextRound(ev, { rng: opts.rng, schedules });
       if (first.error) throw new Error(first.error);
       ev.games = [first.round];

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.11.0
+  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.12.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -20,6 +20,8 @@
   5.9.0: Kaikki parit -tila (settings.pxCross): ottelun series 'A', vastustajat tasaisesti eri sarjoista, yksi
   yhteinen parisijoitus, tasatilanteessa vastusten voitto-% (Vast.-sarake).
   5.10.0: kierrosilmoitus (30 s popup) poistettu; parisarjassa kahden pelin jäljessä oleva kiinteä pari menee edelle.
+  5.12.0: parisarja alkaa ilman kierrosta: järjestäjä muodostaa parit Pelaajat-näkymässä ja aloittaa 1. kierroksen
+  (pxNotStarted, startFirstRound). Saman sarjan tilassa yksi sarjojen välinen ottelu, kun miehiä/naisia on pariton määrä.
   5.11.0: kaikki parit saavat sijan (pxRankRows), Kaikki parit -tilassa sarjoittaiset sijoitukset (bySeries), Historia vierittyy.
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
@@ -44,7 +46,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.11.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.12.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -131,13 +133,13 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.11.0"></script>
-  <script src="kisa-core.js?v=5.11.0"></script>
-  <script src="americano.js?v=5.11.0"></script>
-  <script src="kisa-ui.js?v=5.11.0"></script>
+  <script src="qrcode.js?v=5.12.0"></script>
+  <script src="kisa-core.js?v=5.12.0"></script>
+  <script src="americano.js?v=5.12.0"></script>
+  <script src="kisa-ui.js?v=5.12.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.11.0';
+    const PELI_VERSION = '5.12.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -243,7 +245,7 @@
       }
       return [['play', 'court', 'Peli'], ['round', 'grid', 'Kierros'], ['standings', 'trophy', 'Sijoitus'], ['me', 'user', 'Minä']];
     }
-    const defaultTab = () => isOrg() ? 'round' : 'play';
+    const defaultTab = () => isOrg() ? (ev && pxNotStarted(ev) ? 'players' : 'round') : 'play';
     function switchTab(id) { tab = id; viewRound = null; if (id !== 'players') pmSel = null; render(); }
     function renderNav() {
       const nav = $('nav');
@@ -259,7 +261,7 @@
       const done = round ? round.matches.filter((_, c) => mxResult(ev, cur, c) || mxSkipped(ev, cur, c)).length : 0;
       const total = round ? round.matches.length : 0;
       $('tbName').textContent = ev.name || CODE;
-      $('tbSub').textContent = `${mxFormatLabel(ev)} · ${closed() ? 'Päätetty · ' : ''}Kierros ${cur + 1} · ${done}/${total} tulosta`;
+      $('tbSub').textContent = pxNotStarted(ev) ? `${mxFormatLabel(ev)} · ${closed() ? 'Päätetty · ' : ''}Ei vielä alkanut` : `${mxFormatLabel(ev)} · ${closed() ? 'Päätetty · ' : ''}Kierros ${cur + 1} · ${done}/${total} tulosta`;
       $('tbProgress').style.width = (total ? Math.round(100 * done / total) : 0) + '%';
       $('btnShare').classList.toggle('hidden', backend.isDevice());
       $('closedBanner').classList.toggle('hidden', !closed());
@@ -314,7 +316,7 @@
     function renderRound(m, r) {
       const rounds = K_rounds(), cur = rounds.length - 1, round = rounds[r];
       m.innerHTML = '';
-      if (!round) { m.innerHTML = '<div class="muted center">Ei kierroksia.</div>'; return; }
+      if (!round) { if (pxNotStarted(ev)) renderNotStarted(m); else m.innerHTML = '<div class="muted center">Ei kierroksia.</div>'; return; }
       const done = round.matches.filter((_, c) => mxResult(ev, r, c) || mxSkipped(ev, r, c)).length;
       const sub = roundSubline(r);
       // Selaus nuolilla: aiemmat kierrokset (historia) ja takaisin käynnissä olevaan
@@ -477,6 +479,36 @@
       });
     }
 
+    // ---------- Parisarjan aloitus (5.12.0): ensimmäinen kierros vasta, kun järjestäjä on muodostanut parit ----------
+    function startSummaryHtml() {
+      const sm = pxStartSummary(ev);
+      return `<div class="small">Parit: ${PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${sm.counts[sr]}`).join(' · ')}</div>`
+        + (sm.unpaired.length ? `<div class="small muted">Ilman paria (pelaavat tilapäisparina): ${sm.unpaired.map(esc).join(', ')}</div>` : '<div class="small muted">Kaikilla pelaajilla on pari.</div>');
+    }
+    function startCard(withPlayersLink) {
+      const card = document.createElement('div'); card.className = 'card col start-card';
+      card.innerHTML = `<h2>Peli ei ole vielä alkanut</h2><div class="small muted">Muodosta ja tarkista parit: valitse pelaaja ja napauta toista. Ensimmäinen kierros arvotaan, kun painat Aloita.</div>${startSummaryHtml()}`;
+      const row = document.createElement('div'); row.className = 'btn-row wrap';
+      if (withPlayersLink) row.appendChild(btn('Muodosta parit', 'ghost', () => switchTab('players'), 'users'));
+      const go = btn('Aloita 1. kierros', '', () => startFirstRound(), 'check');
+      go.disabled = closed();
+      row.appendChild(go);
+      card.appendChild(row);
+      return card;
+    }
+    function renderNotStarted(m) {
+      if (isOrg()) { m.appendChild(startCard(true)); return; }
+      m.insertAdjacentHTML('beforeend', `<div class="card col"><h2>Peli alkaa pian</h2><div class="small muted">Järjestäjä muodostaa parit. Ensimmäinen kierros näkyy tässä, kun järjestäjä aloittaa pelin.</div></div>`);
+    }
+    async function startFirstRound() {
+      const sm = pxStartSummary(ev);
+      const text = `Parit: ${PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${sm.counts[sr]}`).join(', ')}.`
+        + (sm.unpaired.length ? ` Ilman paria (pelaavat tilapäisparina): ${sm.unpaired.join(', ')}.` : '')
+        + ' Pareja voi lisätä ja poistaa myös pelin aikana: muutos tulee voimaan seuraavalta kierrokselta.';
+      if (!(await confirmSheet('Aloitetaanko peli?', text, 'Aloita 1. kierros'))) return;
+      await nextRound();
+    }
+
     async function nextRound() {
       // Luetaan tuorein tila ennen kierroksen luontia, ettei kaksi laitetta luo samaa kierrosta eri pareilla
       let fresh;
@@ -485,7 +517,7 @@
       if (mxRounds(fresh).length !== K_rounds().length) { onData(fresh); showToast('Uusi kierros oli jo aloitettu.'); return; }
       const u = mxNextRoundUpdate(fresh);
       if (u.error) { showToast(u.error, 'error'); return; }
-      if (await write(() => backend.update('events/' + CODE, u.update), `Kierros ${K_rounds().length + 1} aloitettu`)) { viewRound = null; tab = 'round'; }
+      if (await write(() => backend.update('events/' + CODE, u.update), `Kierros ${K_rounds().length + 1} aloitettu`)) { viewRound = null; tab = 'round'; render(); }
     }
 
     const fmtDiff = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(2).replace('.', ',');
@@ -511,7 +543,7 @@
     function renderPxStandings(m) {
       const st = pxStandings(ev), win = mxSettings(ev).scoring === 'win';
       const cross = pxCross(ev), ow = (x) => x.oppWinRate == null ? '–' : Math.round(x.oppWinRate * 100) + '%';
-      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${cross ? 'Kiinteät parit yhteisessä listassa ja sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa). Vastustajat jaetaan tasaisesti eri sarjoista. Vast. = vastustajien voitto-% muissa peleissä; se ratkaisee tasatilanteen.' : 'Kiinteät parit sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa).'} Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', sitten piste-eron keskiarvo per peli'}. Jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta, koska luvut ovat suhteessa pelien määrään. Pelaajalistassa sijan saa, kun on pelannut vähintään puolet kärjen pelimäärästä.</div></div>`;
+      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${cross ? 'Kiinteät parit yhteisessä listassa ja sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa). Vastustajat jaetaan tasaisesti eri sarjoista. Vast. = vastustajien voitto-% muissa peleissä; se ratkaisee tasatilanteen.' : 'Kiinteät parit sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa, sarjojen väliset ottelut kummankin parin rivillä).'} Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', sitten piste-eron keskiarvo per peli'}. Jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta, koska luvut ovat suhteessa pelien määrään. Pelaajalistassa sijan saa, kun on pelannut vähintään puolet kärjen pelimäärästä.</div></div>`;
       const mine = (x) => !!me && (x.a === me || x.b === me);
       const addTable = (sr, rows) => {
         if (!rows.length) return;
@@ -656,7 +688,7 @@
     function renderPlay(m) {
       if (!me) { namePicker(m, 'Valitse nimesi, niin näet oman ottelusi ja voit kirjata sen tuloksen.'); return; }
       const rounds = K_rounds(), cur = rounds.length - 1, round = rounds[cur];
-      if (!round) { m.innerHTML = '<div class="muted center">Ei kierroksia.</div>'; return; }
+      if (!round) { if (pxNotStarted(ev)) renderNotStarted(m); else m.innerHTML = '<div class="muted center">Ei kierroksia.</div>'; return; }
       const mm = myMatch(cur);
       const head = document.createElement('div'); head.className = 'row between';
       head.innerHTML = mm ? `<div class="court-no"><span class="k">Kenttä</span><span class="n">${mm.c + 1}</span></div><span class="small muted">Kierros ${cur + 1}</span>`
@@ -846,9 +878,11 @@
       const inRound = {}; round.matches.forEach(mt => { inRound[mt.p1] = true; inRound[mt.p2] = true; });
       const hint = !pmSel ? 'Valitse pelaaja ja napauta toista, niin heistä tulee pari. Napauta paria nähdäksesi sen tiedot.'
         : closed() ? 'Tapahtuma on päätetty.' : `Napauta pelaajaa, josta tulee pelaajan ${pmSel} pari`;
+      const notStarted = pxNotStarted(ev);
       const info = document.createElement('div'); info.className = 'row between';
-      info.innerHTML = `<div><h2>${names.length} pelaajaa · ${activeNow.length} paria</h2><div class="muted small">${esc(hint)}</div></div><span class="count-badge">Kierros ${r + 1}</span>`;
+      info.innerHTML = `<div><h2>${names.length} pelaajaa · ${activeNow.length} paria</h2><div class="muted small">${esc(hint)}</div></div><span class="count-badge">${notStarted ? 'Ei alkanut' : `Kierros ${r + 1}`}</span>`;
       m.appendChild(info);
+      if (notStarted && !pmSel) m.appendChild(startCard(false));
       if (names.length > PM_SEARCH_MIN) renderPlayerSearch(m, pmSearch, m);
 
       // Parit sarjoittain
@@ -864,7 +898,7 @@
           const offPlayer = ina[p.a] || ina[p.b];
           const b = document.createElement('button'); b.type = 'button';
           b.className = 'px-pair' + (off || offPlayer ? ' off' : '') + (pmSel && (p.a === pmSel || p.b === pmSel) ? ' sel' : '');
-          const state = off ? 'lopettanut' : offPlayer ? 'pelaaja pois' : p.from >= next ? 'alkaa seuraavalla' : inRound[p.id] ? 'pelaa nyt' : 'ei pelaa nyt';
+          const state = off ? 'lopettanut' : offPlayer ? 'pelaaja pois' : p.from >= next ? (next === 0 ? 'valmis' : 'alkaa seuraavalla') : inRound[p.id] ? 'pelaa nyt' : 'ei pelaa nyt';
           b.innerHTML = `<b>${esc(pxPairLabel(p))}</b><span class="tiny muted">${x ? `${x.played} peliä · ` : ''}${state}</span>`;
           b.onclick = () => openPairSheet(p.id);
           lst.appendChild(b);
@@ -1091,7 +1125,7 @@
           const active = mxActiveNames(ev).length;
           const amInfo = mxAmericanoInfo(ev), target = mxTargetLabel(ev);
           const info = el('div', 'card small muted');
-          const pxInfo = type === 'parisarja' ? (() => { const a = pxActivePairs(ev, K_rounds().length); return '<br>Parit: ' + PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${a.filter(p => p.series === sr).length}`).join(' · ') + '. Tauot kiertävät pelaaja kerrallaan. Tauolla olevan parin toinen pelaa tilapäisparina parittoman kanssa. ' + (pxCross(ev) ? 'Vastustajat: kaikki parit, eli mikä tahansa pari voi pelata mitä tahansa paria vastaan, ja parisijoitus on yksi yhteinen lista.' : 'Vastustajat: saman sarjan parit, ja eri sarjojen pelejä pelataan samalla kierroksella mahdollisuuksien mukaan.'); })() : '';
+          const pxInfo = type === 'parisarja' ? (() => { const a = pxActivePairs(ev, K_rounds().length); return '<br>Parit: ' + PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${a.filter(p => p.series === sr).length}`).join(' · ') + '. Tauot kiertävät pelaaja kerrallaan. Tauolla olevan parin toinen pelaa tilapäisparina parittoman kanssa. ' + (pxCross(ev) ? 'Vastustajat: kaikki parit, eli mikä tahansa pari voi pelata mitä tahansa paria vastaan, ja parisijoitus on yksi yhteinen lista.' : 'Vastustajat: saman sarjan parit, ja eri sarjojen pelejä pelataan samalla kierroksella mahdollisuuksien mukaan. Jos pelaavien miesten tai naisten määrä ei mene tasan, kierroksella on yksi sarjojen välinen ottelu, jotta kaikki kentät ovat käytössä.'); })() : '';
           info.innerHTML = `<b>${esc(mxFormatLabel(ev))}</b> · ${s.scoring === 'win' ? 'vain voittaja' : 'pisteet' + (target ? ' (' + esc(target.toLowerCase()) + ')' : ', vapaa pistemäärä')}${engineType === 'mexicano' ? ' · parit ' + esc(s.pairingMode) : ''}${pxInfo}${amInfo ? `<br>Aikataulun kierros ${amInfo.round}/${amInfo.len}${amInfo.round < amInfo.len ? ` – kaikki parit ovat pelanneet, kun ${amInfo.len - amInfo.round} kierrosta on vielä pelattu` : ' – aikataulu on pelattu loppuun, seuraava kierros aloittaa uuden arvotun aikataulun'}.` : ''}<br>Pisteytys ja pelimuoto valitaan luonnissa, eikä niitä voi muuttaa kesken tapahtuman.`;
           sh.body.appendChild(info);
           if (engineType !== 'americano') {
@@ -1169,7 +1203,8 @@
       openSheetT('Tapahtuma luotu', (sh, close) => {
         sh.innerHTML = `<p class="info-text">Jaa <b>pelaajakoodi</b> kaikille (QR-koodi yläpalkissa). Säilytä <b>järjestäjäkoodi</b> itselläsi – sillä avaat hallinnan toisella laitteella.</p>`;
         renderCodesRow(sh, { playerCode: CODE, orgCode: organizerCode, onPlayer: openShare, onOrg: () => openOrgCodeSheet({ code: organizerCode, adminUrl: adminUrlFor(organizerCode) }) });
-        sh.appendChild(btn('Aloita', '', close, 'check'));
+        if (pxNotStarted(ev)) sh.insertAdjacentHTML('beforeend', '<p class="info-text">Muodosta ja tarkista parit Pelaajat-näkymässä. Ensimmäinen kierros alkaa, kun painat <b>Aloita 1. kierros</b>.</p>');
+        sh.appendChild(btn(pxNotStarted(ev) ? 'Jatka' : 'Aloita', '', close, 'check'));
       });
     }
 
@@ -1209,7 +1244,7 @@
       const target = mxTargetLabel(ev);
       tvShell.header({
         title: ev.name || CODE,
-        status: `${esc(mxFormatLabel(ev))} · ${closed() ? 'Päätetty · ' : ''}Kierros <strong>${r + 1}</strong> · ${done}/${round.matches.length} tulosta${target ? ' · ' + esc(target) : ''}`,
+        status: pxNotStarted(ev) ? `${esc(mxFormatLabel(ev))} · Peli alkaa pian` : `${esc(mxFormatLabel(ev))} · ${closed() ? 'Päätetty · ' : ''}Kierros <strong>${r + 1}</strong> · ${done}/${round.matches.length} tulosta${target ? ' · ' + esc(target) : ''}`,
         qr: tvQr()
       });
       const card = (m, c) => {
@@ -1223,10 +1258,10 @@
       const sit = round.sitOuts.length ? `<div class="tvk-sit">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : '';
       const nM = round.matches.length;
       tvShell.pane('left', {
-        title: `Kentät · kierros ${r + 1}`,
+        title: pxNotStarted(ev) ? 'Kentät' : `Kentät · kierros ${r + 1}`,
         info: `${done}/${nM}`,
         layouts: [1, 2, 3, 4].filter(c => c === 1 || c <= nM),
-        build: (cols) => `<div class="tvx-grid" style="--c:${cols}">${round.matches.map(card).join('')}${sit}</div>`
+        build: (cols) => pxNotStarted(ev) ? '<div class="tvk-sit">Järjestäjä muodostaa parit. Ensimmäinen kierros alkaa pian.</div>' : `<div class="tvx-grid" style="--c:${cols}">${round.matches.map(card).join('')}${sit}</div>`
       });
       if (PX()) { renderPxTVStandings(win); return; }
       const rows = mxStandings(ev);
