@@ -358,3 +358,30 @@ test('toissijaiset parit: 5 kierroksen jälkeen ilman pelejä olevat parit pelaa
   const ids = rd.matches.flatMap(m => [m.p1, m.p2]).filter(Boolean);
   assert.ok(ids.includes('p5') && ids.includes('p6'), JSON.stringify(rd.matches));
 });
+
+// ---------- Sijoitus kaikille pareille ja sarjoittain (5.11.0) ----------
+test('sijoitus: jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta; Kaikki parit -tilassa myös sarjoittain', () => {
+  const ev = samuelEvent(true);
+  ev.games = [];
+  for (let r = 0; r < 5; r++) ev.games.push({ sitOuts: [], matches: [
+    { t1: ['Tiina', 'Mikko'], t2: ['TiinaE', 'Samu'], series: 'A', p1: 'p1', p2: 'p2' },
+    { t1: ['Essi', 'Könö'], t2: ['Anne', 'JukkaH'], series: 'A', p1: 'p3', p2: 'p4' }] });
+  ev.games.push({ sitOuts: [], matches: [
+    { t1: ['Samu', 'JukkaH'], t2: ['Anne', 'Tiina'], series: 'A', p1: 'p5', p2: 'p6' },
+    { t1: ['Essi', 'Könö'], t2: ['Mikko', 'TiinaE'], series: 'A', p1: 'p3' }] });
+  ev.results = {};
+  for (let r = 0; r < 6; r++) ev.results[r] = { 0: { team1Score: 11, team2Score: 7, timestamp: 'x' }, 1: { team1Score: 9, team2Score: 11, timestamp: 'x' } };
+  const st = K.pxStandings(ev).A;
+  assert.equal(st.length, 6);
+  assert.ok(st.every(x => x.ranked && x.place >= 1), JSON.stringify(st.map(x => [x.name, x.played, x.place])));
+  // Samu + JukkaH: 1 peli, 1 voitto (100 %) on kärjessä Tiina + Mikko -parin (5/5) kanssa, vaikka pelejä on vähemmän
+  assert.ok(st.find(x => x.id === 'p5').place <= 2);
+  const by = K.pxStandings(ev, { bySeries: true });
+  assert.deepEqual(Object.keys(by), ['M', 'S', 'N']);
+  assert.deepEqual(by.S.map(x => x.id).sort(), ['p1', 'p2', 'p3', 'p4'].sort());
+  assert.deepEqual(by.M.map(x => x.id), ['p5']);
+  assert.deepEqual(by.N.map(x => x.id), ['p6']);
+  assert.ok(Object.values(by).every(rows => rows.every((x, i) => x.place <= i + 1)));
+  // Saman sarjan tilassa bySeries ei muuta tulosta
+  assert.deepEqual(Object.keys(K.pxStandings(build(6, 6), { bySeries: true })), ['M', 'S', 'N']);
+});
