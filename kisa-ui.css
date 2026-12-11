@@ -307,6 +307,8 @@ textarea.field { resize: none; line-height: 1.45; }
 .sheet-head .icon-btn { width: 38px; height: 38px; background: var(--surface-2); border-radius: 50%; }
 .sheet-head .icon-btn .ic { width: 20px; height: 20px; }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+/* Sisältö ei kutistu (pitkä lista vierittyy eikä kortteja puristeta päällekkäin, 5.11.0) */
+.sheet-body > * { flex-shrink: 0; }
 .sheet-foot { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 @keyframes slideUp { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

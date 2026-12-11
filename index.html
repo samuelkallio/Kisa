@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.10.0
+  Versio: 5.11.0
+
+  v5.11: Parisarjassa jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta. Kaikki parit -tilassa
+         sijoitus myös sarjoittain. Alaikkunoiden sisältö vierittyy eikä kutistu (Historia-rivit eivät leikkaannu).
 
   v5.10: Kierroksen jälkeinen 30 s kierrosilmoitus poistettu kaikista pelimuodoista. Parisarjassa jäljessä olevat
          kiinteät parit menevät edelle (muita pareja hajotetaan tarvittaessa), joten myös toissijaiset parit pelaavat.
@@ -156,7 +159,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.10.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.11.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -313,12 +316,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.10.0"></script>
+  <script src="qrcode.js?v=5.11.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.10.0"></script>
-  <script src="americano.js?v=5.10.0"></script>
-  <script src="kisa-ui.js?v=5.10.0"></script>
+  <script src="kisa-core.js?v=5.11.0"></script>
+  <script src="americano.js?v=5.11.0"></script>
+  <script src="kisa-ui.js?v=5.11.0"></script>
 
   <script type="module">
     // ============================================================
@@ -326,7 +329,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.10.0';
+    const APP_VERSION = '5.11.0';
 
 
 

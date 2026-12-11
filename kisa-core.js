@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.10.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.11.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1464,8 +1464,8 @@
       };
     }
     // Sijoitus sarjoittain pareittain, sama järjestys kuin muissa muodoissa (voitto-%, piste-eron keskiarvo, pelit).
-    // Sijoitukseen pääsee, kun pari on pelannut vähintään puolet sarjansa eniten pelanneen parin peleistä.
-    // -> { M: rows, S: rows, N: rows } (Kaikki parit -tilassa { A: rows }), rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
+    // Sijan saa jokainen pari, jolla on pelejä (5.11.0, pxRankRows).
+    // -> { M: rows, S: rows, N: rows } (Kaikki parit -tilassa { A: rows }, opts.bySeries -> { M, S, N }), rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
     // pointDiffSum, avgPointDiff, sitOuts, oppWinRate, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
     function pxStandings(ev, opts = {}) {
       const rounds = mxRounds(ev), cur = rounds.length - 1;
@@ -1512,25 +1512,35 @@
           return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: oppWin(p.id),
             inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
         });
-        const maxPlayed = rows.reduce((m, x) => Math.max(m, x.played), 0);
-        const minGames = Math.max(1, Math.ceil(maxPlayed * MX_MIN_GAMES_SHARE));
-        rows.forEach(x => { x.ranked = x.played >= minGames; });
-        // Kaikki parit -tilassa tasatilanteen ratkaisee vastusten taso (vahvempia vastaan pelannut ensin)
-        const ow = (x) => x.oppWinRate == null ? -1 : x.oppWinRate;
-        const same = (x, y) => Math.abs(x.winRate - y.winRate) < 1e-9 && Math.abs(x.avgPointDiff - y.avgPointDiff) < 1e-9 && (!cross || Math.abs(ow(x) - ow(y)) < 1e-9);
-        rows.sort((x, y) => {
-          if (x.ranked !== y.ranked) return x.ranked ? -1 : 1;
-          if (Math.abs(y.winRate - x.winRate) > 1e-9) return y.winRate - x.winRate;
-          if (Math.abs(y.avgPointDiff - x.avgPointDiff) > 1e-9) return y.avgPointDiff - x.avgPointDiff;
-          if (cross && Math.abs(ow(y) - ow(x)) > 1e-9) return ow(y) - ow(x);
-          if (y.played !== x.played) return y.played - x.played;
-          return pxIdNum(x.id) - pxIdNum(y.id);
-        });
-        rows.forEach((x, i) => { x.place = !x.ranked ? null : (i > 0 && rows[i - 1].ranked && same(rows[i - 1], x) ? rows[i - 1].place : i + 1); });
-        rows.minGames = minGames;
-        out[sr] = rows;
+        out[sr] = pxRankRows(rows, cross);
       });
+      // Kaikki parit -tilassa lisäksi sarjoittaiset sijoitukset (opts.bySeries): samat rivit (kaikki parin pelit)
+      // sarjan mukaan ryhmiteltyinä ja sarjan sisällä järjestettyinä
+      if (cross && opts.bySeries) {
+        const by = {};
+        PX_SERIES.forEach(sr => { by[sr] = pxRankRows(out[PX_CROSS].filter(x => x.series === sr).map(x => Object.assign({}, x)), true); });
+        return by;
+      }
       return out;
+    }
+    // Paririvien järjestys (5.11.0, Samuelin pyyntö 11.12.2026): kaikki parit, joilla on pelejä, saavat sijan
+    // pelimäärästä riippumatta, koska voitto-% ja piste-eron keskiarvo ovat jo suhteessa pelien määrään.
+    // Järjestys: voitto-%, piste-eron keskiarvo, (Kaikki parit -tilassa vastusten taso), pelimäärä.
+    function pxRankRows(rows, cross) {
+      rows.forEach(x => { x.ranked = x.played > 0; });
+      const ow = (x) => x.oppWinRate == null ? -1 : x.oppWinRate;
+      const same = (x, y) => Math.abs(x.winRate - y.winRate) < 1e-9 && Math.abs(x.avgPointDiff - y.avgPointDiff) < 1e-9 && (!cross || Math.abs(ow(x) - ow(y)) < 1e-9);
+      rows.sort((x, y) => {
+        if (x.ranked !== y.ranked) return x.ranked ? -1 : 1;
+        if (Math.abs(y.winRate - x.winRate) > 1e-9) return y.winRate - x.winRate;
+        if (Math.abs(y.avgPointDiff - x.avgPointDiff) > 1e-9) return y.avgPointDiff - x.avgPointDiff;
+        if (cross && Math.abs(ow(y) - ow(x)) > 1e-9) return ow(y) - ow(x);
+        if (y.played !== x.played) return y.played - x.played;
+        return pxIdNum(x.id) - pxIdNum(y.id);
+      });
+      rows.forEach((x, i) => { x.place = !x.ranked ? null : (i > 0 && rows[i - 1].ranked && same(rows[i - 1], x) ? rows[i - 1].place : i + 1); });
+      rows.minGames = 1;
+      return rows;
     }
     // Luonnin tarkistus: kaikilla sukupuoli ja parit kelpaavat. Kiinteitä pareja ei tarvita: pelaajat ilman paria
     // pelaavat tilapäispareina (5.8.0).
