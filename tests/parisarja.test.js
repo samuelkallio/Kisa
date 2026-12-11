@@ -21,9 +21,17 @@ function setup(m, w, rich) {
   if (rich) for (let i = 0; i < Math.max(m, w); i++) { const p = [men[i % m], women[(i + 1) % w]]; if (!pairs.some(q => q[0] === p[0] && q[1] === p[1])) pairs.push(p); }
   return { names: men.concat(women), genders, pairs };
 }
+// Parisarja luodaan ilman kierroksia (5.12.0): järjestäjä aloittaa ensimmäisen kierroksen, kun parit ovat valmiit
+function startPx(ev, R) {
+  assert.ok(K.pxNotStarted(ev));
+  const res = K.mxNextRound(ev, { rng: R });
+  assert.ok(!res.error, res.error);
+  ev.games = [res.round]; ev.engine = res.engine;
+  return ev;
+}
 function build(m, w, courts = 3, seed = 7, extra = {}, rich = false) {
-  const s = setup(m, w, rich);
-  return K.buildMxEvent(Object.assign({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: s.names, genders: s.genders, pairs: s.pairs, settings: { courts, scoring: 'points' }, now: NOW, rng: rng(seed) }, extra));
+  const s = setup(m, w, rich), R = rng(seed);
+  return startPx(K.buildMxEvent(Object.assign({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: s.names, genders: s.genders, pairs: s.pairs, settings: { courts, scoring: 'points' }, now: NOW, rng: R }, extra)), R);
 }
 function playRound(ev, score = (m, c) => [11, 5 + c]) {
   const rounds = K.mxRounds(ev), r = rounds.length - 1;
@@ -38,11 +46,18 @@ function nextRound(ev, seed = 3) {
   return res.round;
 }
 function checkRound(ev, round) {
-  const g = K.pxGenders(ev), seen = new Set(), pairs = K.pxPairs(ev);
+  const g = K.pxGenders(ev), seen = new Set(), pairs = K.pxPairs(ev), cross = K.pxCross(ev);
+  // Saman sarjan tilassa enintään yksi sarjojen välinen ottelu (5.12.0), ja vain kun pelaavia miehiä on pariton määrä
+  if (!cross) {
+    const nA = round.matches.filter(m => m.series === 'A').length;
+    const men = round.matches.flatMap(m => m.t1.concat(m.t2)).filter(p => g[p] === 'M').length;
+    assert.equal(nA, men % 2, `sarjojen välisiä otteluita ${nA}, pelaavia miehiä ${men}`);
+  }
   round.matches.forEach(m => {
     m.t1.concat(m.t2).forEach(p => { assert.ok(!seen.has(p), `${p} pelaa kahdesti`); seen.add(p); });
+    if (!cross && m.series === 'A') assert.notEqual(K.pxSeriesOf(g[m.t1[0]], g[m.t1[1]]), K.pxSeriesOf(g[m.t2[0]], g[m.t2[1]]), 'sarjojen välinen ottelu');
     [[m.p1, m.t1], [m.p2, m.t2]].forEach(([id, t]) => {
-      assert.equal(K.pxSeriesOf(g[t[0]], g[t[1]]), m.series, `${t} sarjassa ${m.series}`);
+      if (m.series !== 'A') assert.equal(K.pxSeriesOf(g[t[0]], g[t[1]]), m.series, `${t} sarjassa ${m.series}`);
       if (id) { const p = pairs.find(x => x.id === id); assert.deepEqual([p.a, p.b], t); }
       else assert.ok(!pairs.some(p => p.to == null && ((p.a === t[0] && p.b === t[1]) || (p.a === t[1] && p.b === t[0]))), `${t}: kiinteä pari ilman id:tä`);
     });
@@ -88,7 +103,7 @@ test('luonti: tallentaa sukupuolet ja parit, ensimmäinen kierros sarjoittain M,
 test('luonti: virheet ilman sukupuolta; kiinteitä pareja ei tarvita', () => {
   assert.throws(() => K.buildMxEvent({ type: 'parisarja', playerNames: ['A', 'B', 'C', 'D'], genders: { A: 'M', B: 'M', C: 'M' }, pairs: [['A', 'B']], settings: {} }), /sukupuoli/);
   assert.throws(() => K.buildMxEvent({ type: 'parisarja', playerNames: ['A', 'B', 'C', 'D'], genders: { A: 'M', B: 'N', C: 'N', D: 'N' }, pairs: [], settings: {} }), /vähintään 4/);
-  const ev = K.buildMxEvent({ type: 'parisarja', playerNames: ['A', 'B', 'C', 'D'], genders: { A: 'M', B: 'M', C: 'N', D: 'N' }, pairs: [['A', 'B'], ['C', 'D']], settings: { courts: 1 }, rng: rng(1) });
+  const ev = startPx(K.buildMxEvent({ type: 'parisarja', playerNames: ['A', 'B', 'C', 'D'], genders: { A: 'M', B: 'M', C: 'N', D: 'N' }, pairs: [['A', 'B'], ['C', 'D']], settings: { courts: 1 }, rng: rng(1) }), rng(1));
   const m = K.mxRounds(ev)[0].matches[0];
   assert.equal(m.series, 'S', 'A+B ja C+D eivät voi pelata keskenään: tilapäiset sekaparit');
   assert.equal(m.p1, null); assert.equal(m.p2, null);
@@ -102,16 +117,12 @@ test('simulaatio 12–15 pelaajaa: tauot kiertävät pelaaja kerrallaan, kentät
       checkRound(ev, K.mxRounds(ev)[0]);
       for (let r = 1; r < 10; r++) { playRound(ev); checkRound(ev, nextRound(ev, seed + r)); }
       const rounds = K.mxRounds(ev), tag = `${m}+${w}${rich ? ' rich' : ''} siemen ${seed}`;
-      // Täydet kentät, jos 12 pelaajaa saadaan valittua niin, että miehiä ja naisia on parillinen määrä
-      const full = m + w >= 12 && [0, 1, 2, 3].some(km => { const kw = m + w - 12 - km; return kw >= 0 && km <= m && kw <= w && (m - km) % 2 === 0 && (w - kw) % 2 === 0; });
-      rounds.forEach((rd, i) => assert.equal(rd.matches.length, full ? 3 : 2, `${tag} kierros ${i + 1}: kentät`));
-      // Pelivuorot: saman sukupuolen kesken ero enintään 1
-      const games = gamesOf(ev), g = K.pxGenders(ev);
-      ['M', 'N'].forEach(sx => {
-        const c = Object.keys(g).filter(p => g[p] === sx).map(p => games[p] || 0);
-        assert.ok(Math.max(...c) - Math.min(...c) <= 1, `${tag} ${sx}: pelivuorot ${c}`);
-      });
-      if (m === w) { const c = Object.values(games); assert.ok(Math.max(...c) - Math.min(...c) <= 1, `${tag}: ${c}`); }
+      // 5.12.0: kentät aina täynnä (pariton miesten ja naisten määrä -> yksi sarjojen välinen ottelu)
+      rounds.forEach((rd, i) => assert.equal(rd.matches.length, 3, `${tag} kierros ${i + 1}: kentät`));
+      // Pelivuorot: kaikkien pelaajien kesken ero enintään 1 (tauot eivät kasaudu yhdelle sukupuolelle)
+      const games = gamesOf(ev);
+      const c = K.mxActiveNames(ev).map(p => games[p] || 0);
+      assert.ok(Math.max(...c) - Math.min(...c) <= 1, `${tag}: pelivuorot ${c}`);
       const series = new Set(rounds.flatMap(rd => rd.matches.map(x => x.series)));
       if (m >= 2 && w >= 2) assert.ok(series.has('S'), `${tag}: sekapelejä pelattiin`);
       if (m >= 6) assert.ok(series.has('M'), `${tag}: miesten pelejä`);
@@ -328,8 +339,9 @@ test('kaikki parit: 15 pelaajaa, nopeus', () => {
 function samuelEvent(cross, seed = 4) {
   const g = { Tiina: 'N', Mikko: 'M', TiinaE: 'N', Samu: 'M', Essi: 'N', 'Könö': 'M', Anne: 'N', JukkaH: 'M' };
   const pairs = [['Tiina', 'Mikko'], ['TiinaE', 'Samu'], ['Essi', 'Könö'], ['Anne', 'JukkaH'], ['Samu', 'JukkaH'], ['Anne', 'Tiina']];
-  return K.buildMxEvent({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: Object.keys(g), genders: g, pairs,
-    settings: { courts: 3, scoring: 'points', pxCross: cross }, now: NOW, rng: rng(seed) });
+  const R = rng(seed);
+  return startPx(K.buildMxEvent({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: Object.keys(g), genders: g, pairs,
+    settings: { courts: 3, scoring: 'points', pxCross: cross }, now: NOW, rng: R }), R);
 }
 const pairGames = (ev) => { const pg = {}; K.pxPairs(ev).forEach(p => { pg[p.id] = 0; }); K.mxRounds(ev).forEach(rd => rd.matches.forEach(m => [m.p1, m.p2].forEach(id => { if (id) pg[id]++; }))); return pg; };
 
@@ -384,4 +396,91 @@ test('sijoitus: jokainen pari, jolla on pelejä, saa sijan pelimäärästä riip
   assert.ok(Object.values(by).every(rows => rows.every((x, i) => x.place <= i + 1)));
   // Saman sarjan tilassa bySeries ei muuta tulosta
   assert.deepEqual(Object.keys(K.pxStandings(build(6, 6), { bySeries: true })), ['M', 'S', 'N']);
+});
+
+// ---------- 5.12.0: aloitus ilman kierrosta, sarjojen välinen ottelu, parien pelimäärät, toistot ----------
+test('aloitus: parisarja luodaan ilman kierrosta, parit muodostetaan ennen ensimmäistä kierrosta', () => {
+  const g = { Kalle: 'M', Ville: 'M', Pekka: 'M', Jussi: 'M', Maija: 'N', Tiina: 'N', Anna: 'N', Liisa: 'N' };
+  const ev = K.buildMxEvent({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: Object.keys(g), genders: g, pairs: [['Kalle', 'Ville']], settings: { courts: 2 }, now: NOW, rng: rng(3) });
+  assert.ok(K.pxNotStarted(ev));
+  assert.deepEqual(ev.games, []);
+  assert.deepEqual(K.roundState(ev), { index: 0, complete: false, startedAt: null });
+  assert.deepEqual(K.pxStartSummary(ev), { counts: { M: 1, S: 0, N: 0 }, pairs: 1, unpaired: ['Pekka', 'Jussi', 'Maija', 'Tiina', 'Anna', 'Liisa'] });
+  // Parit ennen aloitusta: alkavat kierroksesta 0, pelaamaton pari poistuu kokonaan
+  const u = K.pxPairUpdate(ev, 'Maija', 'Tiina');
+  assert.deepEqual(u.update, { 'pairs/p2': { a: 'Maija', b: 'Tiina', from: 0 } });
+  ev.pairs.p2 = u.update['pairs/p2'];
+  const u2 = K.pxPairUpdate(ev, 'Pekka', 'Anna');
+  ev.pairs.p3 = u2.update['pairs/p3'];
+  assert.deepEqual(K.pxRemovePairUpdate(ev, 'p3').update, { 'pairs/p3': null });
+  delete ev.pairs.p3;
+  assert.deepEqual(K.pxStartSummary(ev).counts, { M: 1, S: 0, N: 1 });
+  const nu = K.mxNextRoundUpdate(ev, { rng: rng(5), now: NOW });
+  assert.ok(!nu.error, nu.error);
+  assert.ok(nu.update['games/0'].matches.length === 2 && nu.update.roundStartedAt === nu.update['games/0'].startedAt);
+  ev.games = [nu.update['games/0']]; ev.engine = nu.update.engine;
+  assert.ok(!K.pxNotStarted(ev));
+  const ids = K.mxRounds(ev)[0].matches.flatMap(m => [m.p1, m.p2]).filter(Boolean).sort();
+  assert.deepEqual(ids, ['p1', 'p2'], 'molemmat parit pelaavat heti');
+});
+
+test('saman sarjan tila: 7+5 käyttää kaikki kentät yhdellä sarjojen välisellä ottelulla, pelit tasan', () => {
+  for (const seed of [1, 2, 3]) {
+    const ev = build(7, 5, 3, seed);
+    for (let r = 1; r < 17; r++) { playRound(ev); checkRound(ev, nextRound(ev, seed * 100 + r)); }
+    const rounds = K.mxRounds(ev);
+    rounds.forEach(rd => {
+      assert.equal(rd.matches.length, 3);
+      assert.equal(rd.sitOuts.length, 0);
+      const a = rd.matches.filter(m => m.series === 'A');
+      assert.equal(a.length, 1);
+      assert.match(K.pxMatchLabel(ev, a[0]), / – /);
+    });
+    assert.equal(rounds[0].matches[2].series, 'A', 'sarjojen välinen ottelu viimeisenä');
+    // Sarjojen välinen peli kuuluu parien sijoitukseen (viimeisellä kierroksella ei vielä tuloksia)
+    const st = K.pxStandings(ev);
+    const played = Object.values(st).flat().reduce((s, x) => s + x.played, 0);
+    const fixedSlots = rounds.slice(0, -1).reduce((s, rd) => s + rd.matches.reduce((t, m) => t + (m.p1 ? 1 : 0) + (m.p2 ? 1 : 0), 0), 0);
+    assert.equal(played, fixedSlots);
+  }
+});
+
+test('saman sarjan tila: pariton pelaajamäärä ei kasaa taukoja yhdelle sukupuolelle (7+6, 5+4)', () => {
+  for (const [m, w, courts] of [[7, 6, 3], [5, 4, 2], [9, 5, 3]]) {
+    const ev = build(m, w, courts, 4);
+    for (let r = 1; r < 17; r++) { playRound(ev); checkRound(ev, nextRound(ev, r)); }
+    const c = Object.values(gamesOf(ev));
+    assert.ok(Math.max(...c) - Math.min(...c) <= 1, `${m}+${w}: ${c}`);
+  }
+});
+
+test('parien pelimäärät: pari, jonka pelaajilla ei ole muita pareja, ei karkaa muiden edelle (9+5)', () => {
+  for (const cross of [false, true]) for (const seed of [1, 2]) {
+    const ev = build(9, 5, 3, seed, cross ? { settings: { courts: 3, scoring: 'points', pxCross: true } } : {});
+    for (let r = 1; r < 17; r++) { playRound(ev); nextRound(ev, seed * 50 + r); }
+    const v = Object.values(pairGames(ev));
+    assert.ok(Math.max(...v) - Math.min(...v) <= 4, `${cross ? 'kaikki' : 'sarjat'} ${seed}: ${v}`);
+  }
+});
+
+test('parien pelimäärät: 8 pelaajaa Kaikki parit, toissijaiset ja ensisijaiset parit lähellä toisiaan', () => {
+  const g = { M1: 'M', M2: 'M', M3: 'M', M4: 'M', N1: 'N', N2: 'N', N3: 'N', N4: 'N' };
+  const pairs = [['M1', 'N1'], ['M2', 'N2'], ['M3', 'N3'], ['M4', 'N4'], ['M1', 'M2'], ['N1', 'N2']];
+  const R = rng(8);
+  const ev = startPx(K.buildMxEvent({ type: 'parisarja', playerCode: 'ABCDE', name: 'T', playerNames: Object.keys(g), genders: g, pairs, settings: { courts: 2, scoring: 'points', pxCross: true }, now: NOW, rng: R }), R);
+  for (let r = 1; r < 17; r++) { playRound(ev); nextRound(ev, r); }
+  const v = Object.values(pairGames(ev));
+  assert.ok(Math.max(...v) - Math.min(...v) <= 4, JSON.stringify(pairGames(ev)));
+});
+
+test('toistot: Kaikki parit -tilassa 9+5 jokainen pari kohtaa kaikki mahdolliset vastustajat ennen toistoa', () => {
+  const ev = build(9, 5, 3, 6, { settings: { courts: 3, scoring: 'points', pxCross: true } });
+  for (let r = 1; r < 17; r++) { playRound(ev); nextRound(ev, r); }
+  const pairs = K.pxPairs(ev), met = {};
+  K.mxRounds(ev).forEach(rd => rd.matches.forEach(m => { if (m.p1 && m.p2) { [[m.p1, m.p2], [m.p2, m.p1]].forEach(([a, b]) => { met[a] = met[a] || {}; met[a][b] = (met[a][b] || 0) + 1; }); } }));
+  pairs.forEach(p => {
+    const poss = pairs.filter(o => o.id !== p.id && ![o.a, o.b].some(x => x === p.a || x === p.b)).map(o => o.id);
+    const counts = poss.map(id => (met[p.id] || {})[id] || 0);
+    if (Math.max(...counts) >= 2) assert.ok(Math.min(...counts) >= 1, `${p.a}+${p.b}: toisto ennen kuin kaikki kohdattu ${counts}`);
+  });
 });
