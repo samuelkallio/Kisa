@@ -484,3 +484,67 @@ test('toistot: Kaikki parit -tilassa 9+5 jokainen pari kohtaa kaikki mahdolliset
     if (Math.max(...counts) >= 2) assert.ok(Math.min(...counts) >= 1, `${p.a}+${p.b}: toisto ennen kuin kaikki kohdattu ${counts}`);
   });
 });
+
+// Pelaajan vaihto kesken tapahtuman (5.14.0, K1 ja K4): Maija loukkaantuu 6. kierroksen jälkeen, Anna muodostaa
+// uudet parit Maijan parien (Tiina, Kalle) kanssa
+function applyUpdate(ev, u) {
+  Object.entries(u).forEach(([k, v]) => {
+    const parts = k.split('/'); let o = ev;
+    for (let i = 0; i < parts.length - 1; i++) { o[parts[i]] = o[parts[i]] || {}; o = o[parts[i]]; }
+    if (v === null) delete o[parts[parts.length - 1]]; else o[parts[parts.length - 1]] = v;
+  });
+}
+function replaceMaija(ev) {
+  ev.inactive = Object.assign({}, ev.inactive || {}, { [K.encKey('Maija')]: true });
+  const ids = {};
+  [['Tiina', 'Anna'], ['Kalle', 'Anna']].forEach(([a, b]) => { const u = K.pxPairUpdate(ev, a, b); assert.ok(!u.error, u.error); applyUpdate(ev, u.update); ids[a] = u.id; });
+  return ids;
+}
+
+test('vaihto: korvaavat parit saavat merkinnän korvattavasta pelaajasta (K4)', () => {
+  const ev = build(6, 6, 3, 4);
+  for (let r = 1; r < 6; r++) { playRound(ev); nextRound(ev, r); }
+  playRound(ev);
+  // Pelaajan pari muodostettu kesken ilman korvausta: ei merkintää
+  const plain = K.pxPairUpdate(ev, 'Ville', 'Liisa'); applyUpdate(ev, plain.update);
+  const ids = replaceMaija(ev);
+  nextRound(ev, 9); playRound(ev); nextRound(ev, 10);
+  const rows = Object.values(K.pxStandings(ev)).flat(), byId = {};
+  rows.forEach(x => { byId[x.id] = x; });
+  const all = K.pxPairs(ev);
+  assert.deepEqual(K.pxReplaces(ev, all.find(p => p.id === ids.Tiina)), ['Maija']);
+  assert.deepEqual(K.pxReplaces(ev, all.find(p => p.id === ids.Kalle)), ['Maija']);
+  assert.deepEqual(K.pxReplaces(ev, all.find(p => p.id === plain.id)), []);
+  if (byId[ids.Tiina]) assert.deepEqual(byId[ids.Tiina].replaces, ['Maija']);
+  // Alkuperäiset parit eivät ole korvaavia
+  all.filter(p => p.from === 0).forEach(p => assert.deepEqual(K.pxReplaces(ev, p), []));
+  // Lopetetun parin tilalle tullut pari on korvaava, vaikka pelaaja ei ole pois peleistä
+  const ev2 = build(6, 6, 3, 5);
+  for (let r = 1; r < 4; r++) { playRound(ev2); nextRound(ev2, r); }
+  playRound(ev2);
+  const p2 = K.pxPairs(ev2).find(p => p.a === 'Anna' && p.b === 'Liisa');
+  applyUpdate(ev2, K.pxRemovePairUpdate(ev2, p2.id).update);
+  const nu = K.pxPairUpdate(ev2, 'Anna', 'Sari'); applyUpdate(ev2, nu.update);
+  assert.deepEqual(K.pxReplaces(ev2, K.pxPairs(ev2).find(p => p.id === nu.id)).sort(), ['Liisa']);
+});
+
+test('vaihto: kesken muodostettu pari ei vie pelejä korvaajan muilta pareilta (K1)', () => {
+  let nNew = 0, sNew = 0, nOwn = 0, sOwn = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const ev = build(6, 6, 3, seed);
+    for (let r = 1; r < 6; r++) { playRound(ev); nextRound(ev, seed * 100 + r); }
+    playRound(ev);
+    replaceMaija(ev);
+    const from = K.mxRounds(ev).length;
+    for (let r = 0; r < 8; r++) { nextRound(ev, seed * 100 + 50 + r); playRound(ev); }
+    const pg = {};
+    K.mxRounds(ev).forEach((rd, r) => { if (r >= from) rd.matches.forEach(m => [m.p1, m.p2].forEach(id => { if (id) pg[id] = (pg[id] || 0) + 1; })); });
+    K.pxPairs(ev).filter(p => p.to == null && !K.decodeMap(ev.inactive)[p.a] && !K.decodeMap(ev.inactive)[p.b]).forEach(p => {
+      if (p.from === from) { nNew++; sNew += pg[p.id] || 0; }
+      else if ([p.a, p.b].some(x => x === 'Anna' || x === 'Tiina' || x === 'Kalle')) { nOwn++; sOwn += pg[p.id] || 0; }
+    });
+  }
+  // Ennen 5.14.0: uudet parit ~2,5 peliä ja korvaajan omat parit ~1,0 peliä 8 kierroksessa
+  assert.ok(sNew / nNew <= 2.1, `uudet parit ${(sNew / nNew).toFixed(2)}`);
+  assert.ok(sOwn / nOwn >= 1.1, `korvaajan omat parit ${(sOwn / nOwn).toFixed(2)}`);
+});

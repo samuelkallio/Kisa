@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.13.1).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.14.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1235,6 +1235,21 @@
       }).sort((x, y) => pxIdNum(x.id) - pxIdNum(y.id) || (x.id < y.id ? -1 : 1));
     }
     const pxPairLabel = (p) => p ? `${p.a} + ${p.b}` : '';
+    // Korvaava pari (5.14.0, K4): kesken tapahtuman muodostettu pari, jonka toisella pelaajalla oli jo aiemmin pari
+    // pelaajan kanssa, joka on nyt pois peleistä tai jonka kanssa pari on lopetettu viimeistään uuden parin alkaessa.
+    // -> korvattujen pelaajien nimet (tyhjä lista, jos pari ei ole korvaava). pairs = pxPairs(ev) (valinnainen).
+    function pxReplaces(ev, p, pairs) {
+      if (!p || !(p.from > 0)) return [];
+      const ina = decodeMap(ev && ev.inactive), out = [];
+      (pairs || pxPairs(ev)).forEach(q => {
+        if (q.id === p.id || q.from >= p.from) return;
+        [[q.a, q.b], [q.b, q.a]].forEach(([x, y]) => {
+          if ((x !== p.a && x !== p.b) || y === p.a || y === p.b) return;
+          if ((ina[y] || (q.to != null && q.to <= p.from)) && !out.includes(y)) out.push(y);
+        });
+      });
+      return out;
+    }
     // Kierroksella r pelaamaan kelpaavat parit: voimassa, molemmat pelaajat mukana eikä pois peleistä, sarja tiedossa
     function pxActivePairs(ev, r) {
       const names = new Set((ev && ev.playerNames) || []), ina = decodeMap(ev && ev.inactive);
@@ -1394,18 +1409,23 @@
         const k = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1; met[k] = (met[k] || 0) + 1;
       }));
       const pc = mxPartnerCounts(rounds);
-      const maxPg = fixed.reduce((m, p) => Math.max(m, pg[p.id] || 0), 0);
       // Parin paino (5.12.0): yhden pelin ero sallitaan (paino 1), kahden pelin jälkeä alkaen pari menee muiden edelle
       // (8^(jälki-1), enintään 8^6, jotta myös 4+ peliä jäljessä olevien järjestys säilyy). Pari, joka on jo vähintään
       // 3 peliä vähiten pelanneen parin edellä, saa painon -1: sen pelaajat pelaavat mieluummin muiden kanssa. Vertailu
       // suhteutetaan kierroksiin, joina pari on ollut voimassa (vain parit, jotka ovat olleet voimassa vähintään 3 kierrosta).
+      // Jälki mitataan pelitahdista (5.14.0, K1): pari on jäljessä, jos se on pelannut vähemmän kuin nopeimman parin
+      // tahdilla (pelejä per voimassaolokierros) sen omana voimassaoloaikana olisi kertynyt. Kesken tapahtuman muodostettu
+      // (esim. loukkaantuneen tilalle tullut) pari ei siis saa kiinniottopainoa kaikista ennen sitä pelatuista kierroksista
+      // eikä vie pelejä korvaajan muilta pareilta. Kun kaikki parit ovat alusta asti, tulos on sama kuin ennen (enimmäispelit - pelit).
       const span = (p) => r - p.from;
       const refPairs = pxActivePairs(ev, r).filter(p => span(p) >= 3);
       const minRate = refPairs.length ? Math.min(...refPairs.map(p => (pg[p.id] || 0) / span(p))) : null;
+      const rateBase = fixed.filter(p => span(p) >= 3).length ? fixed.filter(p => span(p) >= 3) : fixed.filter(p => span(p) >= 1);
+      const maxRate = rateBase.reduce((m, p) => Math.max(m, (pg[p.id] || 0) / span(p)), 0);
       const qwOf = {};
       fixed.forEach(p => {
-        const v = pg[p.id] || 0, gap = maxPg - v;
-        qwOf[p.id] = minRate != null && v - minRate * span(p) >= 3 - 1e-9 ? -1 : gap <= 1 ? 1 : Math.pow(8, Math.min(6, gap - 1));
+        const v = pg[p.id] || 0, gap = maxRate * span(p) - v;
+        qwOf[p.id] = minRate != null && v - minRate * span(p) >= 3 - 1e-9 ? -1 : gap <= 1 + 1e-9 ? 1 : Math.pow(8, Math.min(6, gap - 1));
       });
       const qw = (id) => qwOf[id];
       const better = (s, b) => { if (!b) return true; for (let i = 0; i < s.length; i++) { if (Math.abs(s[i] - b[i]) > 1e-9) return s[i] > b[i]; } return false; };
@@ -1517,7 +1537,7 @@
     // Sijoitus sarjoittain pareittain, sama järjestys kuin muissa muodoissa (voitto-%, piste-eron keskiarvo, pelit).
     // Sijan saa jokainen pari, jolla on pelejä (5.11.0, pxRankRows).
     // -> { M: rows, S: rows, N: rows } (Kaikki parit -tilassa { A: rows }, opts.bySeries -> { M, S, N }), rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
-    // pointDiffSum, avgPointDiff, sitOuts, oppWinRate, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
+    // pointDiffSum, avgPointDiff, sitOuts, oppWinRate, replaces, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
     function pxStandings(ev, opts = {}) {
       const rounds = mxRounds(ev), cur = rounds.length - 1;
       const games = [], playedIn = {}, tg = [];
@@ -1561,6 +1581,7 @@
           let so = 0;
           for (let r = p.from; r <= last && (p.to == null || r < p.to); r++) if (!(playedIn[p.id] && playedIn[p.id].has(r))) so++;
           return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: oppWin(p.id),
+            replaces: pxReplaces(ev, p, all),
             inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
         });
         out[sr] = pxRankRows(rows, cross);
