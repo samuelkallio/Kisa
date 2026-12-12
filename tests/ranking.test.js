@@ -1,5 +1,5 @@
 // Ranking-laskennan testit. Ajo: node --test tests/
-// Lataa ranking.html:n RANKING-LOGIC-lohkon (ja vertailua varten kisa-core.js:n PURE-LOGIC-lohkon) ilman build-vaihetta.
+// Lataa ranking-core.js:n RANKING-LOGIC-lohkon (ja vertailua varten kisa-core.js:n PURE-LOGIC-lohkon) ilman build-vaihetta.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,8 +12,8 @@ function block(file, start, end) {
   if (a < 0 || b < 0) throw new Error(`${file}: merkkejä ${start}/${end} ei löytynyt`);
   return src.slice(a, b);
 }
-const R = vm.runInNewContext(block('ranking.html', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces, rkSourceLabel })', {});
+const R = vm.runInNewContext(block('ranking-core.js', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces, rkSourceLabel, rkLevelsForNames })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('kisa-core.js', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
   ';({ computeRatings, computeInitialCourts, computeOverallStandings, buildMxEvent, mxNextRoundUpdate, mxResultValue, mxStandings, encodeMap })', {});
 const { AMERICANO_SCHEDULES } = require('../americano.js');
@@ -370,4 +370,20 @@ test('Kisa-tuonti: tuonnin lähde näyttää pelimuodon', () => {
   assert.equal(R.rkSourceLabel({ source: 'kisa' }), 'Kisa');
   assert.equal(R.rkSourceLabel({ source: 'mexi' }), 'Mexi');
   assert.equal(R.rkFromKisaEvent(kisaEvent(['A', 'B', 'C', 'D', 'E'], 1)).format, 'kisa');
+});
+
+test('rkLevelsForNames: nimimerkki, sama nimi ja yksiselitteinen lyhyt nimi; muuten puuttuva', () => {
+  const ranking = {
+    players: { p1: { name: 'Jukka Holopainen', nick: 'JukkaH' }, p2: { name: 'Jukka Virtanen' }, p3: { name: 'Maija Mäki' }, p4: { name: 'Tiina Talo' }, p5: { name: 'Uusi Pelaaja' } },
+    aliases: { [R.rkAliasKey('JukkaH')]: 'p1', [R.rkAliasKey('Mäkkäri')]: 'p3' },
+    imports: { i1: { name: 'T', date: '2026-11-01', source: 'games', games: [{ t1: ['p1', 'p2'], t2: ['p3', 'p4'], a: 21, b: 15 }] } }
+  };
+  const r = R.rkLevelsForNames(ranking, ['jukkah', 'Mäkkäri', 'Tiina Talo', 'Tiina', 'Jukka', 'Uusi Pelaaja', 'Kalle']);
+  same(Object.keys(r.levels), ['jukkah', 'Mäkkäri', 'Tiina Talo', 'Tiina', 'Jukka']);
+  same(r.missing, ['Uusi Pelaaja', 'Kalle']);
+  assert.equal(r.found.Jukka.pid, 'p2'); // p1:n lyhyt nimi on päänimimerkki JukkaH, joten Jukka on yksiselitteinen
+  assert.equal(r.found.jukkah.how, 'alias');
+  assert.equal(r.found['Tiina Talo'].how, 'exact');
+  assert.equal(r.found.Tiina.how, 'short');
+  assert.ok(r.levels.jukkah > r.levels['Mäkkäri']);
 });

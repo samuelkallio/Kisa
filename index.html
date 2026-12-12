@@ -1,7 +1,12 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.14.0
+  Versio: 5.15.0
+
+  v5.15: Parisarja: pariehdotus ennen 1. kierrosta (jokaiselle saman sukupuolen pari ja sekapari, tasojen mukaan
+         tasaiset, pxSuggestPairs; tasot pääkäyttäjän rankingista nimimerkin mukaan, ranking-core.js, puuttuville
+         järjestäjä antaa aloitustason), taso luonnissa Nimi;M;taso, Kaikki parit luonnin oletuksena. Historian suodatus
+         pelaajalla ja parilla (peli.html, kaikki uudet pelimuodot).
 
   v5.14: Parisarja: kesken tapahtuman muodostetun parin kiinniotto pelitahdin mukaan ja korvaavan parin merkintä
          "korvaa: nimi" (peli.html, kisa-core.js pxReplaces).
@@ -173,7 +178,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.14.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.15.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -330,12 +335,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.14.0"></script>
+  <script src="qrcode.js?v=5.15.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.14.0"></script>
-  <script src="americano.js?v=5.14.0"></script>
-  <script src="kisa-ui.js?v=5.14.0"></script>
+  <script src="kisa-core.js?v=5.15.0"></script>
+  <script src="americano.js?v=5.15.0"></script>
+  <script src="kisa-ui.js?v=5.15.0"></script>
 
   <script type="module">
     // ============================================================
@@ -343,7 +348,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.14.0';
+    const APP_VERSION = '5.15.0';
 
 
 
@@ -934,7 +939,7 @@
     function createHint(type) {
       if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita Kisan tai Mexicanon.';
       if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Kentät ja parit muodostetaan sijoituksen mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
-      if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Kaikkia pareja ei tarvitse kirjoittaa nyt: ensimmäinen kierros alkaa vasta, kun olet tarkistanut ja muodostanut parit Pelaajat-näkymässä ja painanut Aloita. Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Tauot kiertävät pelaaja kerrallaan, ja tauon ajan parin toinen pelaa tilapäisparina. Myös pelaajat ilman paria pelaavat tilapäispareina.';
+      if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Kaikkia pareja ei tarvitse kirjoittaa nyt: ensimmäinen kierros alkaa vasta, kun olet tarkistanut ja muodostanut parit Pelaajat-näkymässä ja painanut Aloita. Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Tauot kiertävät pelaaja kerrallaan, ja tauon ajan parin toinen pelaa tilapäisparina. Myös pelaajat ilman paria pelaavat tilapäispareina. Voit antaa vain pelaajat tasoineen (Pekka;M;1250, esim. rankingin kopioimasta listasta), jolloin Pelaajat-näkymä ehdottaa jokaiselle tasaiset parit: saman sukupuolen pari ja sekapari.';
       if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
       return 'Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.';
     }
@@ -1048,7 +1053,7 @@
           <div class="steps"><i class="on"></i><i></i></div>
           <div class="seg wrap" id="cType" role="radiogroup" aria-label="Pelimuoto">${EVENT_TYPES.map(t => `<button type="button" role="radio" data-type="${t}" class="${cs.type === t ? 'on' : ''}" aria-checked="${cs.type === t}">${esc(EVENT_TYPE_LABELS[t])}</button>`).join('')}</div>
           <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. Kisa ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
-          <div class="row between" style="flex:0 0 auto;"><span class="label">${px ? 'Parit ja pelaajat – Nimi;M tai Nimi;N' : 'Pelaajat – vahvin ylimpänä tai Nimi;taso'}</span><span id="cCount" class="count-badge">0</span></div>
+          <div class="row between" style="flex:0 0 auto;"><span class="label">${px ? 'Parit ja pelaajat – Nimi;M tai Nimi;N;taso' : 'Pelaajat – vahvin ylimpänä tai Nimi;taso'}</span><span id="cCount" class="count-badge">0</span></div>
           <textarea id="cNames" class="field grow" placeholder="${px ? 'Kalle;M + Ville;M&#10;Pekka;M + Jussi;M&#10;Maija;N + Tiina;N&#10;Anna;N + Liisa;N&#10;Kalle + Maija&#10;Pekka + Anna&#10;Ville + Tiina&#10;Jussi + Liisa' : 'Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3'}">${esc(cs.names)}</textarea>
           <p id="cErr" class="hint">${esc(createHint(cs.type))}</p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cCancel" class="btn ghost" type="button">Peruuta</button><button id="cNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
@@ -1096,7 +1101,7 @@
         };
       } else {
         const pxr = px ? pxParseCreate(cs.names) : null;
-        const pe = px ? { names: pxr.names, levels: {}, entries: pxr.names.map(n => ({ name: n })) } : parseCreateEntries(cs.names);
+        const pe = px ? { names: pxr.names, levels: pxr.levels, entries: pxr.names.map(n => ({ name: n })) } : parseCreateEntries(cs.names);
         const names = pe.names;
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i class="on"></i></div>
@@ -1115,7 +1120,7 @@
           g.appendChild(none);
           names.forEach(n => {
             const b = el('button', 'name-btn' + (cs.self === n ? ' on' : ''));
-            b.type = 'button'; b.textContent = n + (pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : px ? ` (${pxr.genders[n]})` : '');
+            b.type = 'button'; b.textContent = n + (px ? ` (${pxr.genders[n]}${pe.levels[n] != null ? ', ' + levelLabel(pe.levels[n]) : ''})` : pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : '');
             b.onclick = () => { cs.self = n; draw(); };
             g.appendChild(b);
           });
