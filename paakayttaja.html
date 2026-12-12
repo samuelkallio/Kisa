@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – pääkäyttäjä (paakayttaja.html). Versio: 5.13.0
+  3 Erää – pääkäyttäjä (paakayttaja.html). Versio: 5.13.1
+  5.13.1: tarkempi virheilmoitus, jos superuser/rankingId on asetettu väärin (esim. ylläpitäjäkoodi tai lainausmerkit).
   Kirjautuminen pääkäyttäjän rankingin ylläpitäjäkoodilla (ranking.html). Pääkäyttäjän ranking on tietokannassa
   polussa superuser/rankingId; sitä ei voi asettaa sovelluksesta, vaan se lisätään Firebase-konsolissa (paikallisessa
   testitilassa sivulta). Pääkäyttäjä:
@@ -32,7 +33,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.13.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.13.1">
   <style>
     .ev-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
     .ev-row b { font-weight: 750; overflow-wrap: anywhere; }
@@ -70,12 +71,12 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.13.0"></script>
-  <script src="kisa-core.js?v=5.13.0"></script>
-  <script src="kisa-ui.js?v=5.13.0"></script>
+  <script src="qrcode.js?v=5.13.1"></script>
+  <script src="kisa-core.js?v=5.13.1"></script>
+  <script src="kisa-ui.js?v=5.13.1"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const SUPER_VERSION = '5.13.0';
+    const SUPER_VERSION = '5.13.1';
     const SUPER_KEY = 'APP_superuser';          // { code, rid } viimeisin onnistunut kirjautuminen tällä laitteella
     const RANK_RECENT_KEY = 'RANK_recent';      // ranking.html:n viimeksi avatut (ylläpitäjäkoodit)
 
@@ -118,9 +119,19 @@
       ]);
       S.code = code; S.rid = rid; S.rankName = name || rid;
       if (!sr) { S.notSetRid = rid; return 'notset'; }
-      if (sr !== rid) throw new Error('Tämän rankingin ylläpitäjäkoodi ei anna pääkäyttäjän oikeuksia.');
+      if (sr !== rid) throw new Error(superMismatchText(sr, rid, code));
       try { localStorage.setItem(SUPER_KEY, JSON.stringify({ code, rid })); } catch (e) {}
       return 'ok';
+    }
+    // 5.13.1: väärin asetettu superuser/rankingId – kerrotaan, mitä tietokannassa on ja mitä siellä pitäisi olla.
+    // Rankingin tunnus ei ole salainen (se on rankingin katselukoodi), ylläpitäjäkoodia ei näytetä.
+    function superMismatchText(sr, rid, code) {
+      const v = typeof sr === 'string' ? sr : JSON.stringify(sr);
+      const fix = `Korjaa Firebase-konsolissa (Realtime Database → Data) arvoksi ${rid} (pelkät kirjaimet ja numerot, ilman lainausmerkkejä ja välilyöntejä).`;
+      if (typeof sr === 'string' && normalizeCode(sr) === code) return `superuser/rankingId on nyt ylläpitäjäkoodi. Sen pitää olla rankingin tunnus ${rid}, ei ylläpitäjäkoodi. ${fix}`;
+      if (typeof sr === 'string' && sr.replace(/["'\s]/g, '').toUpperCase() === rid) return `superuser/rankingId on lähes oikein, mutta siinä on lainausmerkkejä tai välilyöntejä (nyt: ${v}). ${fix}`;
+      if (typeof sr !== 'string') return `superuser/rankingId ei ole tekstiä (nyt ${v}). ${fix}`;
+      return `superuser/rankingId on "${v}", mutta tämän rankingin tunnus on ${rid}. Jos tämä on pääkäyttäjän ranking: ${fix}`;
     }
     // Tällä laitteella aiemmin käytetyt koodit: pääkäyttäjäsivun oma ja ranking.html:n ylläpitäjäkoodit
     function savedCodes() {
