@@ -8,7 +8,7 @@ const CACHE = CACHE_PREFIX + VERSION;
 
 // Sovelluksen tiedostot tallennetaan heti asennuksessa, jotta sovellus (myös peli.html ja ranking) aukeaa ilman
 // verkkoa, vaikka sivua ei olisi vielä avattu. kisa-core.js, kisa-ui.js/.css ja americano.js ladataan sivuilla ?v=VERSIO-muodossa.
-const PRECACHE = ['./', 'index.html', 'peli.html', 'ranking.html', 'manifest.webmanifest', 'icon.svg',
+const PRECACHE = ['./', 'index.html', 'peli.html', 'ranking.html', 'paakayttaja.html', 'manifest.webmanifest', 'icon.svg',
   'kisa-core.js?v=' + VERSION, 'americano.js?v=' + VERSION, 'qrcode.js?v=' + VERSION,
   'kisa-ui.js?v=' + VERSION, 'kisa-ui.css?v=' + VERSION];
 

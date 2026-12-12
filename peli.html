@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.12.0
+  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.13.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -23,6 +23,7 @@
   5.12.0: parisarja alkaa ilman kierrosta: järjestäjä muodostaa parit Pelaajat-näkymässä ja aloittaa 1. kierroksen
   (pxNotStarted, startFirstRound). Saman sarjan tilassa yksi sarjojen välinen ottelu, kun miehiä/naisia on pariton määrä.
   5.11.0: kaikki parit saavat sijan (pxRankRows), Kaikki parit -tilassa sarjoittaiset sijoitukset (bySeries), Historia vierittyy.
+  5.13.0: ei muutoksia tällä sivulla (pääkäyttäjäsivu paakayttaja.html, luonnin oletusarvot index.html:ssä).
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -46,7 +47,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.12.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.13.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -133,13 +134,13 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.12.0"></script>
-  <script src="kisa-core.js?v=5.12.0"></script>
-  <script src="americano.js?v=5.12.0"></script>
-  <script src="kisa-ui.js?v=5.12.0"></script>
+  <script src="qrcode.js?v=5.13.0"></script>
+  <script src="kisa-core.js?v=5.13.0"></script>
+  <script src="americano.js?v=5.13.0"></script>
+  <script src="kisa-ui.js?v=5.13.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.12.0';
+    const PELI_VERSION = '5.13.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
