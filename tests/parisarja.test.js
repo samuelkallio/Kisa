@@ -485,7 +485,7 @@ test('toistot: Kaikki parit -tilassa 9+5 jokainen pari kohtaa kaikki mahdolliset
   });
 });
 
-// Pelaajan vaihto kesken tapahtuman (5.13.0, K1 ja K4): Maija loukkaantuu 6. kierroksen jälkeen, Anna muodostaa
+// Pelaajan vaihto kesken tapahtuman (5.14.0, K1 ja K4): Maija loukkaantuu 6. kierroksen jälkeen, Anna muodostaa
 // uudet parit Maijan parien (Tiina, Kalle) kanssa
 function applyUpdate(ev, u) {
   Object.entries(u).forEach(([k, v]) => {
@@ -544,7 +544,7 @@ test('vaihto: kesken muodostettu pari ei vie pelejä korvaajan muilta pareilta (
       else if ([p.a, p.b].some(x => x === 'Anna' || x === 'Tiina' || x === 'Kalle')) { nOwn++; sOwn += pg[p.id] || 0; }
     });
   }
-  // Ennen 5.13.0: uudet parit ~2,5 peliä ja korvaajan omat parit ~1,0 peliä 8 kierroksessa
+  // Ennen 5.14.0: uudet parit ~2,5 peliä ja korvaajan omat parit ~1,0 peliä 8 kierroksessa
   assert.ok(sNew / nNew <= 2.1, `uudet parit ${(sNew / nNew).toFixed(2)}`);
   assert.ok(sOwn / nOwn >= 1.1, `korvaajan omat parit ${(sOwn / nOwn).toFixed(2)}`);
 });

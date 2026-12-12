@@ -1,6 +1,7 @@
 {
   "rules": {
     "events": {
+      ".read": "auth != null && root.child('superuser/rankingId').isString() && root.child('rankingSecret').child(root.child('superuser/rankingId').val()).isString() && root.child('rankingClaims').child(root.child('superuser/rankingId').val()).child(auth.uid).val() === root.child('rankingSecret').child(root.child('superuser/rankingId').val()).val()",
       "$eventId": {
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.child('playerCode').val() === $eventId && newData.parent().parent().child('organizerSecret').child($eventId).exists() && newData.parent().parent().child('organizerClaims').child($eventId).child(auth.uid).val() === newData.parent().parent().child('organizerSecret').child($eventId).val()) || (data.exists() && root.child('organizerSecret').child($eventId).exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === root.child('organizerSecret').child($eventId).val()))",
@@ -96,12 +97,14 @@
       }
     },
     "organizerSecret": {
+      ".read": "auth != null && root.child('superuser/rankingId').isString() && root.child('rankingSecret').child(root.child('superuser/rankingId').val()).isString() && root.child('rankingClaims').child(root.child('superuser/rankingId').val()).child(auth.uid).val() === root.child('rankingSecret').child(root.child('superuser/rankingId').val()).val()",
       "$eventId": {
         ".read": "auth != null && data.exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === data.val()",
         ".write": "auth != null && ((!data.exists() && newData.isString() && !root.child('events').child($eventId).exists() && newData.parent().parent().child('events').child($eventId).child('playerCode').val() === $eventId && newData.parent().parent().child('organizerCodes').child(newData.val()).val() === $eventId) || (data.exists() && !newData.exists() && root.child('organizerClaims').child($eventId).child(auth.uid).val() === data.val() && !newData.parent().parent().child('events').child($eventId).exists()))"
       }
     },
     "organizerClaims": {
+      ".read": "auth != null && root.child('superuser/rankingId').isString() && root.child('rankingSecret').child(root.child('superuser/rankingId').val()).isString() && root.child('rankingClaims').child(root.child('superuser/rankingId').val()).child(auth.uid).val() === root.child('rankingSecret').child(root.child('superuser/rankingId').val()).val()",
       "$eventId": {
         "$uid": {
           ".read": "auth != null && auth.uid === $uid",
@@ -162,6 +165,63 @@
         "$uid": {
           ".read": "auth != null && auth.uid === $uid",
           ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (newData.isString() && newData.val() === newData.parent().parent().parent().child('rankingSecret').child($rid).val()))"
+        }
+      }
+    },
+    "superuser": {
+      ".read": "auth != null",
+      ".write": false,
+      "rankingId": {
+        ".validate": "newData.isString() && newData.val().length <= 20"
+      }
+    },
+    "config": {
+      "createDefaults": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('superuser/rankingId').isString() && root.child('rankingSecret').child(root.child('superuser/rankingId').val()).isString() && root.child('rankingClaims').child(root.child('superuser/rankingId').val()).child(auth.uid).val() === root.child('rankingSecret').child(root.child('superuser/rankingId').val()).val()",
+        "type": {
+          ".validate": "newData.isString() && newData.val().matches(/^(kisa|americano|mexicano|kunkku|parisarja)$/)"
+        },
+        "device": {
+          ".validate": "newData.isBoolean()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "kisa": {
+          "seed": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$type": {
+          ".validate": "$type.matches(/^(americano|mexicano|kunkku|parisarja)$/)",
+          "scoring": {
+            ".validate": "newData.isString() && newData.val().matches(/^(points|win)$/)"
+          },
+          "pointsMode": {
+            ".validate": "newData.isString() && newData.val().matches(/^(total|to|free)$/)"
+          },
+          "total": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 99"
+          },
+          "to": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 99"
+          },
+          "pairingMode": {
+            ".validate": "newData.isString() && newData.val().matches(/^1\\+[34]$/)"
+          },
+          "pxMode": {
+            ".validate": "newData.isString() && newData.val().matches(/^(series|all)$/)"
+          },
+          "courts": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     }

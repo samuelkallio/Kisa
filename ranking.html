@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.9.0
+  Versio: 1.10.0
+  v1.10.0: Pääkäyttäjän rankingin (tietokannassa superuser/rankingId) Hallinnassa linkki pääkäyttäjäsivulle
+           (paakayttaja.html): luonnin oletusarvot ja kaikkien tapahtumien hallinta samalla ylläpitäjäkoodilla.
   v1.9.0: Kisan parisarja-tapahtumien tuonti (ottelut 2 vs 2 -erinä pelaajille kuten muissa pelimuodoissa).
 
   v1.8.0: Kisan americano-, mexicano- ja kunkku-tapahtumien sija tapahtumassa kuten peli.html:ssä (voittoprosentti,
@@ -286,7 +288,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.9.0';
+    const RANK_VERSION = '1.10.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -1275,7 +1277,7 @@
       const rec = getRecent().find(r => r.id === rid);
       const code = adminCode || (rec && rec.admin) || null;
       if (code) {
-        try { await claimAdmin(rid, code); S.admin = true; S.adminCode = code; }
+        try { await claimAdmin(rid, code); S.admin = true; S.adminCode = code; checkSuper(rid); }
         catch (e) { if (adminCode) toast(errMsg(e), 'error'); }
       }
       history.replaceState({}, '', linkFor({ r: rid }).replace(location.origin, ''));
@@ -1289,9 +1291,15 @@
         render();
       }, (e) => { toast(errMsg(e, 'rules'), 'error'); });
     }
+    // Pääkäyttäjän ranking: ylläpitäjä näkee Hallinnassa linkin pääkäyttäjäsivulle (paakayttaja.html)
+    async function checkSuper(rid) {
+      S.isSuper = false;
+      try { S.isSuper = (await backend.get('superuser/rankingId')) === rid; } catch (e) {}
+      if (S.isSuper && S.rid === rid && S.tab === 'more') render();
+    }
     function leaveRanking(silent) {
       if (S.unsub) { S.unsub(); S.unsub = null; }
-      S.rid = null; S.data = null; S.comp = null; S.admin = false; S.adminCode = null; S.imp = null;
+      S.rid = null; S.data = null; S.comp = null; S.admin = false; S.adminCode = null; S.imp = null; S.isSuper = false;
       closeAllSheets();
       if (!silent) { history.replaceState({}, '', linkFor({}).replace(location.origin, '').replace(/\?$/, '')); render(); }
     }
@@ -1655,6 +1663,8 @@
         <div class="card col"><h3>Asetukset</h3>
           <button class="btn ghost sm" id="btnRenameRanking">${icon('edit')}<span>Muuta rankingin nimeä</span></button>
           <p class="tiny muted">Laskennan parametrit: tauon vaikutus ${P.tau2}/vko, varmuuden katto ${P.lambdaMax}, uuden pelaajan varmuus ${P.lambdaNew}, passiivisuusraja ${P.inactiveDays} pv.</p></div>
+        ${S.isSuper ? `<div class="card col"><h3>Pääkäyttäjä</h3><p class="small muted">Tämä on pääkäyttäjän ranking. Pääkäyttäjäsivulla asetetaan tapahtuman luonnin oletusarvot ja hallitaan kaikkia tapahtumia.</p>
+          <a class="btn ghost sm" id="btnSuper" style="text-decoration:none" href="${esc(linkFor({}).replace(/ranking\.html/, 'paakayttaja.html'))}">${icon('settings')}<span>Avaa pääkäyttäjäsivu</span></a></div>` : ''}
         <button class="btn danger-ghost" id="btnDeleteRanking">${icon('trash')}<span>Poista ranking</span></button>
         <p class="tiny faint" style="text-align:center">Ranking ${RANK_VERSION}${LOCAL_MODE ? ' · paikallinen' : ''}</p>`;
     }
@@ -1675,7 +1685,7 @@
             const rid = await db(() => backend.get('rankingCodes/' + code));
             if (rid !== S.rid) throw new Error('Väärä ylläpitäjäkoodi.');
             await claimAdmin(S.rid, code);
-            S.admin = true; S.adminCode = code; saveRecent({ id: S.rid, name: S.data.name, admin: code });
+            S.admin = true; S.adminCode = code; checkSuper(S.rid); saveRecent({ id: S.rid, name: S.data.name, admin: code });
             toast('Olet nyt ylläpitäjä'); render();
           } catch (e) { $('admErr').textContent = errMsg(e); }
         };

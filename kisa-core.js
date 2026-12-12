@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.13.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.14.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1235,7 +1235,7 @@
       }).sort((x, y) => pxIdNum(x.id) - pxIdNum(y.id) || (x.id < y.id ? -1 : 1));
     }
     const pxPairLabel = (p) => p ? `${p.a} + ${p.b}` : '';
-    // Korvaava pari (5.13.0, K4): kesken tapahtuman muodostettu pari, jonka toisella pelaajalla oli jo aiemmin pari
+    // Korvaava pari (5.14.0, K4): kesken tapahtuman muodostettu pari, jonka toisella pelaajalla oli jo aiemmin pari
     // pelaajan kanssa, joka on nyt pois peleistä tai jonka kanssa pari on lopetettu viimeistään uuden parin alkaessa.
     // -> korvattujen pelaajien nimet (tyhjä lista, jos pari ei ole korvaava). pairs = pxPairs(ev) (valinnainen).
     function pxReplaces(ev, p, pairs) {
@@ -1413,7 +1413,7 @@
       // (8^(jälki-1), enintään 8^6, jotta myös 4+ peliä jäljessä olevien järjestys säilyy). Pari, joka on jo vähintään
       // 3 peliä vähiten pelanneen parin edellä, saa painon -1: sen pelaajat pelaavat mieluummin muiden kanssa. Vertailu
       // suhteutetaan kierroksiin, joina pari on ollut voimassa (vain parit, jotka ovat olleet voimassa vähintään 3 kierrosta).
-      // Jälki mitataan pelitahdista (5.13.0, K1): pari on jäljessä, jos se on pelannut vähemmän kuin nopeimman parin
+      // Jälki mitataan pelitahdista (5.14.0, K1): pari on jäljessä, jos se on pelannut vähemmän kuin nopeimman parin
       // tahdilla (pelejä per voimassaolokierros) sen omana voimassaoloaikana olisi kertynyt. Kesken tapahtuman muodostettu
       // (esim. loukkaantuneen tilalle tullut) pari ei siis saa kiinniottopainoa kaikista ennen sitä pelatuista kierroksista
       // eikä vie pelejä korvaajan muilta pareilta. Kun kaikki parit ovat alusta asti, tulos on sama kuin ennen (enimmäispelit - pelit).
@@ -2043,6 +2043,49 @@
       } else { p.headline = 'Et pelaa'; p.lines.push('Et ole mukana tällä kierroksella.'); }
       out.personal = p;
       return out;
+    }
+
+    // ---------- Luonnin oletusarvot (5.13.0, pääkäyttäjäsivu) ----------
+    // Pääkäyttäjä tallentaa oletukset polkuun config/createDefaults; luontilomake täyttää niillä valintansa. Puuttuva tai
+    // virheellinen arvo korvataan sovelluksen omalla oletuksella, joten vanha tai osittainen tallennus ei riko luontia.
+    const CREATE_DEFAULTS_BASE = {
+      type: 'kisa', device: false,
+      kisa: { seed: true },
+      americano: { scoring: 'points', pointsMode: 'total', total: 24, to: 21 },
+      mexicano: { scoring: 'points', pointsMode: 'total', total: 24, to: 21, pairingMode: '1+4', courts: 0 },
+      kunkku: { scoring: 'points', pointsMode: 'to', to: 21, courts: 0 },
+      parisarja: { scoring: 'points', pointsMode: 'total', total: 24, to: 21, pxMode: 'series', courts: 0 }
+    };
+    const CREATE_MAX_COURTS = 20;
+    function createPointModesFor(type) { return type === 'kunkku' ? ['to', 'free'] : MX_POINTS_MODES.slice(); }
+    function normalizeCreateDefaults(raw) {
+      const r = raw && typeof raw === 'object' ? raw : {};
+      const B = CREATE_DEFAULTS_BASE;
+      const int = (v, lo, hi, d) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : d; };
+      const out = { type: EVENT_TYPES.includes(r.type) ? r.type : B.type, device: r.device === true };
+      const k = r.kisa && typeof r.kisa === 'object' ? r.kisa : {};
+      out.kisa = { seed: typeof k.seed === 'boolean' ? k.seed : B.kisa.seed };
+      EVENT_TYPES.filter(t => t !== 'kisa').forEach(t => {
+        const b = B[t], v = r[t] && typeof r[t] === 'object' ? r[t] : {};
+        const o = { scoring: v.scoring === 'win' || v.scoring === 'points' ? v.scoring : b.scoring };
+        o.pointsMode = createPointModesFor(t).includes(v.pointsMode) ? v.pointsMode : b.pointsMode;
+        if ('total' in b) o.total = int(v.total, 1, MX_MAX_SCORE, b.total);
+        o.to = int(v.to, 1, MX_MAX_SCORE, b.to);
+        if ('pairingMode' in b) o.pairingMode = v.pairingMode === '1+3' || v.pairingMode === '1+4' ? v.pairingMode : b.pairingMode;
+        if ('pxMode' in b) o.pxMode = v.pxMode === 'all' || v.pxMode === 'series' ? v.pxMode : b.pxMode;
+        if ('courts' in b) o.courts = int(v.courts, 0, CREATE_MAX_COURTS, b.courts);
+        out[t] = o;
+      });
+      return out;
+    }
+    // Luontilomakkeen pelimuotokohtaiset valinnat oletuksista (index.html: createState). courts null = automaattinen.
+    function createTypeState(defaults, type) {
+      const d = normalizeCreateDefaults(defaults);
+      if (!EVENT_TYPES.includes(type) || type === 'kisa') return { seed: d.kisa.seed, scoring: 'points', pointsMode: null, target: {}, pairingMode: '1+4', pxMode: 'series', courts: null };
+      const t = d[type];
+      const target = { to: t.to };
+      if (t.total != null) target.total = t.total;
+      return { seed: true, scoring: t.scoring, pointsMode: t.pointsMode, target, pairingMode: t.pairingMode || '1+4', pxMode: t.pxMode || 'series', courts: t.courts || null };
     }
     // ==== PURE-LOGIC-END
 
