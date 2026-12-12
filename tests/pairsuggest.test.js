@@ -117,3 +117,17 @@ test('historian suodatus: pelaaja ja pari (kiinteät ensin, myös vaihtuvat peli
   const po = K.mxHistoryFilterOptions(px);
   assert.deepEqual(plain(po.pairs), [{ key: 'A\nC', a: 'A', b: 'C', fixed: true }]);
 });
+
+test('tasot: ranking nimimerkin mukaan, muuten tapahtuman taso, muuten puuttuu; tallennus aloitustasoiksi', () => {
+  const ev = { type: 'parisarja', playerNames: ['Kalle', 'Ville', 'Maija', 'Tiina', 'Olli'], genders: { Kalle: 'M', Ville: 'M', Maija: 'N', Tiina: 'N', Olli: 'M' },
+    startLevels: { Ville: 1100 }, inactive: { Olli: true }, pairs: {}, games: [] };
+  const st = K.pxSuggestLevels(ev, { Kalle: 1250, Ville: 1180 });
+  assert.deepEqual(plain(st.names), ['Kalle', 'Ville', 'Maija', 'Tiina']);
+  assert.deepEqual(plain(st.levels), { Kalle: 1250, Ville: 1180 });
+  assert.deepEqual(plain(st.source), { Kalle: 'ranking', Ville: 'ranking' });
+  assert.deepEqual(plain(st.missing), ['Maija', 'Tiina']);
+  assert.deepEqual(plain(K.pxSuggestLevels(ev, {}).source), { Ville: 'event' });
+  const u = K.pxSuggestUpdate(ev, rng(1), { Kalle: 1250, Ville: 1180, Maija: 1000 });
+  assert.deepEqual(plain(K.decodeMap(u.update.startLevels)), { Ville: 1180, Kalle: 1250, Maija: 1000 });
+  assert.equal(K.pxSuggestUpdate(ev, rng(1)).update.startLevels, undefined);
+});

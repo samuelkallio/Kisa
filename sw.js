@@ -10,7 +10,7 @@ const CACHE = CACHE_PREFIX + VERSION;
 // verkkoa, vaikka sivua ei olisi vielä avattu. kisa-core.js, kisa-ui.js/.css ja americano.js ladataan sivuilla ?v=VERSIO-muodossa.
 const PRECACHE = ['./', 'index.html', 'peli.html', 'ranking.html', 'paakayttaja.html', 'manifest.webmanifest', 'icon.svg',
   'kisa-core.js?v=' + VERSION, 'americano.js?v=' + VERSION, 'qrcode.js?v=' + VERSION,
-  'kisa-ui.js?v=' + VERSION, 'kisa-ui.css?v=' + VERSION];
+  'kisa-ui.js?v=' + VERSION, 'kisa-ui.css?v=' + VERSION, 'ranking-core.js?v=' + VERSION];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE)

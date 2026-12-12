@@ -1651,7 +1651,9 @@
     function pxSuggestPairs(names, genders, levels, rng = Math.random) {
       const lvIn = levels || {}, given = names.filter(n => Number.isFinite(lvIn[n]));
       const hasLevels = new Set(given.map(n => lvIn[n])).size >= 2;
-      const mean = given.length ? Math.round(given.reduce((t, n) => t + lvIn[n], 0) / given.length * 100) / 100 : 0;
+      const avg = given.length ? given.reduce((t, n) => t + lvIn[n], 0) / given.length : 0;
+      // keskiarvo kokonaislukuna, kun annetut tasot ovat kokonaislukuja (ranking 1000 + 100 × mu), muuten 2 desimaalia
+      const mean = given.every(n => Number.isInteger(lvIn[n])) ? Math.round(avg) : Math.round(avg * 100) / 100;
       const lv = {}; names.forEach(n => { lv[n] = Number.isFinite(lvIn[n]) ? lvIn[n] : mean; });
       const order = hasLevels ? names.slice() : mxShuffled(names, rng);
       const rank = {}; order.forEach((n, i) => { rank[n] = i; });
@@ -1707,16 +1709,38 @@
       }
       return { pairs: out, levels: lv, hasLevels, missing: names.filter(n => !Number.isFinite(lvIn[n])) };
     }
-    // Ehdotus aloittamattomalle parisarjalle: aktiiviset pelaajat, tasot startLevels. Ehdotus korvaa kaikki nykyiset
-    // parit (ennen 1. kierrosta pareilla ei ole tuloksia). -> { ...pxSuggestPairs, update } tai { error }
-    function pxSuggestUpdate(ev, rng = Math.random) {
+    // Pariehdotuksen tasot (5.15.0): ranking-taso nimimerkin mukaan (rankLevels, ranking-core.js rkLevelsForNames),
+    // muuten järjestäjän antama aloitustaso (startLevels), muuten puuttuu (järjestäjältä kysytään).
+    // -> { names (aktiiviset, sukupuoli tiedossa), levels {nimi: taso}, source {nimi: 'ranking' | 'event'}, missing: [nimi] }
+    function pxSuggestLevels(ev, rankLevels) {
+      const g = pxGenders(ev), names = mxActiveNames(ev).filter(n => g[n]);
+      const own = decodeMap(ev && ev.startLevels), rk = rankLevels || {};
+      const out = { names, levels: {}, source: {}, missing: [] };
+      names.forEach(n => {
+        if (Number.isFinite(rk[n])) { out.levels[n] = rk[n]; out.source[n] = 'ranking'; }
+        else if (Number.isFinite(own[n])) { out.levels[n] = own[n]; out.source[n] = 'event'; }
+        else out.missing.push(n);
+      });
+      return out;
+    }
+    // Ehdotus aloittamattomalle parisarjalle: aktiiviset pelaajat, tasot levels (oletus startLevels). Ehdotus korvaa
+    // kaikki nykyiset parit (ennen 1. kierrosta pareilla ei ole tuloksia), ja annetut tasot tallentuvat aloitustasoiksi.
+    // -> { ...pxSuggestPairs, update } tai { error }
+    function pxSuggestUpdate(ev, rng = Math.random, levels) {
       if (!pxNotStarted(ev)) return { error: 'Pariehdotus on käytettävissä ennen ensimmäistä kierrosta.' };
       const g = pxGenders(ev), names = mxActiveNames(ev).filter(n => g[n]);
-      const res = pxSuggestPairs(names, g, decodeMap(ev && ev.startLevels), rng);
+      const own = decodeMap(ev && ev.startLevels);
+      const res = pxSuggestPairs(names, g, levels || own, rng);
       if (!res.pairs.length) return { error: 'Pareja ei voi muodostaa: tarvitaan vähintään kaksi pelaajaa.' };
       const pairs = {};
       res.pairs.forEach((p, i) => { pairs['p' + (i + 1)] = { a: p.a, b: p.b, from: 0 }; });
-      return Object.assign(res, { update: { pairs } });
+      const update = { pairs };
+      if (levels) {
+        const merged = Object.assign({}, own);
+        Object.keys(levels).forEach(n => { if (Number.isFinite(levels[n])) merged[n] = levels[n]; });
+        if (Object.keys(merged).length) update.startLevels = encodeMap(merged);
+      }
+      return Object.assign(res, { update });
     }
 
     // Historian suodatus (5.15.0): valinnat ja ottelun osuma. Pelaajat nimijärjestyksessä; parit = parisarjan kiinteät
