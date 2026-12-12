@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<!--
+  3 Erää – pääkäyttäjä (paakayttaja.html). Versio: 5.13.0
+  Kirjautuminen pääkäyttäjän rankingin ylläpitäjäkoodilla (ranking.html). Pääkäyttäjän ranking on tietokannassa
+  polussa superuser/rankingId; sitä ei voi asettaa sovelluksesta, vaan se lisätään Firebase-konsolissa (paikallisessa
+  testitilassa sivulta). Pääkäyttäjä:
+    - asettaa tapahtuman luonnin oletusarvot kaikille pelimuodoille (config/createDefaults, index.html käyttää niitä)
+    - näkee kaikki tietokannan tapahtumat, niiden koodit ja järjestäjät (järjestäjäkoodi ja järjestäjän laitteet)
+    - muokkaa tapahtumaa: nimi, päättäminen ja avaus, kaikki tiedot JSON-muodossa, poisto, avaus järjestäjänä.
+  Tietokannan säännöt (database.rules.json) antavat lukuoikeuden kaikkiin tapahtumiin vain pääkäyttäjälle. Tapahtumaa
+  muokatessaan pääkäyttäjä ottaa ensin järjestäjän oikeuden (organizerClaims) kuten järjestäjäkoodilla kirjautuessa.
+  Osoite: paakayttaja.html (&local=1 paikallinen testitila).
+-->
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f4f8">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Pääkäyttäjä – 3 Erää</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <script>
+    (function () {
+      try {
+        var theme = localStorage.getItem('APP_ui_theme') || 'auto';
+        if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        else if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+        var num = parseFloat(localStorage.getItem('APP_ui_zoom') || '0');
+        var adj = isNaN(num) ? 0 : Math.max(-30, Math.min(40, Math.round(num / 5) * 5));
+        document.documentElement.style.setProperty('--text-scale', String(1.25 * (100 + adj) / 100));
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="kisa-ui.css?v=5.13.0">
+  <style>
+    .ev-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+    .ev-row b { font-weight: 750; overflow-wrap: anywhere; }
+    .ev-row .meta { grid-column: 1 / -1; font-size: 0.75rem; color: var(--text-muted); font-weight: 600; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+    .ev-row .meta code, .kv code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; letter-spacing: .06em; color: var(--text); }
+    .ev-list { display: flex; flex-direction: column; gap: 6px; }
+    .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.88rem; }
+    .kv > span:nth-child(odd) { color: var(--text-muted); font-weight: 700; }
+    .kv > span:nth-child(even) { overflow-wrap: anywhere; }
+    .names { font-size: 0.85rem; overflow-wrap: anywhere; }
+    .json-edit { width: 100%; min-height: 50vh; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; line-height: 1.35; white-space: pre; }
+    .def-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
+    .def-grid .label { margin: 0; }
+    .def-grid input[type=number] { min-height: 40px; padding: 4px 10px; width: 6em; }
+    .pill.closed { background: var(--surface-3); color: var(--text-muted); }
+    .pill.active { background: var(--win-soft); color: var(--win); }
+    a.btn { text-decoration: none; }
+    .filters { display: flex; flex-direction: column; gap: 6px; }
+    .stats-line { display: flex; flex-wrap: wrap; gap: 6px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="tb-title"><div class="tb-name" id="tbName">Pääkäyttäjä</div><div class="tb-sub" id="tbSub"></div></div>
+      <span id="connBadge" class="conn" role="status" aria-label="Yhteys" title="Yhteys"></span>
+      <button class="icon-btn hidden" id="btnRefresh" type="button" aria-label="Hae tapahtumat uudelleen" title="Hae tapahtumat uudelleen"></button>
+      <button class="icon-btn hidden" id="btnLogout" type="button" aria-label="Kirjaudu ulos" title="Kirjaudu ulos"></button>
+      <button class="icon-btn" id="btnSettings" type="button" aria-label="Asetukset" title="Asetukset"></button>
+    </header>
+    <div id="localBanner" class="local-banner hidden">Paikallinen testitila – data vain tässä selaimessa</div>
+    <main class="main"><section class="view" id="main"><div class="muted center" style="margin-top:30vh;">Ladataan…</div></section></main>
+    <nav class="bottom-nav hidden" id="nav" aria-label="Päänavigaatio"></nav>
+  </div>
+  <div id="sheetHost"></div>
+  <div id="toastHost" aria-live="polite"></div>
+
+  <script src="qrcode.js?v=5.13.0"></script>
+  <script src="kisa-core.js?v=5.13.0"></script>
+  <script src="kisa-ui.js?v=5.13.0"></script>
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const SUPER_VERSION = '5.13.0';
+    const SUPER_KEY = 'APP_superuser';          // { code, rid } viimeisin onnistunut kirjautuminen tällä laitteella
+    const RANK_RECENT_KEY = 'RANK_recent';      // ranking.html:n viimeksi avatut (ylläpitäjäkoodit)
+
+    // ---------- Tila ----------
+    const S = { phase: 'loading', code: null, rid: null, rankName: '', tab: 'events', events: null, secrets: {}, claims: {},
+      loadingEvents: false, q: '', type: 'all', status: 'all', defs: null, defsSaved: null, defsUpdatedAt: null, notSetRid: null, err: '' };
+
+    function localQ() { return LOCAL_MODE && URL_PARAMS.get('local') === '1' ? 'local=1' : ''; }
+    function pageUrl(page, params = {}) {
+      const q = new URLSearchParams(params);
+      if (localQ()) q.set('local', '1');
+      const s = q.toString();
+      return page + (s ? '?' + s : '');
+    }
+    function errText(e) {
+      if (isPermissionError(e)) return 'Ei oikeutta. Tarkista, että uusimmat tietokannan säännöt (database.rules.json) on julkaistu Firebase-konsolissa.';
+      return (e && e.message) || String(e);
+    }
+    function fmtDate(iso) {
+      const d = iso ? new Date(iso) : null;
+      return d && !isNaN(d) ? d.toLocaleDateString('fi-FI', { day: 'numeric', month: 'numeric', year: 'numeric' }) + ' ' + d.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' }) : '–';
+    }
+    function fmtMs(ms) { return Number.isFinite(ms) ? fmtDate(new Date(ms).toISOString()) : '–'; }
+
+    // ---------- Kirjautuminen ----------
+    // Ylläpitäjäkoodi -> ranking (rankingCodes), ylläpitäjän oikeus (rankingClaims kuten ranking.html) ja tarkistus, että
+    // ranking on pääkäyttäjän ranking (superuser/rankingId). Palauttaa 'ok' tai 'notset' (pääkäyttäjää ei ole vielä asetettu).
+    async function superLogin(raw) {
+      const code = normalizeCode(raw);
+      if (!isValidCodeFormat(code)) throw new Error('Tarkista koodi.');
+      const uid = backend.uid() || await backend.ensureAuth();
+      const rid = await withAuthRetry(() => backend.get('rankingCodes/' + code));
+      if (!rid) throw new Error('Koodi ei ole rankingin ylläpitäjäkoodi.');
+      await withAuthRetry(() => backend.set(`rankingClaims/${rid}/${uid}`, code), { write: true });
+      const secret = await withAuthRetry(() => backend.get('rankingSecret/' + rid));
+      if (secret !== code) throw new Error('Väärä ylläpitäjäkoodi.');
+      const [sr, name] = await Promise.all([
+        withAuthRetry(() => backend.get('superuser/rankingId')),
+        withAuthRetry(() => backend.get('rankings/' + rid + '/name'))
+      ]);
+      S.code = code; S.rid = rid; S.rankName = name || rid;
+      if (!sr) { S.notSetRid = rid; return 'notset'; }
+      if (sr !== rid) throw new Error('Tämän rankingin ylläpitäjäkoodi ei anna pääkäyttäjän oikeuksia.');
+      try { localStorage.setItem(SUPER_KEY, JSON.stringify({ code, rid })); } catch (e) {}
+      return 'ok';
+    }
+    // Tällä laitteella aiemmin käytetyt koodit: pääkäyttäjäsivun oma ja ranking.html:n ylläpitäjäkoodit
+    function savedCodes() {
+      const out = [];
+      try { const s = JSON.parse(localStorage.getItem(SUPER_KEY) || 'null'); if (s && s.code) out.push(s.code); } catch (e) {}
+      try { (JSON.parse(localStorage.getItem(RANK_RECENT_KEY) || '[]') || []).forEach(r => { if (r && r.admin) out.push(r.admin); }); } catch (e) {}
+      return [...new Set(out.map(normalizeCode))].filter(isValidCodeFormat);
+    }
+    async function autoLogin() {
+      for (const c of savedCodes()) {
+        try { const r = await superLogin(c); if (r === 'ok') return true; if (r === 'notset') return false; } catch (e) {}
+      }
+      S.code = null; S.rid = null; S.notSetRid = null;
+      return false;
+    }
+    function logout() {
+      try { localStorage.removeItem(SUPER_KEY); } catch (e) {}
+      Object.assign(S, { phase: 'login', code: null, rid: null, events: null, secrets: {}, claims: {}, defs: null, err: '' });
+      render();
+    }
+    async function enterSuper() {
+      S.phase = 'super'; S.tab = 'events';
+      render();
+      await Promise.all([loadEvents(), loadDefaults()]);
+    }
+
+    // ---------- Tapahtumat ----------
+    async function loadEvents() {
+      S.loadingEvents = true; S.err = ''; render();
+      try {
+        const [ev, sec, cl] = await Promise.all([
+          withAuthRetry(() => backend.get('events'), { timeoutMs: 30000 }),
+          withAuthRetry(() => backend.get('organizerSecret'), { timeoutMs: 30000 }),
+          withAuthRetry(() => backend.get('organizerClaims'), { timeoutMs: 30000 })
+        ]);
+        S.events = ev || {}; S.secrets = sec || {}; S.claims = cl || {};
+      } catch (e) { S.err = errText(e); if (!S.events) S.events = null; }
+      S.loadingEvents = false; render();
+    }
+    function eventRows() {
+      return Object.keys(S.events || {}).map(id => {
+        const ev = S.events[id] || {};
+        const type = eventType(ev);
+        const closed = isEventClosed(ev, Date.now());
+        const players = Array.isArray(ev.playerNames) ? ev.playerNames.filter(Boolean) : Object.values(ev.playerNames || {});
+        return { id, ev, type, closed, players, name: ev.name || id, createdAt: ev.createdAt || '', org: S.secrets[id] || null, devices: Object.keys(S.claims[id] || {}).length };
+      }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    }
+    function filteredRows() {
+      const q = S.q.trim().toLowerCase();
+      return eventRows().filter(r => (S.type === 'all' || r.type === S.type)
+        && (S.status === 'all' || (S.status === 'closed') === r.closed)
+        && (!q || [r.name, r.id, r.org || '', ...r.players].some(x => String(x).toLowerCase().includes(q))));
+    }
+    function roundCount(r) {
+      if (r.type === 'kisa') return (Array.isArray(r.ev.previousCycles) ? r.ev.previousCycles.length : Object.keys(r.ev.previousCycles || {}).length) + 1;
+      return mxRounds(r.ev).length;
+    }
+
+    // Järjestäjän oikeus pääkäyttäjälle: sama kuin järjestäjäkoodilla kirjautuessa (koodi luetaan organizerSecretistä)
+    async function claimAsOrganizer(id) {
+      const org = S.secrets[id] || await withAuthRetry(() => backend.get('organizerSecret/' + id));
+      if (!org) throw new Error('Tapahtumalla ei ole järjestäjäkoodia (vanha tapahtuma), joten sitä ei voi muokata.');
+      const uid = backend.uid() || await backend.ensureAuth();
+      await withAuthRetry(() => backend.set(`organizerClaims/${id}/${uid}`, org), { write: true });
+      return { org, uid };
+    }
+    async function writeEvent(id, fn, okMsg) {
+      try {
+        await claimAsOrganizer(id);
+        await withAuthRetry(fn, { write: true });
+        const fresh = await withAuthRetry(() => backend.get('events/' + id));
+        if (fresh) S.events[id] = fresh; else delete S.events[id];
+        if (okMsg) showToast(okMsg, { type: 'success' });
+        render();
+        return true;
+      } catch (e) { notify('Tallennus epäonnistui: ' + errText(e)); return false; }
+    }
+
+    function openEventSheet(id) {
+      openSheet({
+        title: () => (S.events[id] && S.events[id].name) || id,
+        full: true,
+        render(s) {
+          const r = eventRows().find(x => x.id === id);
+          if (!r) { s.body.appendChild(el('p', 'info-text', 'Tapahtuma on poistettu.')); return; }
+          const ev = r.ev, autoAt = eventAutoCloseAt(ev);
+          const status = ev.status === 'closed' ? `Päätetty ${fmtDate(ev.closedAt)}` : r.closed ? `Päättyi automaattisesti ${fmtMs(autoAt)}` : `Käynnissä · päättyy ${fmtMs(autoAt)}`;
+          s.body.appendChild(el('div', 'kv', `
+            <span>Pelimuoto</span><span>${esc(EVENT_TYPE_LABELS[r.type])}${isMxEvent(ev) && mxTargetLabel(ev) ? ' · ' + esc(mxTargetLabel(ev)) : ''}</span>
+            <span>Luotu</span><span>${esc(fmtDate(ev.createdAt))}</span>
+            <span>Tila</span><span>${esc(status)}</span>
+            <span>Pelaajakoodi</span><span><code>${esc(id)}</code></span>
+            <span>Järjestäjä</span><span>${r.org ? `koodi <code>${esc(r.org)}</code> · ` : 'ei järjestäjäkoodia · '}${r.devices} ${r.devices === 1 ? 'laite' : 'laitetta'}</span>
+            <span>Kierroksia</span><span>${roundCount(r)}</span>
+            <span>Pelaajat</span><span>${r.players.length}</span>`));
+          s.body.appendChild(el('p', 'names muted', r.players.map(esc).join(', ') || '–'));
+          s.body.appendChild(el('p', 'tiny muted', 'Järjestäjästä tallentuu vain järjestäjäkoodi ja laitteet, joilla sitä on käytetty (nimettömät tunnisteet). Nimeä tai sähköpostia ei tallenneta.'));
+          const col = el('div', 'col');
+          const open = el('div', 'btn-row');
+          if (r.org) {
+            const a = el('a', 'btn', icon('key') + '<span>Avaa järjestäjänä</span>');
+            a.href = pageUrl('index.html', { admin: r.org }); a.target = '_blank'; a.rel = 'noopener';
+            open.appendChild(a);
+          }
+          const b = el('a', 'btn ghost', icon('user') + '<span>Avaa pelaajana</span>');
+          b.href = pageUrl('index.html', { event: id }); b.target = '_blank'; b.rel = 'noopener';
+          open.appendChild(b);
+          col.appendChild(open);
+          col.appendChild(btn('Muuta nimeä', 'ghost', () => renameEvent(id, s), 'edit'));
+          col.appendChild(r.closed
+            ? btn('Avaa tapahtuma uudelleen', 'ghost', () => reopen(id, s), 'unlock')
+            : btn('Päätä tapahtuma', 'ghost', () => closeEv(id, s), 'lock'));
+          col.appendChild(btn('Muokkaa tietoja (JSON)', 'ghost', () => openJsonEditor(id, s), 'sliders'));
+          col.appendChild(btn('Poista tapahtuma', 'danger', () => deleteEv(id, s), 'trash'));
+          s.foot.appendChild(col);
+        }
+      });
+    }
+    function renameEvent(id, parent) {
+      openSheet({
+        title: 'Tapahtuman nimi',
+        render(s) {
+          s.body.innerHTML = `<input class="field" id="evName" maxlength="60" value="${esc(S.events[id].name || '')}"><p class="error" id="evNameErr"></p>`;
+          setTimeout(() => { const i = s.body.querySelector('#evName'); if (i) { i.focus(); i.select(); } }, 30);
+          s.foot.appendChild(btn('Tallenna', '', async () => {
+            const v = s.body.querySelector('#evName').value.trim();
+            if (!v) { s.body.querySelector('#evNameErr').textContent = 'Anna nimi.'; return; }
+            if (await writeEvent(id, () => backend.update('events/' + id, { name: v.slice(0, 60) }), 'Nimi tallennettu')) { s.close(); parent.refresh(); }
+          }, 'check'));
+        }
+      });
+    }
+    async function closeEv(id, parent) {
+      if (!await askConfirm('Päätetäänkö tapahtuma? Pelaajat eivät sen jälkeen voi lisätä tai muuttaa tuloksia.', { title: 'Päätä tapahtuma', ok: 'Päätä' })) return;
+      if (await writeEvent(id, () => backend.update('events/' + id, { status: 'closed', closedAt: new Date().toISOString() }), 'Tapahtuma päätetty')) parent.refresh();
+    }
+    async function reopen(id, parent) {
+      const at = nextMidnightMs(Date.now());
+      if (!await askConfirm(`Avataanko tapahtuma uudelleen? Pelaajat voivat taas syöttää tuloksia. Tapahtuma päättyy automaattisesti ${fmtMs(at)}.`, { title: 'Avaa tapahtuma', ok: 'Avaa' })) return;
+      if (await writeEvent(id, () => backend.update('events/' + id, { status: 'active', autoCloseAt: at, closedAt: null, reopenedAt: new Date().toISOString() }), 'Tapahtuma avattu')) parent.refresh();
+    }
+    function openJsonEditor(id, parent) {
+      openSheet({
+        title: 'Muokkaa tietoja',
+        full: true,
+        render(s) {
+          s.body.appendChild(el('p', 'info-text', 'Tapahtuman kaikki tiedot sellaisenaan. Muuta vain, jos tiedät mitä teet: virheellinen rakenne voi rikkoa tapahtuman. Pelaajakoodia ja pelimuotoa ei voi muuttaa.'));
+          const ta = el('textarea', 'field json-edit');
+          ta.spellcheck = false; ta.value = JSON.stringify(S.events[id], null, 2);
+          s.body.appendChild(ta);
+          const err = el('p', 'error'); s.body.appendChild(err);
+          const row = el('div', 'btn-row');
+          row.appendChild(btn('Kopioi', 'ghost', () => copyText(ta.value, 'Tiedot kopioitu'), 'copy'));
+          row.appendChild(btn('Tallenna', '', async () => {
+            let v;
+            try { v = JSON.parse(ta.value); } catch (e) { err.textContent = 'Virheellinen JSON: ' + e.message; return; }
+            const ev = S.events[id];
+            if (!v || typeof v !== 'object' || Array.isArray(v)) { err.textContent = 'Tietojen pitää olla olio { … }.'; return; }
+            if (v.playerCode !== (ev.playerCode || id)) { err.textContent = 'Pelaajakoodia (playerCode) ei voi muuttaa.'; return; }
+            if ((v.type || null) !== (ev.type || null)) { err.textContent = 'Pelimuotoa (type) ei voi muuttaa.'; return; }
+            err.textContent = '';
+            if (!await askConfirm('Korvataanko tapahtuman tiedot muokatuilla? Muutos näkyy heti kaikilla laitteilla.', { title: 'Tallenna tiedot', ok: 'Tallenna', danger: true })) return;
+            if (await writeEvent(id, () => backend.set('events/' + id, v), 'Tiedot tallennettu')) { s.close(); parent.refresh(); }
+          }, 'check'));
+          s.foot.appendChild(row);
+        }
+      });
+    }
+    async function deleteEv(id, parent) {
+      const name = S.events[id].name || id;
+      if (!await askConfirm(`Poistetaanko tapahtuma "${name}" pysyvästi?\n\nTämä poistaa tapahtuman tietokannasta ja kaikilta laitteilta. Toimintoa EI voi perua.`, { title: 'Poista tapahtuma', ok: 'Poista pysyvästi', danger: true })) return;
+      try {
+        const { org, uid } = await claimAsOrganizer(id);
+        await withAuthRetry(() => backend.update('', {
+          ['events/' + id]: null, ['organizerSecret/' + id]: null, ['organizerCodes/' + org]: null, [`organizerClaims/${id}/${uid}`]: null
+        }), { write: true });
+        delete S.events[id]; delete S.secrets[id];
+        parent.close(); render();
+        showToast('Tapahtuma poistettu', { type: 'success' });
+      } catch (e) { notify('Poisto epäonnistui: ' + errText(e)); }
+    }
+
+    // ---------- Luonnin oletusarvot ----------
+    async function loadDefaults() {
+      try {
+        const v = await withAuthRetry(() => backend.get('config/createDefaults'));
+        S.defs = normalizeCreateDefaults(v); S.defsUpdatedAt = (v && v.updatedAt) || null;
+      } catch (e) { S.defs = normalizeCreateDefaults(null); }
+      S.defsSaved = JSON.stringify(S.defs);
+      render();
+    }
+    async function saveDefaults() {
+      const d = normalizeCreateDefaults(S.defs);
+      const at = new Date().toISOString();
+      try {
+        await withAuthRetry(() => backend.set('config/createDefaults', Object.assign({}, d, { updatedAt: at })), { write: true });
+        S.defs = d; S.defsSaved = JSON.stringify(d); S.defsUpdatedAt = at;
+        try { localStorage.setItem('APP_create_defaults', JSON.stringify(d)); } catch (e) {}
+        showToast('Oletukset tallennettu', { type: 'success' });
+      } catch (e) { notify('Tallennus epäonnistui: ' + errText(e)); }
+      render();
+    }
+    const SEG = {
+      scoring: [['points', 'Pisteet'], ['win', 'Vain voittaja']],
+      pointsMode: [['total', 'Yhteensä'], ['to', 'Voittoon'], ['free', 'Vapaa']],
+      pairingMode: [['1+4', '1+4 vs 2+3'], ['1+3', '1+3 vs 2+4']],
+      pxMode: [['series', 'Saman sarjan parit'], ['all', 'Kaikki parit']]
+    };
+    function segHtml(path, opts, cur) {
+      return `<div class="seg wrap">${opts.map(([v, l]) => `<button type="button" data-set="${path}" data-v="${esc(v)}" class="${cur === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+    }
+    function typeCardHtml(t) {
+      const d = S.defs[t];
+      const pm = SEG.pointsMode.filter(([v]) => createPointModesFor(t).includes(v));
+      const rows = [];
+      rows.push(`<span class="label">Pisteytys</span>${segHtml(t + '.scoring', SEG.scoring, d.scoring)}`);
+      rows.push(`<span class="label">Pistetapa</span>${segHtml(t + '.pointsMode', pm, d.pointsMode)}`);
+      if ('total' in d) rows.push(`<span class="label">Yhteensä</span><span class="row"><input class="field" type="number" min="1" max="99" data-num="${t}.total" value="${d.total}"><span class="small muted">pistettä erässä</span></span>`);
+      rows.push(`<span class="label">Voittoon</span><span class="row"><input class="field" type="number" min="1" max="99" data-num="${t}.to" value="${d.to}"><span class="small muted">pisteeseen</span></span>`);
+      if ('pairingMode' in d) rows.push(`<span class="label">Parit</span>${segHtml(t + '.pairingMode', SEG.pairingMode, d.pairingMode)}`);
+      if ('pxMode' in d) rows.push(`<span class="label">Vastustajat</span>${segHtml(t + '.pxMode', SEG.pxMode, d.pxMode)}`);
+      if ('courts' in d) rows.push(`<span class="label">Kentät</span><span class="row"><input class="field" type="number" min="0" max="${CREATE_MAX_COURTS}" data-num="${t}.courts" value="${d.courts}"><span class="small muted">0 = kaikki mahdolliset (pelaajat / 4)</span></span>`);
+      const note = t === 'americano' ? '<p class="tiny muted">Kenttien määrä tulee americano-aikataulusta.</p>' : t === 'kunkku' ? '<p class="tiny muted">Kunkussa ei ole tasapeliä, joten Yhteensä-tapaa ei voi valita. Vähintään 2 kenttää.</p>' : '';
+      return `<div class="card col"><h3>${esc(EVENT_TYPE_LABELS[t])}</h3><div class="def-grid">${rows.join('')}</div>${note}</div>`;
+    }
+    function defaultsHtml() {
+      if (!S.defs) return '<div class="muted center" style="margin-top:20vh;">Ladataan oletuksia…</div>';
+      const d = S.defs, dirty = JSON.stringify(normalizeCreateDefaults(d)) !== S.defsSaved;
+      return `
+        <p class="info-text">Uuden tapahtuman luonti täyttää valinnat näillä oletuksilla. Järjestäjä voi silti muuttaa niitä luodessaan. ${S.defsUpdatedAt ? `Tallennettu ${esc(fmtDate(S.defsUpdatedAt))}.` : 'Oletuksia ei ole vielä tallennettu, joten käytössä ovat sovelluksen omat.'}</p>
+        <div class="card col"><h3>Yleiset</h3>
+          <span class="label">Pelimuoto</span>${segHtml('type', EVENT_TYPES.map(t => [t, EVENT_TYPE_LABELS[t]]), d.type)}
+          <label class="toggle-line"><input type="checkbox" data-bool="device" ${d.device ? 'checked' : ''}><span class="small"><b>Vain tällä laitteella</b><br><span class="muted">Uusi tapahtuma luodaan oletuksena laitteelle ilman verkkoa.</span></span></label>
+        </div>
+        <div class="card col"><h3>Kisa</h3>
+          <label class="toggle-line"><input type="checkbox" data-bool="kisa.seed" ${d.kisa.seed ? 'checked' : ''}><span class="small"><b>Käytä kenttäjakoa aloitustasona</b><br><span class="muted">Ylempien kenttien pelaajat aloittavat korkeammalta.</span></span></label>
+        </div>
+        ${EVENT_TYPES.filter(t => t !== 'kisa').map(typeCardHtml).join('')}
+        <div class="btn-row"><button class="btn ghost" type="button" id="defReset">${icon('refresh')}<span>Sovelluksen oletukset</span></button><button class="btn" type="button" id="defSave" ${dirty ? '' : 'disabled'}>${icon('check')}<span>Tallenna</span></button></div>
+        <p class="tiny faint center">Pääkäyttäjä ${SUPER_VERSION}</p>`;
+    }
+    function setPath(obj, path, v) { const p = path.split('.'); let o = obj; while (p.length > 1) o = o[p.shift()]; o[p[0]] = v; }
+    function mountDefaults() {
+      const main = $('main');
+      main.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => { setPath(S.defs, b.dataset.set, b.dataset.v); S.defs = normalizeCreateDefaults(S.defs); render(); }; });
+      main.querySelectorAll('[data-bool]').forEach(i => { i.onchange = () => { setPath(S.defs, i.dataset.bool, i.checked); render(); }; });
+      main.querySelectorAll('[data-num]').forEach(i => {
+        i.onchange = () => { setPath(S.defs, i.dataset.num, Number(i.value)); S.defs = normalizeCreateDefaults(S.defs); render(); };
+      });
+      const r = $('defReset'); if (r) r.onclick = () => { S.defs = normalizeCreateDefaults(null); render(); showToast('Sovelluksen oletukset palautettu – tallenna, jos haluat ottaa ne käyttöön.'); };
+      const sv = $('defSave'); if (sv) sv.onclick = saveDefaults;
+    }
+
+    // ---------- Piirto ----------
+    function loginHtml() {
+      if (S.notSetRid) {
+        return `<div class="card col"><h2>Pääkäyttäjää ei ole asetettu</h2>
+          <p class="info-text">Koodi on rankingin <b>${esc(S.rankName)}</b> ylläpitäjäkoodi, mutta tietokantaan ei ole vielä merkitty pääkäyttäjän rankingia.
+          Turvallisuussyistä sitä ei voi asettaa sovelluksesta. Lisää Firebase-konsolissa (Realtime Database → Data) juureen:</p>
+          <div class="url-box"><code>superuser/rankingId = "${esc(S.notSetRid)}"</code></div>
+          <button class="btn ghost" type="button" id="btnCopyRid">${icon('copy')}<span>Kopioi rankingin tunnus ${esc(S.notSetRid)}</span></button>
+          ${LOCAL_MODE ? `<button class="btn" type="button" id="btnSetLocal">${icon('key')}<span>Aseta (vain paikallinen testitila)</span></button>` : ''}
+          <button class="btn ghost" type="button" id="btnRetry">${icon('refresh')}<span>Kokeile uudelleen</span></button></div>`;
+      }
+      return `<div class="empty" style="flex:0 0 auto;margin-top:6vh;"><div class="big-ic">${icon('lock')}</div><h2>Pääkäyttäjä</h2>
+          <p class="small">Kirjaudu pääkäyttäjän rankingin ylläpitäjäkoodilla.</p></div>
+        <div class="card col">
+          <input id="codeIn" class="field code-input" placeholder="YLLÄPITÄJÄKOODI" autocomplete="off" autocapitalize="characters" maxlength="20">
+          <p class="error" id="codeErr">${esc(S.err)}</p>
+          <button class="btn" type="button" id="btnLogin">${icon('key')}<span>Kirjaudu</span></button>
+        </div>
+        <p class="tiny faint center">Pääkäyttäjä ${SUPER_VERSION}${LOCAL_MODE ? ' · paikallinen' : ''}</p>`;
+    }
+    function mountLogin() {
+      const go = async () => {
+        const b = $('btnLogin'); b.disabled = true; $('codeErr').textContent = '';
+        try { const r = await superLogin($('codeIn').value); if (r === 'ok') await enterSuper(); else render(); }
+        catch (e) { S.err = errText(e); const er = $('codeErr'); if (er) er.textContent = S.err; }
+        finally { const b2 = $('btnLogin'); if (b2) b2.disabled = false; }
+      };
+      if ($('btnLogin')) { $('btnLogin').onclick = go; $('codeIn').onkeydown = e => { if (e.key === 'Enter') go(); }; setTimeout(() => $('codeIn') && $('codeIn').focus(), 50); }
+      if ($('btnCopyRid')) $('btnCopyRid').onclick = () => copyText(S.notSetRid, 'Tunnus kopioitu');
+      if ($('btnRetry')) $('btnRetry').onclick = async () => { const c = S.code; S.notSetRid = null; try { if (await superLogin(c) === 'ok') return enterSuper(); } catch (e) { S.err = errText(e); } render(); };
+      if ($('btnSetLocal')) $('btnSetLocal').onclick = async () => { await backend.set('superuser/rankingId', S.notSetRid); const c = S.code; S.notSetRid = null; if (await superLogin(c) === 'ok') enterSuper(); };
+    }
+    function eventsHtml() {
+      if (S.loadingEvents && !S.events) return '<div class="muted center" style="margin-top:20vh;">Haetaan tapahtumia…</div>';
+      if (!S.events) return `<div class="banner down">${icon('info')}<span>${esc(S.err || 'Tapahtumia ei voitu hakea.')}</span></div><button class="btn ghost" id="btnReload" type="button">${icon('refresh')}<span>Yritä uudelleen</span></button>`;
+      const all = eventRows(), rows = filteredRows();
+      const active = all.filter(r => !r.closed).length;
+      const byType = EVENT_TYPES.map(t => [t, all.filter(r => r.type === t).length]).filter(x => x[1]);
+      return `
+        ${S.err ? `<div class="banner down">${icon('info')}<span>${esc(S.err)}</span></div>` : ''}
+        <div class="stats-line"><span class="pill primary">${all.length} tapahtumaa</span><span class="pill active">${active} käynnissä</span>${byType.map(([t, n]) => `<span class="pill">${esc(EVENT_TYPE_LABELS[t])} ${n}</span>`).join('')}</div>
+        <div class="filters">
+          <input class="field" id="evSearch" type="search" placeholder="Hae nimellä, koodilla tai pelaajalla" value="${esc(S.q)}">
+          <div class="chips">${[['all', 'Kaikki'], ...EVENT_TYPES.map(t => [t, EVENT_TYPE_LABELS[t]])].map(([v, l]) => `<button type="button" class="chip${S.type === v ? ' on' : ''}" data-ftype="${v}">${esc(l)}</button>`).join('')}</div>
+          <div class="seg">${[['all', 'Kaikki'], ['active', 'Käynnissä'], ['closed', 'Päättyneet']].map(([v, l]) => `<button type="button" data-fstatus="${v}" class="${S.status === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        </div>
+        <div class="ev-list" id="evList">${rows.length ? rows.map(r => `
+          <button class="ev-row" type="button" data-ev="${esc(r.id)}"><b>${esc(r.name)}</b><span class="pill ${r.closed ? 'closed' : 'active'}">${r.closed ? 'päättynyt' : 'käynnissä'}</span>
+            <span class="meta"><span>${esc(EVENT_TYPE_LABELS[r.type])}</span><span>${esc(fmtDate(r.createdAt))}</span><span>${r.players.length} pelaajaa</span>
+            <span>Pelaajat <code>${esc(r.id)}</code></span><span>Järjestäjä ${r.org ? `<code>${esc(r.org)}</code>` : '–'} · ${r.devices} ${r.devices === 1 ? 'laite' : 'laitetta'}</span></span></button>`).join('')
+          : '<p class="muted center">Ei tapahtumia valinnoilla.</p>'}</div>
+        <p class="tiny faint center">Pääkäyttäjä ${SUPER_VERSION}${LOCAL_MODE ? ' · paikallinen' : ''}</p>`;
+    }
+    function mountEvents() {
+      const r = $('btnReload'); if (r) r.onclick = loadEvents;
+      const s = $('evSearch');
+      if (s) s.oninput = () => { S.q = s.value; const pos = s.selectionStart; render(); const n = $('evSearch'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} };
+      document.querySelectorAll('[data-ftype]').forEach(b => b.onclick = () => { S.type = b.dataset.ftype; render(); });
+      document.querySelectorAll('[data-fstatus]').forEach(b => b.onclick = () => { S.status = b.dataset.fstatus; render(); });
+      document.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => openEventSheet(b.dataset.ev));
+    }
+    function render() {
+      const main = $('main'), nav = $('nav');
+      const inSuper = S.phase === 'super';
+      $('btnRefresh').classList.toggle('hidden', !inSuper || S.tab !== 'events');
+      $('btnLogout').classList.toggle('hidden', !inSuper);
+      $('tbSub').textContent = inSuper ? `Ranking ${S.rankName}` : '';
+      if (S.phase === 'loading') { main.innerHTML = '<div class="muted center" style="margin-top:20vh;">Ladataan…</div>'; nav.classList.add('hidden'); return; }
+      if (!inSuper) { nav.classList.add('hidden'); main.innerHTML = loginHtml(); mountLogin(); return; }
+      nav.classList.remove('hidden');
+      nav.innerHTML = [['events', 'list', 'Tapahtumat'], ['defaults', 'sliders', 'Oletukset']].map(([k, ic, l]) =>
+        `<button type="button" class="nav-item${S.tab === k ? ' active' : ''}" data-tab="${k}">${icon(ic)}<span>${l}</span></button>`).join('');
+      nav.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); main.scrollTop = 0; });
+      const top = main.scrollTop;
+      if (S.tab === 'defaults') { main.innerHTML = defaultsHtml(); mountDefaults(); }
+      else { main.innerHTML = eventsHtml(); mountEvents(); }
+      main.scrollTop = top;
+    }
+
+    // ---------- Käynnistys ----------
+    async function start() {
+      if (LOCAL_MODE) $('localBanner').classList.remove('hidden');
+      initUiPrefs();
+      $('btnRefresh').innerHTML = icon('refresh');
+      $('btnLogout').innerHTML = icon('logout');
+      $('btnSettings').innerHTML = icon('settings');
+      $('btnRefresh').onclick = loadEvents;
+      $('btnLogout').onclick = logout;
+      $('btnSettings').onclick = () => openSettingsSheet({ onZoom: render });
+      backend.onConnection(c => { const b = $('connBadge'); b.className = 'conn' + (c ? '' : ' off'); });
+      try { await backend.ensureAuth(); }
+      catch (e) { S.phase = 'login'; S.err = 'Yhteyttä ei saatu: ' + errText(e); render(); return; }
+      if (await autoLogin()) { await enterSuper(); return; }
+      S.phase = 'login'; render();
+    }
+    start();
+  </script>
+</body>
+</html>

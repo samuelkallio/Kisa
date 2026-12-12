@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.12.0
+  Versio: 5.13.0
+
+  v5.13: Pääkäyttäjäsivu (paakayttaja.html, kirjautuminen pääkäyttäjän rankingin ylläpitäjäkoodilla): tapahtuman
+         luonnin oletusarvot kaikille pelimuodoille (config/createDefaults, luontilomake käyttää niitä), kaikkien
+         tapahtumien lista koodeineen ja järjestäjineen sekä tapahtuman muokkaus (nimi, päättäminen, JSON, poisto).
 
   v5.12: Parisarjan ensimmäinen kierros alkaa vasta, kun järjestäjä on muodostanut parit Pelaajat-näkymässä ja
          painanut Aloita. Saman sarjan tilassa kaikki kentät ovat aina käytössä: jos miesten tai naisten määrä ei mene
@@ -164,7 +168,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.12.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.13.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -321,12 +325,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.12.0"></script>
+  <script src="qrcode.js?v=5.13.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.12.0"></script>
-  <script src="americano.js?v=5.12.0"></script>
-  <script src="kisa-ui.js?v=5.12.0"></script>
+  <script src="kisa-core.js?v=5.13.0"></script>
+  <script src="americano.js?v=5.13.0"></script>
+  <script src="kisa-ui.js?v=5.13.0"></script>
 
   <script type="module">
     // ============================================================
@@ -334,7 +338,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.12.0';
+    const APP_VERSION = '5.13.0';
 
 
 
@@ -989,7 +993,7 @@
           const row = el('div', 'btn-row');
           [['kisa', 'Kisa'], ['mexicano', 'Mexicano']].forEach(([t, l]) => {
             const b = el('button', 'btn'); b.type = 'button'; b.textContent = l;
-            b.onclick = () => { s.close(); cs.type = t; cs.courts = null; cs.step = 2; renderCreate(); };
+            b.onclick = () => { s.close(); setCreateType(cs, t); cs.step = 2; renderCreate(); };
             row.appendChild(b);
           });
           s.foot.appendChild(row);
@@ -997,8 +1001,27 @@
       });
     }
 
+    // Luonnin oletusarvot (5.13.0): pääkäyttäjä asettaa ne pääkäyttäjäsivulla (config/createDefaults). Viimeksi haetut
+    // oletukset säilytetään laitteella, joten luonti toimii heti ja myös ilman verkkoa.
+    const CREATE_DEFAULTS_KEY = 'APP_create_defaults';
+    function getCreateDefaults() {
+      let raw = null;
+      try { raw = JSON.parse(localStorage.getItem(CREATE_DEFAULTS_KEY) || 'null'); } catch (e) {}
+      return normalizeCreateDefaults(raw);
+    }
+    async function refreshCreateDefaults() {
+      try {
+        const net = backend.net || backend;
+        const v = await withTimeout(net.get('config/createDefaults'), 8000);
+        if (v) localStorage.setItem(CREATE_DEFAULTS_KEY, JSON.stringify(v)); else localStorage.removeItem(CREATE_DEFAULTS_KEY);
+      } catch (e) { /* oletukset ovat valinnaisia: käytetään laitteelle tallennettuja tai sovelluksen omia */ }
+    }
+    // Pelimuodon vaihto: pelimuodon omat oletusvalinnat (pisteytys, kentät, parit, vastustajat)
+    function setCreateType(cs, type) { cs.type = type; Object.assign(cs, createTypeState(getCreateDefaults(), type)); }
     function newCreateState(o = {}) {
-      return Object.assign({ step: 1, type: 'kisa', name: '', names: '', self: null, seed: true, courts: null, scoring: 'points', pointsMode: null, target: {}, pairingMode: '1+4', pxMode: 'series', device: false }, o);
+      const d = getCreateDefaults();
+      const type = EVENT_TYPES.includes(o.type) ? o.type : d.type;
+      return Object.assign({ step: 1, type, name: '', names: '', self: null, device: d.device }, createTypeState(d, type), o);
     }
     // peli.html: americano jatkuu Kisana (yli 15 pelaajaa) -> luonti valmiiksi täytettynä, pelaajat sijoituksen mukaan
     function openPrefilledCreate() {
@@ -1040,7 +1063,7 @@
         };
         $('cNames').addEventListener('input', () => { cs.names = $('cNames').value; upd(); });
         $('cName').addEventListener('input', () => { cs.name = $('cName').value; });
-        $('cType').querySelectorAll('button').forEach(b => { b.onclick = () => { cs.type = b.dataset.type; cs.courts = null; renderCreate(); }; });
+        $('cType').querySelectorAll('button').forEach(b => { b.onclick = () => { setCreateType(cs, b.dataset.type); renderCreate(); }; });
         upd();
         $('cCancel').onclick = () => { showView('view-home'); renderHome(); };
         $('cNext').onclick = () => {
@@ -2919,6 +2942,7 @@
       initConnection();
       registerSW();
       initFromUrl();
+      if (authOk) refreshCreateDefaults();
       if (offlineStart) showToast('Ei yhteyttä palvelimeen. Tämän laitteen tapahtumat toimivat, verkon tapahtumat avautuvat, kun yhteys palaa.', { type: 'error' });
     }
 
