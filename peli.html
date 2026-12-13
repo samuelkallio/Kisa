@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.15.0
+  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.15.1
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -52,7 +52,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.15.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.15.1">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -139,14 +139,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.15.0"></script>
-  <script src="kisa-core.js?v=5.15.0"></script>
-  <script src="americano.js?v=5.15.0"></script>
-  <script src="kisa-ui.js?v=5.15.0"></script>
-  <script src="ranking-core.js?v=5.15.0"></script>
+  <script src="qrcode.js?v=5.15.1"></script>
+  <script src="kisa-core.js?v=5.15.1"></script>
+  <script src="americano.js?v=5.15.1"></script>
+  <script src="kisa-ui.js?v=5.15.1"></script>
+  <script src="ranking-core.js?v=5.15.1"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.15.0';
+    const PELI_VERSION = '5.15.1';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 

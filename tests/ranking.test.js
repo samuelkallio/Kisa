@@ -209,8 +209,34 @@ test('DUPR tapahtumana syöttöpäivänä: vaikuttaa rankattuun pelaajaan ja luo
   assert.equal(withN.players.n.events, 0);
   assert.ok(Math.abs(withN.players.n.mu - withN.duprMap.b * (4.2 - withN.duprMap.d0)) < 1e-9);
   same(withN.duprMap, JSON.parse(JSON.stringify(ref.duprMap)));
-  const rows = R.rkTableRows(withN, withN.P.reg, '2026-03-02');
+  const rows = R.rkTableRows(withN, withN.P.reg, '2026-03-02', { eventless: true });
   assert.equal(rows.find(r => r.pid === 'n').last, null);
+});
+
+test('Pelaaja ilman tapahtumia (vain DUPR) ei ole rankinglistassa eikä vie sijaa, mutta löytyy erillisestä listasta ja pariehdotukselle', () => {
+  const g = [];
+  for (let i = 0; i < 6; i++) { g.push([['a', 'b'], ['c', 'd'], 21, 12]); g.push([['a', 'c'], ['b', 'd'], 21, 18]); }
+  const players = { a: { name: 'A', dupr: { doubles: 4.2, reliability: 80, date: '2026-01-01' } }, b: { name: 'B', dupr: { doubles: 3.8, reliability: 80, date: '2026-01-01' } }, c: { name: 'C' }, d: { name: 'D' },
+    n: { name: 'Niko Nieminen', dupr: { doubles: 6.5, reliability: 90, date: '2026-03-01' } }, e: { name: 'Eero Ei-tasoa' } };
+  const ranking = { players, aliases: { nikke: 'n' }, imports: { i1: gamesImport('i1', '2026-02-01', g), i2: gamesImport('i2', '2026-03-05', g) } };
+  const comp = R.rkCompute(ranking);
+  assert.equal(comp.players.n.events, 0);
+  const rows = R.rkTableRows(comp, players, '2026-03-06');
+  same(rows.map(r => r.pid).sort(), ['a', 'b', 'c', 'd']);
+  same(rows.map(r => r.rank), [1, 2, 3, 4]);
+  const only = R.rkTableRows(comp, players, '2026-03-06', { onlyEventless: true });
+  same(only.map(r => r.pid), ['n']); assert.equal(only[0].rank, null); assert.equal(only[0].eventless, true);
+  const withAll = R.rkTableRows(comp, players, '2026-03-06', { eventless: true });
+  same(withAll.map(r => r.pid).slice(-1), ['n'], 'ilman tapahtumia viimeisenä, vaikka taso on korkein');
+  // Tapahtumien ranking-sijat eivät laske pelkän DUPRin pelaajaa
+  assert.equal(comp.results.i2.total, 4);
+  assert.ok(comp.players.n.mu > Math.max(...['a', 'b', 'c', 'd'].map(p => comp.players[p].mu)));
+  same(Object.values(comp.results.i2.rank).sort(), [1, 2, 3, 4]);
+  // Kisan pariehdotus löytää yhä nimimerkillä ja nimellä
+  const lv = R.rkLevelsForNames(ranking, ['nikke', 'Niko Nieminen', 'Eero Ei-tasoa'], comp);
+  assert.equal(lv.found.nikke.pid, 'n'); assert.equal(lv.levels.nikke, R.rkLabel(comp.players.n.mu));
+  assert.equal(lv.found['Niko Nieminen'].pid, 'n');
+  same(lv.missing, ['Eero Ei-tasoa']);
 });
 
 test('Kopiolista: nimimerkki tai etunimi ja taso, samat nimet erotetaan', () => {
