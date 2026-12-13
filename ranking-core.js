@@ -561,7 +561,9 @@ const RankingCore = (() => {
         const res = rkApply(state, imp, P);
         if (res.skipped) return;
         // Ranking-sija tapahtuman jälkeen (kaikki siihen mennessä rankatut pelaajat)
-        const order = Object.keys(state.players).sort((a, b) => state.players[b].mu - state.players[a].mu);
+        // Pelaajat ilman yhtään tapahtumaa (vain DUPR) eivät ole sijoituksessa (ranking 1.12.0): heidän DUPR-rivillään ei sijaa.
+        const order = Object.keys(state.players).filter(p => state.players[p].events > 0)
+          .sort((a, b) => state.players[b].mu - state.players[a].mu);
         res.rank = {}; res.total = order.length;
         order.forEach((p, i) => { if (res.pids.includes(p)) res.rank[p] = i + 1; });
         if (imp.source !== 'dupr') { const ev = rkEventPlaces(imp, P); res.place = ev.place; res.placeTotal = ev.total; }
@@ -573,6 +575,8 @@ const RankingCore = (() => {
     }
 
     // Taulukon rivit tason mukaan. today = 'YYYY-MM-DD'
+    // Pelaajat, joilla ei ole yhtään tapahtumaa (pelkkä DUPR ei ole tapahtuma), eivät ole rankingissa (1.12.0):
+    // opts.eventless = true ottaa myös heidät mukaan (sija niiden jälkeen), opts.onlyEventless = vain heidät.
     function rkTableRows(comp, registry, today, opts = {}) {
       const P = comp.P;
       const rows = Object.keys(comp.players).filter(p => registry && registry[p]).map(p => {
@@ -585,9 +589,10 @@ const RankingCore = (() => {
           events: st.events, games: st.games, last: st.lastPlay || null, change, isNew: !!lastH && lastH.before === null,
           dupr: rkDupr(registry, p), duprEq: comp.duprMap ? rkMuToDupr(st.mu, comp.duprMap) : null
         };
-      }).filter(r => opts.showInactive || !r.inactive);
-      rows.sort((a, b) => b.mu - a.mu || a.name.localeCompare(b.name, 'fi'));
-      rows.forEach((r, i) => { r.rank = i + 1; });
+      }).filter(r => opts.onlyEventless ? r.events === 0 : (opts.eventless || r.events > 0) && (opts.showInactive || !r.inactive));
+      rows.forEach(r => { r.eventless = r.events === 0; if (r.eventless) r.inactive = false; });
+      rows.sort((a, b) => a.eventless - b.eventless || b.mu - a.mu || a.name.localeCompare(b.name, 'fi'));
+      rows.forEach((r, i) => { r.rank = r.eventless ? null : i + 1; });
       return rows;
     }
 
@@ -672,6 +677,6 @@ const RankingCore = (() => {
       return out;
     }
     // ==== RANKING-LOGIC-END
-    return { RANK_DEFAULTS, RANK_FORMATS, RANK_SOURCES, RANK_PLACE_HOW, rkParams, rkLabel, esc, FORBIDDEN_KEY_RE, encKey, decKey, rkEntries, rkArr, rkSourceLabel, rkNorm, rkCompact, rkAliasKey, rkNameError, rkSuggest, rkLines, rkCells, rkIsNum, rkNum, rkParseGames, rkParseLevels, rkParsePlacement, rkLocalDate, rkFromKisaModeEvent, rkFromKisaEvent, rkFromMexiEvent, rkDays, rkQnorm, rkSigmoid, rkStartPriors, rkFit, PLACE_Y, rkPlacementGames, rkImportGames, rkImportPids, EVENT_LAMBDA, RK_MX_FORMATS, rkEventPlaces, DUPR_SCALE, rkDupr, rkDuprMap, rkDuprToMu, rkMuToDupr, rkApplyDupr, rkApply, rkSortedImports, rkDuprEvents, rkCompute, rkTableRows, rkParseDupr, rkShortName, rkCopyList, rkMergeImports, rkLevelsForNames };
+    return { RANK_DEFAULTS, RANK_FORMATS, RANK_SOURCES, RANK_PLACE_HOW, rkParams, rkLabel, esc, FORBIDDEN_KEY_RE, encKey, decKey, rkEntries, rkArr, rkSourceLabel, rkNorm, rkCompact, rkAliasKey, rkNameError, rkSuggest, rkLines, rkCells, rkIsNum, rkNum, rkParseGames, rkParseLevels, rkParsePlacement, rkLocalDate, rkFromKisaModeEvent, rkFromKisaEvent, rkFromMexiEvent, rkDays, rkQnorm, rkSigmoid, rkStartPriors, rkFit, PLACE_Y, rkPlacementGames, rkImportGames, rkImportPids, EVENT_LAMBDA, RK_MX_FORMATS, rkEventPlaces, DUPR_SCALE, DUPR_MIN_REL, DUPR_FIT_MIN, rkDupr, rkDuprMap, rkDuprToMu, rkMuToDupr, rkApplyDupr, rkApply, rkSortedImports, rkDuprEvents, rkCompute, rkTableRows, rkParseDupr, rkShortName, rkCopyList, rkMergeImports, rkLevelsForNames };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RankingCore;
