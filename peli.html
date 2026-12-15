@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.16.0
+  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.17.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -31,6 +31,8 @@
   mukaan, ranking-core.js; puuttuville järjestäjä antaa aloitustason) ja pelaajan taso (Nimi;M;taso).
   5.16.0: parisarjan sijoituksessa ei erillisiä 1.–3.-rivejä, kolme kärkeä lihavoituna taulukossa; Kaikki parit
   -tilan sarjoittaiset listat (ja TV) vain sarjan sisäisistä eristä, myös Vast.-sarake.
+  5.17.0: saman sarjan tilassakin parisarjan sijoitus vain sarjan sisäisistä eristä (sarjojen väliset erät vain
+  pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -54,7 +56,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.16.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.17.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -142,14 +144,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.16.0"></script>
-  <script src="kisa-core.js?v=5.16.0"></script>
-  <script src="americano.js?v=5.16.0"></script>
-  <script src="kisa-ui.js?v=5.16.0"></script>
-  <script src="ranking-core.js?v=5.16.0"></script>
+  <script src="qrcode.js?v=5.17.0"></script>
+  <script src="kisa-core.js?v=5.17.0"></script>
+  <script src="americano.js?v=5.17.0"></script>
+  <script src="kisa-ui.js?v=5.17.0"></script>
+  <script src="ranking-core.js?v=5.17.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.16.0';
+    const PELI_VERSION = '5.17.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -649,7 +651,7 @@
     function renderPxStandings(m) {
       const st = pxStandings(ev), win = mxSettings(ev).scoring === 'win';
       const cross = pxCross(ev), ow = (x) => x.oppWinRate == null ? '–' : Math.round(x.oppWinRate * 100) + '%';
-      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${cross ? 'Kiinteät parit yhteisessä listassa ja sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa). Vastustajat jaetaan tasaisesti eri sarjoista. Vast. = vastustajien voitto-% muissa peleissä; se ratkaisee tasatilanteen.' : 'Kiinteät parit sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa, sarjojen väliset ottelut kummankin parin rivillä).'} Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', sitten piste-eron keskiarvo per peli'}. Jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta, koska luvut ovat suhteessa pelien määrään. Pelaajalistassa sijan saa, kun on pelannut vähintään puolet kärjen pelimäärästä.</div></div>`;
+      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${cross ? 'Kiinteät parit yhteisessä listassa ja sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa). Vastustajat jaetaan tasaisesti eri sarjoista. Vast. = vastustajien voitto-% muissa peleissä; se ratkaisee tasatilanteen.' : 'Kiinteät parit sarjoittain, vain sarjan sisäiset erät (molemmat joukkueet samasta sarjasta). Sarjojen väliset erät ja tilapäisparina pelatut pelit näkyvät vain pelaajalistassa.'} Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', sitten piste-eron keskiarvo per peli'}. Jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta, koska luvut ovat suhteessa pelien määrään. Pelaajalistassa sijan saa, kun on pelannut vähintään puolet kärjen pelimäärästä.</div></div>`;
       const mine = (x) => !!me && (x.a === me || x.b === me);
       const addTable = (sr, rows) => {
         if (!rows.length) return;
@@ -1013,7 +1015,7 @@
       const all = pxPairs(ev), next = rounds.length;
       const activeNow = all.filter(p => p.to == null || p.to > next);
       const pairCount = (n) => activeNow.filter(p => p.a === n || p.b === n).length;
-      const st = pxStandings(ev), stRow = {};
+      const st = pxStandings(ev, { allGames: true }), stRow = {};
       Object.keys(st).forEach(sr => st[sr].forEach(x => { stRow[x.id] = x; }));
       const inRound = {}; round.matches.forEach(mt => { inRound[mt.p1] = true; inRound[mt.p2] = true; });
       const hint = !pmSel ? 'Valitse pelaaja ja napauta toista, niin heistä tulee pari. Napauta paria nähdäksesi sen tiedot.'
@@ -1136,11 +1138,13 @@
       const p = pxPairs(ev).find(x => x.id === id);
       if (!p) return;
       const next = K_rounds().length, off = p.to != null && p.to <= next;
-      const st = Object.values(pxStandings(ev)).flat(), x = st.find(y => y.id === id);
+      // Parin kaikki yhteiset pelit (allGames) ja sija sarjan sijoituksesta (vain sarjan sisäiset erät, 5.17.0)
+      const st = Object.values(pxStandings(ev, { allGames: true })).flat(), x = st.find(y => y.id === id);
+      const xs = Object.values(pxStandings(ev)).flat().find(y => y.id === id);
       const win = mxSettings(ev).scoring === 'win';
       openSheetT('Pari', (sh, close) => {
         sh.innerHTML = `<div class="row" style="gap:8px;align-items:center;">${sxTag(p.series)}<h2 style="margin:0">${esc(pxPairLabel(p))}</h2>${pxReplTag({ replaces: pxReplaces(ev, p) })}</div>
-          <div class="small muted">${x ? `${x.ranked ? `Sija ${x.place}. · ` : ''}${winLabel(x)} voittoa · ${x.played} peliä yhdessä${win ? '' : ` · piste-ero ${fmtSum(x.pointDiffSum)}`}` : 'Ei vielä pelejä'}</div>
+          <div class="small muted">${x ? `${xs && xs.ranked ? `Sija ${xs.place}. · ` : ''}${winLabel(x)} voittoa · ${x.played} peliä yhdessä${win ? '' : ` · piste-ero ${fmtSum(x.pointDiffSum)}`}` : 'Ei vielä pelejä'}</div>
           <div class="small muted">${off ? 'Pari on lopettanut. Palautettuna se jatkaa seuraavalta kierrokselta, ja aiemmat tulokset säilyvät.' : 'Poistettu pari ei pelaa enää seuraavilla kierroksilla. Jo pelatut tulokset säilyvät sijoituksessa. Pari, joka ei ole vielä pelannut, poistuu kokonaan.'}</div>`;
         const row = document.createElement('div'); row.className = 'btn-row';
         row.appendChild(btn('Peruuta', 'ghost', close));
