@@ -437,11 +437,13 @@ test('saman sarjan tila: 7+5 käyttää kaikki kentät yhdellä sarjojen välise
       assert.match(K.pxMatchLabel(ev, a[0]), / – /);
     });
     assert.equal(rounds[0].matches[2].series, 'A', 'sarjojen välinen ottelu viimeisenä');
-    // Sarjojen välinen peli kuuluu parien sijoitukseen (viimeisellä kierroksella ei vielä tuloksia)
-    const st = K.pxStandings(ev);
-    const played = Object.values(st).flat().reduce((s, x) => s + x.played, 0);
-    const fixedSlots = rounds.slice(0, -1).reduce((s, rd) => s + rd.matches.reduce((t, m) => t + (m.p1 ? 1 : 0) + (m.p2 ? 1 : 0), 0), 0);
-    assert.equal(played, fixedSlots);
+    // 5.17.0: sarjojen välinen peli ei kuulu sarjan sijoitukseen, vain parin kaikkiin peleihin (allGames)
+    // (viimeisellä kierroksella ei vielä tuloksia)
+    const sum = (st) => Object.values(st).flat().reduce((s, x) => s + x.played, 0);
+    const slots = (f) => rounds.slice(0, -1).reduce((s, rd) => s + rd.matches.filter(f).reduce((t, m) => t + (m.p1 ? 1 : 0) + (m.p2 ? 1 : 0), 0), 0);
+    assert.equal(sum(K.pxStandings(ev, { allGames: true })), slots(() => true));
+    assert.equal(sum(K.pxStandings(ev)), slots(m => m.series !== 'A'));
+    assert.ok(slots(m => m.series === 'A') > 0);
   }
 });
 
@@ -584,4 +586,34 @@ test('Kaikki parit: sarjoittainen sijoitus laskee vain sarjan sisäiset erät, y
   assert.equal(by.N[0].oppWinRate, null);
   assert.equal(row(all, 'p6').oppWinRate, 0);
   assert.equal(row(by.S, 'p1').oppWinRate, 1);
+});
+
+// ---------- Saman sarjan tila: sijoitus vain sarjan sisäisistä eristä (5.17.0) ----------
+test('saman sarjan tila: sarjan sijoitus laskee vain sarjan sisäiset erät, allGames kaikki', () => {
+  const ev = samuelEvent(false);
+  // p1 Tiina+Mikko S, p2 TiinaE+Samu S, p3 Essi+Könö S, p4 Anne+JukkaH S, p5 Samu+JukkaH M, p6 Anne+Tiina N
+  ev.games = [
+    { sitOuts: [], matches: [
+      { t1: ['Tiina', 'Mikko'], t2: ['TiinaE', 'Samu'], series: 'S', p1: 'p1', p2: 'p2' },
+      { t1: ['Essi', 'Könö'], t2: ['Anne', 'JukkaH'], series: 'S', p1: 'p3', p2: 'p4' }] },
+    { sitOuts: [], matches: [
+      { t1: ['Samu', 'JukkaH'], t2: ['Essi', 'Könö'], series: 'A', p1: 'p5', p2: 'p3' },
+      { t1: ['Anne', 'Tiina'], t2: ['Essi', 'TiinaE'], series: 'N', p1: 'p6' }] },
+    { sitOuts: [], matches: [{ t1: ['Tiina', 'Mikko'], t2: ['Essi', 'Samu'], series: 'S', p1: 'p1' }] }
+  ];
+  const sc = (a, b) => ({ team1Score: a, team2Score: b, timestamp: 'x' });
+  ev.results = { 0: { 0: sc(11, 7), 1: sc(5, 11) }, 1: { 0: sc(11, 3), 1: sc(11, 6) }, 2: { 0: sc(4, 11) } };
+  const st = K.pxStandings(ev), all = K.pxStandings(ev, { allGames: true });
+  const row = (rows, id) => rows.find(x => x.id === id);
+  // Sarjojen välinen erä (Miehet – Seka) ei kuulu kummankaan sarjan sijoitukseen
+  assert.equal(row(st.M, 'p5').played, 0);
+  assert.equal(row(st.M, 'p5').ranked, false);
+  assert.deepEqual([row(st.S, 'p3').played, row(st.S, 'p3').pointDiffSum], [1, -6]);
+  assert.deepEqual([row(all.M, 'p5').played, row(all.S, 'p3').played], [1, 2]);
+  // Tilapäinen saman sarjan joukkue on sarjan sisäinen vastustaja
+  assert.deepEqual([row(st.N, 'p6').played, row(st.N, 'p6').wins], [1, 1]);
+  assert.deepEqual([row(st.S, 'p1').played, row(st.S, 'p1').wins], [2, 1]);
+  // Pelaajalista (mxStandings) laskee edelleen kaikki erät
+  const pl = K.mxStandings(ev);
+  assert.equal(pl.find(x => x.name === 'Samu').played, 3);
 });

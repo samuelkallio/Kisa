@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.16.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.17.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1552,18 +1552,22 @@
     // pointDiffSum, avgPointDiff, sitOuts, oppWinRate, replaces, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
     function pxStandings(ev, opts = {}) {
       const cross = pxCross(ev);
+      // Sarjan sisäinen erä: molemmat joukkueet kuuluvat sarjaan (kiinteä pari sarjansa mukaan, tilapäispari sukupuolten
+      // mukaan). Sarjoittaiset listat lasketaan vain niistä (Kaikki parit -tilassa 5.16.0, saman sarjan tilassa 5.17.0,
+      // Samuelin pyynnöt 15.12.2026); myös vastusten taso. Sarjojen väliset erät näkyvät vain pelaajan omissa
+      // tilastoissa (pelaajalista, Minä, historia) ja Kaikki parit -tilan yhteisessä listassa.
+      // opts.allGames: parin kaikki erät (parin tiedot ja Pelaajat-näkymä), ei rajausta.
+      const pairSr = {}; pxPairs(ev).forEach(p => { pairSr[p.id] = p.series; });
+      const teamSr = (m, i) => { const id = i ? m.p2 : m.p1; return id ? pairSr[id] : pxTeamSeries(ev, i ? m.t2 : m.t1); };
+      const inSeries = (sr) => opts.allGames ? null : (m) => teamSr(m, 0) === sr && teamSr(m, 1) === sr;
       if (cross && opts.bySeries) {
-        // Kaikki parit -tilassa sarjoittaiset sijoitukset (5.16.0, Samuelin pyyntö 15.12.2026): vain sarjan sisäiset
-        // erät, eli molemmat joukkueet kuuluvat sarjaan (kiinteä pari sarjansa mukaan, tilapäispari sukupuolten mukaan).
-        // Myös vastusten taso lasketaan vain sarjan sisäisistä eristä. Sarjojen väliset erät näkyvät yhteisessä listassa.
-        const pairSr = {}; pxPairs(ev).forEach(p => { pairSr[p.id] = p.series; });
-        const teamSr = (m, i) => { const id = i ? m.p2 : m.p1; return id ? pairSr[id] : pxTeamSeries(ev, i ? m.t2 : m.t1); };
         const by = {};
-        PX_SERIES.forEach(sr => { by[sr] = pxStandingsCore(ev, opts, [sr], (m) => teamSr(m, 0) === sr && teamSr(m, 1) === sr, true); });
+        PX_SERIES.forEach(sr => { by[sr] = pxStandingsCore(ev, opts, [sr], inSeries(sr), true); });
         return by;
       }
       const out = {};
-      (cross ? [PX_CROSS] : PX_SERIES).forEach(sr => { out[sr] = pxStandingsCore(ev, opts, cross ? PX_SERIES : [sr], null, cross); });
+      if (cross) out[PX_CROSS] = pxStandingsCore(ev, opts, PX_SERIES, null, true);
+      else PX_SERIES.forEach(sr => { out[sr] = pxStandingsCore(ev, opts, [sr], inSeries(sr), false); });
       return out;
     }
     // Yhden listan rivit: parit, joiden sarja on listassa seriesList; inGame(m) rajaa lasketut erät (null = kaikki).
