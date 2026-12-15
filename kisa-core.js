@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.18.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.19.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -853,8 +853,8 @@
     // engine {tiebreakOrder, americanoSlots, americanoStart, americanoBlock, kocInitialOrder, switchedTo, switchedAt}.
     // Viimeinen kierros on käynnissä oleva.
     // Pelkkä voittaja -tilassa tulos on 1–0 tai 1–1 (tasapeli), ja tason laskennassa erä on pistesuhde WIN_ONLY_Y.
-    const EVENT_TYPES = ['kisa', 'americano', 'mexicano', 'kunkku', 'parisarja'];
-    const EVENT_TYPE_LABELS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku', parisarja: 'Parisarja' };
+    const EVENT_TYPES = ['americano', 'mexicano', 'kunkku', 'parisarja', 'kisa']; // 5.19.0: järjestys = luontilomakkeen järjestys
+    const EVENT_TYPE_LABELS = { kisa: '3-erää', americano: 'Ameri', mexicano: 'Mexi', kunkku: 'King', parisarja: 'Parit' }; // 5.19.0: vain näyttönimet, tyyppitunnisteet ennallaan
     const WIN_ONLY_Y = 0.6;
     const MX_MAX_SCORE = 99;
     const MX_POINTS_MODES = ['total', 'to', 'free'];
@@ -1067,7 +1067,7 @@
     function mxAmericanoRound(ev, rounds, rng, schedules) {
       const active = mxActiveNames(ev), n = active.length;
       const sch = schedules && schedules[n];
-      if (!sch || !sch.length) return { error: n > 15 ? `Americano on enintään 15 pelaajalle (nyt ${n}). Jatka Kisana tai Mexicanona hallinnasta.` : `Americanon aikataulu on 4–15 pelaajalle (nyt ${n}).` };
+      if (!sch || !sch.length) return { error: n > 15 ? `Ameri on enintään 15 pelaajalle (nyt ${n}). Jatka 3-erää- tai Mexi-muodossa hallinnasta.` : `Amerin aikataulu on 4–15 pelaajalle (nyt ${n}).` };
       const len = sch.length, e = (ev && ev.engine) || {}, set = new Set(active);
       const prevSlots = mxList(e.americanoSlots), prevMap = mxList(e.americanoMapping);
       let slots = null, start = rounds.length;
@@ -1166,7 +1166,7 @@
     }
     function mxKunkkuRound(ev, rounds, rng) {
       const s = mxSettings(ev), active = mxActiveNames(ev), courts = s.courts;
-      if (courts < 2) return { error: 'Kunkku tarvitsee vähintään 2 kenttää.' };
+      if (courts < 2) return { error: 'King tarvitsee vähintään 2 kenttää.' };
       const sitOutCount = active.length - courts * 4;
       if (sitOutCount < 0) return { error: `${courts} kenttää tarvitsee vähintään ${courts * 4} aktiivista pelaajaa (nyt ${active.length}).` };
       const e = (ev && ev.engine) || {};
@@ -1814,7 +1814,7 @@
     // Seuraava kierros: { round, engine } tai { error }. opts.rng (testit), opts.schedules (americano.js).
     function mxNextRound(ev, opts = {}) {
       const type = mxEngineType(ev);
-      if (type === 'kisa') return { error: 'Kisa-tapahtumalla ei ole kierrosmoottoria.' };
+      if (type === 'kisa') return { error: '3-erää-tapahtumalla ei ole kierrosmoottoria.' };
       const rng = opts.rng || Math.random;
       const schedules = opts.schedules || (typeof AMERICANO_SCHEDULES !== 'undefined' ? AMERICANO_SCHEDULES : null);
       const rounds = mxRounds(ev);
@@ -1849,8 +1849,8 @@
     // Voiko pelaajan paikkaa vaihtaa käynnissä olevalla kierroksella: { ok } tai { error }. Americanossa aikataulu
     // määrää parit (Samuelin päätös 8.12.2026), joten siellä ei vaihdeta. Ottelu lukittuu, kun sillä on tulos tai ohitus.
     function mxSwapCheck(ev, name) {
-      if (mxEngineType(ev) === 'americano') return { error: 'Americanossa aikataulu määrää parit, joten paikkoja ei vaihdeta.' };
-      if (isPxEvent(ev)) return { error: 'Parisarjassa parit ovat kiinteät, joten paikkoja ei vaihdeta.' };
+      if (mxEngineType(ev) === 'americano') return { error: 'Amerissa aikataulu määrää parit, joten paikkoja ei vaihdeta.' };
+      if (isPxEvent(ev)) return { error: 'Parit-pelimuodossa parit ovat kiinteät, joten paikkoja ei vaihdeta.' };
       const rounds = mxRounds(ev), r = rounds.length - 1;
       const s = mxSlotOf(rounds[r], name);
       if (!s) return { error: `${name} ei pelaa tällä kierroksella.` };
@@ -1897,15 +1897,15 @@
       const s = mxSettings({ settings });
       if (settings && settings.winningScore != null && settings.winningScore !== 0 && s.winningScore === 0) return `Pistemäärä 1–${MX_MAX_SCORE}.`;
       if (settings && (settings.pointsMode === 'total' || settings.pointsMode === 'to') && s.scoring === 'points' && !s.winningScore) return 'Anna pistemäärä.';
-      if (type === 'kunkku' && s.scoring === 'points' && s.pointsMode === 'total') return 'Kunkussa erällä pitää olla voittaja: valitse "Voittoon" tai "Vapaa".';
+      if (type === 'kunkku' && s.scoring === 'points' && s.pointsMode === 'total') return 'Kingissä erällä pitää olla voittaja: valitse "Voittoon" tai "Vapaa".';
       if (type === 'americano') {
         const sch = schedules || (typeof AMERICANO_SCHEDULES !== 'undefined' ? AMERICANO_SCHEDULES : null);
-        if (playerCount > MX_AMERICANO_MAX) return `Americano on enintään ${MX_AMERICANO_MAX} pelaajalle (nyt ${playerCount}). Valitse Kisa tai Mexicano.`;
-        if (!sch || !sch[playerCount]) return `Americano on 4–15 pelaajalle (nyt ${playerCount}).`;
+        if (playerCount > MX_AMERICANO_MAX) return `Ameri on enintään ${MX_AMERICANO_MAX} pelaajalle (nyt ${playerCount}). Valitse 3-erää tai Mexi.`;
+        if (!sch || !sch[playerCount]) return `Ameri on 4–15 pelaajalle (nyt ${playerCount}).`;
         return null;
       }
       if (type === 'parisarja') return null; // pelaajamäärän sijaan parit tarkistetaan (pxBuildError)
-      if (type === 'kunkku' && s.courts < 2) return 'Kunkku tarvitsee vähintään 2 kenttää.';
+      if (type === 'kunkku' && s.courts < 2) return 'King tarvitsee vähintään 2 kenttää.';
       if (playerCount < s.courts * 4) return `${s.courts} kenttää tarvitsee vähintään ${s.courts * 4} pelaajaa (nyt ${playerCount}).`;
       return null;
     }
@@ -1964,7 +1964,7 @@
         if (Math.max(a, b) < N) return { error: `Voittaja saa vähintään ${N} pistettä.` };
         if (Math.max(a, b) > N && Math.abs(a - b) !== 2) return { warn: `Yli ${N} pisteen erä päättyy yleensä kahden pisteen eroon (esim. ${N + 1}–${N - 1}). Tallennetaanko ${a}–${b}?` };
       }
-      if (eventType(ev) === 'kunkku' && a === b) return { error: 'Kunkussa erällä pitää olla voittaja (esim. ratkaiseva piste).' };
+      if (eventType(ev) === 'kunkku' && a === b) return { error: 'Kingissä erällä pitää olla voittaja (esim. ratkaiseva piste).' };
       return {};
     }
     // Tulos kirjattavaksi (results/{kierros}/{kenttä}). Pelkkä voittaja -tilassa winner 1 tai 2, 0 = tasapeli (ei kunkussa).
@@ -1975,7 +1975,7 @@
       if (s.scoring === 'win') {
         const w = input.winner;
         if (![0, 1, 2].includes(w)) throw new Error('Valitse voittaja.');
-        if (w === 0 && eventType(ev) === 'kunkku') throw new Error('Kunkussa erällä pitää olla voittaja.');
+        if (w === 0 && eventType(ev) === 'kunkku') throw new Error('Kingissä erällä pitää olla voittaja.');
         return Object.assign({ team1Score: w === 2 ? 0 : 1, team2Score: w === 1 ? 0 : 1, timestamp: ts }, by);
       }
       const a = Number(input.team1Score), b = Number(input.team2Score);

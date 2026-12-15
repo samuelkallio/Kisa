@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – americano, mexicano, kunkku ja parisarja (peli.html). Versio: 5.18.0
+  3 Erää – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.19.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.19.0: sijoituksen selitys info-napin (i) taakse kuten 3-erää-muodossa; pelimuotojen nimet Ameri, Mexi, King,
+  Parit ja 3-erää (vain näyttönimet).
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
 -->
 <html lang="fi">
@@ -58,7 +60,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.18.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.19.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -146,14 +148,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.18.0"></script>
-  <script src="kisa-core.js?v=5.18.0"></script>
-  <script src="americano.js?v=5.18.0"></script>
-  <script src="kisa-ui.js?v=5.18.0"></script>
-  <script src="ranking-core.js?v=5.18.0"></script>
+  <script src="qrcode.js?v=5.19.0"></script>
+  <script src="kisa-core.js?v=5.19.0"></script>
+  <script src="americano.js?v=5.19.0"></script>
+  <script src="kisa-ui.js?v=5.19.0"></script>
+  <script src="ranking-core.js?v=5.19.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.18.0';
+    const PELI_VERSION = '5.19.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -650,13 +652,23 @@
       const win = mxSettings(ev).scoring === 'win';
       return `Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', tasatilanteessa piste-eron keskiarvo per peli'}. Sijoitukseen pääsee, kun on pelannut vähintään puolet kärjen pelimäärästä.`;
     }
+    // 5.19.0: sijoituksen selitys info-napin taakse kuten 3-erää-muodossa (index.html)
+    function standingsHead(paras) {
+      const head = document.createElement('div'); head.className = 'row between';
+      head.innerHTML = '<h2 style="margin:0;">Sijoitus</h2>';
+      const info = el('button', 'icon-btn', icon('info'));
+      info.type = 'button'; info.setAttribute('aria-label', 'Näin sijoitus lasketaan');
+      info.onclick = () => openSheetT('Näin sijoitus lasketaan', (b) => { b.innerHTML = paras.map(t => `<p class="info-text">${t}</p>`).join(''); });
+      head.appendChild(info);
+      return head;
+    }
     function podiumCard(rows) {
       const card = document.createElement('div'); card.className = 'card podium';
       const top = rows.filter(x => x.ranked && x.place <= 3);
       const champs = mxKunkkuChampions(ev);
       const mine = me ? rows.find(x => x.name === me) : null;
       card.innerHTML = `<div class="label">${closed() ? 'Lopputulokset' : 'Tilanne nyt'}</div>
-        ${champs ? `<div class="crown">Kunkut: ${champs.names.map(esc).join(' & ')}</div><div class="tiny muted">Kentän 1 viimeisin voitto, kierros ${champs.round + 1}</div>` : ''}
+        ${champs ? `<div class="crown">Kingit: ${champs.names.map(esc).join(' & ')}</div><div class="tiny muted">Kentän 1 viimeisin voitto, kierros ${champs.round + 1}</div>` : ''}
         <div class="podium-list">${top.map(x => `<div class="pod p${x.place}"><span class="pl">${x.place}.</span><span>${esc(x.name)}</span><span class="muted small">${winLabel(x)}</span></div>`).join('')}</div>
         ${mine ? `<div class="small">Sinä: ${mine.ranked ? `<b>${mine.place}.</b> / ${rows.filter(x => x.ranked).length}` : 'ei vielä sijoitusta (liian vähän pelejä)'} · ${winLabel(mine)} voittoa</div>` : ''}`;
       return card;
@@ -667,7 +679,13 @@
     function renderPxStandings(m) {
       const st = pxStandings(ev), win = mxSettings(ev).scoring === 'win';
       const cross = pxCross(ev), ow = (x) => x.oppWinRate == null ? '–' : Math.round(x.oppWinRate * 100) + '%';
-      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${cross ? 'Kiinteät parit yhteisessä listassa ja sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa). Vastustajat jaetaan tasaisesti eri sarjoista. Vast. = vastustajien voitto-% muissa peleissä; se ratkaisee tasatilanteen.' : 'Kiinteät parit sarjoittain, vain sarjan sisäiset erät (molemmat joukkueet samasta sarjasta). Sarjojen väliset erät ja tilapäisparina pelatut pelit näkyvät vain pelaajalistassa.'} Järjestys: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', sitten piste-eron keskiarvo per peli'}. Jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta, koska luvut ovat suhteessa pelien määrään. Pelaajalistassa sijan saa, kun on pelannut vähintään puolet kärjen pelimäärästä.</div></div>`;
+      m.innerHTML = '';
+      m.appendChild(standingsHead([
+        cross ? 'Kiinteät parit yhteisessä listassa ja sarjoittain (tilapäisparina pelatut pelit vain pelaajalistassa). Vastustajat jaetaan tasaisesti eri sarjoista. <b>Vast.</b> = vastustajien voitto-% muissa peleissä; se ratkaisee tasatilanteen.' : 'Kiinteät parit sarjoittain, vain sarjan sisäiset erät (molemmat joukkueet samasta sarjasta). Sarjojen väliset erät ja tilapäisparina pelatut pelit näkyvät vain pelaajalistassa.',
+        cross ? '<b>Sarjoittain</b>: vain sarjan sisäiset erät, eli molemmat parit samasta sarjasta. Sarjojen väliset erät näkyvät vain yhteisessä listassa.' : '',
+        `<b>Järjestys</b>: voittoprosentti (voitot / pelit, tasapeli = puoli voittoa)${win ? '' : ', sitten piste-eron keskiarvo per peli'}. Jokainen pari, jolla on pelejä, saa sijan pelimäärästä riippumatta, koska luvut ovat suhteessa pelien määrään.`,
+        'Pelaajalistassa ovat kaikki pelit, myös tilapäisparina pelatut, ja sijan saa, kun on pelannut vähintään puolet kärjen pelimäärästä.'
+      ].filter(Boolean)));
       const mine = (x) => !!me && (x.a === me || x.b === me);
       const addTable = (sr, rows) => {
         if (!rows.length) return;
@@ -689,7 +707,7 @@
       if (cross) {
         const by = pxStandings(ev, { bySeries: true });
         if (PX_SERIES.some(sr => by[sr].length)) {
-          m.insertAdjacentHTML('beforeend', '<div><h3 style="margin:4px 0 0;">Sarjoittain</h3><div class="small muted">Vain sarjan sisäiset erät: molemmat parit samasta sarjasta. Sarjojen väliset erät näkyvät vain yllä yhteisessä listassa.</div></div>');
+          m.insertAdjacentHTML('beforeend', '<div><h3 style="margin:4px 0 0;">Sarjoittain</h3></div>');
           PX_SERIES.forEach(sr => addTable(sr, by[sr]));
         }
       }
@@ -716,7 +734,8 @@
       if (PX()) { renderPxStandings(m); return; }
       const rows = mxStandings(ev);
       const win = mxSettings(ev).scoring === 'win';
-      m.innerHTML = `<div><h2>Sijoitus</h2><div class="small muted">${esc(standingsExplain())}</div></div>`;
+      m.innerHTML = '';
+      m.appendChild(standingsHead([esc(standingsExplain()), `<b>Voitot</b> (tasapeli = ½), <b>Pelit</b>${win ? '' : ', <b>Ero</b> = piste-ero yhteensä'} ja <b>Tauot</b> = kierrokset tauolla.`]));
       if (mxGames(ev).length && (closed() || eventType(ev) === 'kunkku')) m.appendChild(podiumCard(rows));
       const card = document.createElement('div'); card.className = 'card'; card.style.padding = '4px 8px';
       const ranked = rows.filter(x => x.ranked).length;
@@ -792,23 +811,23 @@
     // newName (lisättävä pelaaja tai null) }. Mexicano jatkuu samassa tapahtumassa, Kisa avautuu uutena tapahtumana.
     function americanoOverflow(change, activeCount) {
       openSheetT('Yli 15 pelaajaa', (sh, close) => {
-        sh.innerHTML = `<p class="small muted" style="margin:0;">Americano on enintään 15 pelaajalle (nyt ${activeCount}). Valitse, miten tapahtuma jatkuu. Pelaajien järjestys tulee americanon nykyisestä sijoituksesta${change.newName ? `, ja ${esc(change.newName)} aloittaa viimeisenä` : change.newNames ? ', ja uudet pelaajat aloittavat viimeisinä' : ''}.</p>
-          <button class="btn" type="button" data-a="mx">Jatka Mexicanona</button>
-          <div class="tiny muted">Sama tapahtuma jatkuu seuraavalta kierrokselta. Ensimmäisen mexicano-kierroksen kentät sijoituksen mukaan, tulokset ja sijoitus säilyvät.</div>
-          <button class="btn" type="button" data-a="kisa">Jatka Kisana</button>
-          <div class="tiny muted">Americano päätetään, ja avautuu uuden Kisa-tapahtuman luonti, jossa pelaajat ovat valmiina sijoituksen mukaan (vahvin ylimpänä). Pelaajat liittyvät uudella koodilla.</div>
+        sh.innerHTML = `<p class="small muted" style="margin:0;">Ameri on enintään 15 pelaajalle (nyt ${activeCount}). Valitse, miten tapahtuma jatkuu. Pelaajien järjestys tulee Amerin nykyisestä sijoituksesta${change.newName ? `, ja ${esc(change.newName)} aloittaa viimeisenä` : change.newNames ? ', ja uudet pelaajat aloittavat viimeisinä' : ''}.</p>
+          <button class="btn" type="button" data-a="mx">Jatka Mexinä</button>
+          <div class="tiny muted">Sama tapahtuma jatkuu seuraavalta kierrokselta. Ensimmäisen Mexi-kierroksen kentät sijoituksen mukaan, tulokset ja sijoitus säilyvät.</div>
+          <button class="btn" type="button" data-a="kisa">Jatka 3-erää-muodossa</button>
+          <div class="tiny muted">Ameri päätetään, ja avautuu uuden 3-erää-tapahtuman luonti, jossa pelaajat ovat valmiina sijoituksen mukaan (vahvin ylimpänä). Pelaajat liittyvät uudella koodilla.</div>
           <button class="btn ghost" type="button" data-a="no">Peruuta</button>`;
         sh.querySelector('[data-a=no]').onclick = close;
         sh.querySelector('[data-a=mx]').onclick = async () => {
           const upd = Object.assign({}, change.patch, mxSwitchToMexicanoUpdate(raw, activeCount));
-          if (await write(() => backend.update('events/' + CODE, upd), 'Tapahtuma jatkuu mexicanona seuraavalta kierrokselta')) close();
+          if (await write(() => backend.update('events/' + CODE, upd), 'Tapahtuma jatkuu Mexinä seuraavalta kierrokselta')) close();
         };
         sh.querySelector('[data-a=kisa]').onclick = async () => {
           const order = mxContinueOrder(ev, change.newNames || (change.newName ? [change.newName] : []));
           const extra = change.returning ? [change.returning] : [];
           extra.forEach(p => { if (!order.includes(p)) order.push(p); });
-          if (!(await write(() => backend.update('events/' + CODE, { status: 'closed', closedAt: new Date().toISOString() }), 'Americano päätetty'))) return;
-          try { sessionStorage.setItem('APP_prefill', JSON.stringify({ type: 'kisa', name: (ev.name || 'Kisa') + ' – Kisa', names: order, device: backend.isDevice(), from: CODE })); } catch (e) {}
+          if (!(await write(() => backend.update('events/' + CODE, { status: 'closed', closedAt: new Date().toISOString() }), 'Ameri päätetty'))) return;
+          try { sessionStorage.setItem('APP_prefill', JSON.stringify({ type: 'kisa', name: (ev.name || EVENT_TYPE_LABELS.kisa) + ' – ' + EVENT_TYPE_LABELS.kisa, names: order, device: backend.isDevice(), from: CODE })); } catch (e) {}
           const q = new URLSearchParams();
           if (URL_PARAMS.get('local')) q.set('local', URL_PARAMS.get('local'));
           q.set('new', '1');
@@ -820,7 +839,7 @@
     async function changePlayers(change, activeAfter) {
       const amer = mxEngineType(ev) === 'americano';
       if (amer && activeAfter > MX_AMERICANO_MAX) { americanoOverflow(change, activeAfter); return; }
-      if (amer && K_rounds().length && !(await confirmSheet(change.label, 'Pelaajamäärän muutos aloittaa americanon aikataulun alusta seuraavalla kierroksella. Pelaajat sijoitetaan niin, että jo pelanneet parit toistuvat mahdollisimman vähän.', 'Jatka'))) return;
+      if (amer && K_rounds().length && !(await confirmSheet(change.label, 'Pelaajamäärän muutos aloittaa Amerin aikataulun alusta seuraavalla kierroksella. Pelaajat sijoitetaan niin, että jo pelanneet parit toistuvat mahdollisimman vähän.', 'Jatka'))) return;
       write(() => backend.update('events/' + CODE, change.patch), change.ok);
     }
 
@@ -946,7 +965,7 @@
       const inRound = new Set(round.matches.flatMap(x => x.t1.concat(x.t2)).concat(round.sitOuts));
       const selCheck = pmSel ? mxSwapCheck(ev, pmSel) : null;
       const canSwap = !!(selCheck && selCheck.ok) && !closed();
-      const hint = !pmSel ? (amer ? 'Valitse pelaaja napauttamalla. Americanossa aikataulu määrää parit.' : 'Valitse pelaaja napauttamalla, niin voit vaihtaa sen paikkaa')
+      const hint = !pmSel ? (amer ? 'Valitse pelaaja napauttamalla. Amerissa aikataulu määrää parit.' : 'Valitse pelaaja napauttamalla, niin voit vaihtaa sen paikkaa')
         : canSwap ? 'Napauta pelaajaa, jonka kanssa vaihdetaan paikkaa' : (closed() ? 'Tapahtuma on päätetty.' : selCheck.error);
       const info = document.createElement('div'); info.className = 'row between';
       info.innerHTML = `<div><h2>${names.length} pelaajaa</h2><div class="muted small">${esc(hint)}</div></div><span class="count-badge">Kierros ${r + 1}</span>`;
@@ -1298,7 +1317,7 @@
             box.querySelector('#courtSel').onchange = (e) => write(() => backend.set(`events/${CODE}/settings/courts`, Number(e.target.value)), 'Kenttämäärä vaihdettu');
             sh.body.appendChild(box);
           } else {
-            sh.body.appendChild(el('div', 'tiny muted', `Americanossa kenttämäärä tulee pelaajamäärästä. Yli ${MX_AMERICANO_MAX} pelaajalla tapahtuma jatkuu Mexicanona tai Kisana (valinta tulee esiin, kun lisäät pelaajan).`));
+            sh.body.appendChild(el('div', 'tiny muted', `Amerissa kenttämäärä tulee pelaajamäärästä. Yli ${MX_AMERICANO_MAX} pelaajalla tapahtuma jatkuu Mexi- tai 3-erää-muodossa (valinta tulee esiin, kun lisäät pelaajan).`));
           }
         }
       });
@@ -1427,7 +1446,7 @@
       if (PX()) { renderPxTVStandings(win); return; }
       const rows = mxStandings(ev);
       const champs = mxKunkkuChampions(ev);
-      const crown = champs ? `<div class="tvx-crown">Kunkut: ${champs.names.map(esc).join(' & ')}</div>` : '';
+      const crown = champs ? `<div class="tvx-crown">Kingit: ${champs.names.map(esc).join(' & ')}</div>` : '';
       const head = `<colgroup><col style="width:2em"><col><col style="width:4em"><col style="width:3.4em">${win ? '' : '<col style="width:4.6em">'}<col style="width:3.4em"></colgroup>
         <thead><tr><th class="n">#</th><th>Pelaaja</th><th class="n">Voitot</th><th class="n">Pelit</th>${win ? '' : '<th class="n">Piste-ero</th>'}<th class="n">Tauot</th></tr></thead>`;
       const tr = (x) => `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td class="n">${x.ranked ? x.place : '–'}</td><td class="fx">${esc(x.name)}</td><td class="n">${winsLabel(x)}</td><td class="n">${x.played}</td>${win ? '' : `<td class="n">${fmtSum(x.pointDiffSum)}</td>`}<td class="n">${x.sitOuts}</td></tr>`;

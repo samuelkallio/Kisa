@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   3 Erää - Turnausjärjestelmä
-  Versio: 5.18.0
+  Versio: 5.19.0
 
+  v5.19.0: Pelimuotojen näyttönimet: Americano -> Ameri, Mexicano -> Mexi, Kunkku -> King, Parisarja -> Parit,
+           Kisa -> 3-erää (tyyppitunnisteet ja tallennettu data ennallaan). Luontilomakkeen järjestys Ameri, Mexi,
+           King, Parit, 3-erää. peli.html:n sijoituksen selitys info-napin taakse kuten 3-erää-muodossa.
   v5.18.0: Päätetty tapahtuma näyttää kaikissa näkymissä viimeisen pelatun kierroksen, ei jo arvottua pelaamatonta
            kierrosta (closedDisplayEvent). Seuraava kierros näkyy taas, kun järjestäjä avaa tapahtuman.
   v5.17.0: Ei muutoksia tällä sivulla: parisarjan sijoitus saman sarjan tilassakin vain sarjan sisäisistä eristä (peli.html).
@@ -184,7 +187,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.18.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.19.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -341,12 +344,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.18.0"></script>
+  <script src="qrcode.js?v=5.19.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.18.0"></script>
-  <script src="americano.js?v=5.18.0"></script>
-  <script src="kisa-ui.js?v=5.18.0"></script>
+  <script src="kisa-core.js?v=5.19.0"></script>
+  <script src="americano.js?v=5.19.0"></script>
+  <script src="kisa-ui.js?v=5.19.0"></script>
 
   <script type="module">
     // ============================================================
@@ -354,7 +357,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.18.0';
+    const APP_VERSION = '5.19.0';
 
 
 
@@ -834,7 +837,7 @@
       b.type = 'button';
       const org = ev.role === 'organizer';
       b.innerHTML = `<div class="r-main"><div class="r-name">${esc(ev.name || ev.id)}</div>
-        <div class="r-meta">${ev.device ? '<b>Tämä laite</b> · ' : ''}${ev.type && ev.type !== 'kisa' ? esc(EVENT_TYPE_LABELS[ev.type] || ev.type) + ' · ' : ''}${ev.myPlayerName ? esc(ev.myPlayerName) + ' · ' : ''}${esc(ev.playerCount || '?')} pelaajaa${ev.device ? '' : ' · ' + esc(ev.id)}</div></div>
+        <div class="r-meta">${ev.device ? '<b>Tämä laite</b> · ' : ''}${esc(EVENT_TYPE_LABELS[ev.type || 'kisa'] || ev.type)} · ${ev.myPlayerName ? esc(ev.myPlayerName) + ' · ' : ''}${esc(ev.playerCount || '?')} pelaajaa${ev.device ? '' : ' · ' + esc(ev.id)}</div></div>
         <span class="role-tag${org ? ' org' : ''}">${org ? 'Järjestäjä' : 'Pelaaja'}</span>${icon('right')}`;
       b.onclick = () => { closeAllSheets(); openEvent(ev.id); };
       return b;
@@ -845,7 +848,7 @@
       const v = $('view-home');
       const list = getRecentEvents();
       v.innerHTML = `
-        <div class="home-hero"><div class="logo">3</div><h1>3 Erää</h1><div class="muted small">Americano-turnaus ilman paperia</div></div>
+        <div class="home-hero"><div class="logo">3</div><h1>3 Erää</h1><div class="muted small">Turnaukset ilman paperia</div></div>
         <div class="card col" style="flex:0 0 auto;">
           <div class="label">Liity tapahtumaan</div>
           <input id="homeCode" class="field code-input" type="text" maxlength="20" placeholder="KOODI" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go">
@@ -947,7 +950,7 @@
 
     // Pelimuodon vaikutus luontiin: sallitut pelaajamäärät, kenttien määrä ja asetukset (americano, mexicano, kunkku)
     function createHint(type) {
-      if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita Kisan tai Mexicanon.';
+      if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita 3-erää- tai Mexi-muodon.';
       if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Kentät ja parit muodostetaan sijoituksen mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
       if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Kaikkia pareja ei tarvitse kirjoittaa nyt: ensimmäinen kierros alkaa vasta, kun olet tarkistanut ja muodostanut parit Pelaajat-näkymässä ja painanut Aloita. Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Tauot kiertävät pelaaja kerrallaan, ja tauon ajan parin toinen pelaa tilapäisparina. Myös pelaajat ilman paria pelaavat tilapäispareina. Voit antaa vain pelaajat tasoineen (Pekka;M;1250, esim. rankingin kopioimasta listasta), jolloin Pelaajat-näkymä ehdottaa jokaiselle tasaiset parit: saman sukupuolen pari ja sekapari.';
       if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
@@ -1009,9 +1012,9 @@
       openSheet({
         title: 'Yli 15 pelaajaa',
         render(s) {
-          s.body.innerHTML = `<p class="info-text">Americano on enintään ${MX_AMERICANO_MAX} pelaajalle (nyt ${n}). Valitse pelimuoto. Pelaajalista säilyy: Kisassa ja Mexicanossa vahvin ylimpänä tai Nimi;taso.</p>`;
+          s.body.innerHTML = `<p class="info-text">Ameri on enintään ${MX_AMERICANO_MAX} pelaajalle (nyt ${n}). Valitse pelimuoto. Pelaajalista säilyy: 3-erää- ja Mexi-muodoissa vahvin ylimpänä tai Nimi;taso.</p>`;
           const row = el('div', 'btn-row');
-          [['kisa', 'Kisa'], ['mexicano', 'Mexicano']].forEach(([t, l]) => {
+          [['kisa', EVENT_TYPE_LABELS.kisa], ['mexicano', EVENT_TYPE_LABELS.mexicano]].forEach(([t, l]) => {
             const b = el('button', 'btn'); b.type = 'button'; b.textContent = l;
             b.onclick = () => { s.close(); setCreateType(cs, t); cs.step = 2; renderCreate(); };
             row.appendChild(b);
@@ -1050,7 +1053,7 @@
       if (!p || !Array.isArray(p.names) || !p.names.length) return false;
       createState = newCreateState({ type: p.type === 'mexicano' ? 'mexicano' : 'kisa', name: String(p.name || '').slice(0, 60), names: p.names.join('\n'), device: !!p.device });
       showView('view-create'); renderCreate();
-      showToast('Pelaajat ovat valmiina americanon sijoituksen mukaan. Tarkista ja luo tapahtuma.', { ms: 5000 });
+      showToast('Pelaajat ovat valmiina Amerin sijoituksen mukaan. Tarkista ja luo tapahtuma.', { ms: 5000 });
       return true;
     }
 
@@ -1062,7 +1065,7 @@
         v.innerHTML = `
           <div class="steps"><i class="on"></i><i></i></div>
           <div class="seg wrap" id="cType" role="radiogroup" aria-label="Pelimuoto">${EVENT_TYPES.map(t => `<button type="button" role="radio" data-type="${t}" class="${cs.type === t ? 'on' : ''}" aria-checked="${cs.type === t}">${esc(EVENT_TYPE_LABELS[t])}</button>`).join('')}</div>
-          <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. Kisa ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
+          <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. ${esc(EVENT_TYPE_LABELS[cs.type])} ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
           <div class="row between" style="flex:0 0 auto;"><span class="label">${px ? 'Parit ja pelaajat – Nimi;M tai Nimi;N;taso' : 'Pelaajat – vahvin ylimpänä tai Nimi;taso'}</span><span id="cCount" class="count-badge">0</span></div>
           <textarea id="cNames" class="field grow" placeholder="${px ? 'Kalle;M + Ville;M&#10;Pekka;M + Jussi;M&#10;Maija;N + Tiina;N&#10;Anna;N + Liisa;N&#10;Kalle + Maija&#10;Pekka + Anna&#10;Ville + Tiina&#10;Jussi + Liisa' : 'Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3'}">${esc(cs.names)}</textarea>
           <p id="cErr" class="hint">${esc(createHint(cs.type))}</p>

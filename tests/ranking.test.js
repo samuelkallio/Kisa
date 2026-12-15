@@ -391,8 +391,8 @@ test('Kisa-tuonti: lähtötasoista aloitusjärjestys (suurin taso = 1), koodatut
 });
 
 test('Kisa-tuonti: tuonnin lähde näyttää pelimuodon', () => {
-  assert.equal(R.rkSourceLabel({ source: 'kisa', format: 'mexicano' }), 'Kisa · Mexicano');
-  assert.equal(R.rkSourceLabel({ source: 'kisa', format: 'kisa' }), 'Kisa');
+  assert.equal(R.rkSourceLabel({ source: 'kisa', format: 'mexicano' }), 'Kisa · Mexi');
+  assert.equal(R.rkSourceLabel({ source: 'kisa', format: 'kisa' }), 'Kisa · 3-erää');
   assert.equal(R.rkSourceLabel({ source: 'kisa' }), 'Kisa');
   assert.equal(R.rkSourceLabel({ source: 'mexi' }), 'Mexi');
   assert.equal(R.rkFromKisaEvent(kisaEvent(['A', 'B', 'C', 'D', 'E'], 1)).format, 'kisa');

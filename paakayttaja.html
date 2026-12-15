@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – pääkäyttäjä (paakayttaja.html). Versio: 5.18.0
+  3 Erää – pääkäyttäjä (paakayttaja.html). Versio: 5.19.0
   5.13.1: tarkempi virheilmoitus, jos superuser/rankingId on asetettu väärin (esim. ylläpitäjäkoodi tai lainausmerkit).
   Kirjautuminen pääkäyttäjän rankingin ylläpitäjäkoodilla (ranking.html). Pääkäyttäjän ranking on tietokannassa
   polussa superuser/rankingId; sitä ei voi asettaa sovelluksesta, vaan se lisätään Firebase-konsolissa (paikallisessa
@@ -33,7 +33,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.18.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.19.0">
   <style>
     .ev-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
     .ev-row b { font-weight: 750; overflow-wrap: anywhere; }
@@ -71,12 +71,12 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.18.0"></script>
-  <script src="kisa-core.js?v=5.18.0"></script>
-  <script src="kisa-ui.js?v=5.18.0"></script>
+  <script src="qrcode.js?v=5.19.0"></script>
+  <script src="kisa-core.js?v=5.19.0"></script>
+  <script src="kisa-ui.js?v=5.19.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const SUPER_VERSION = '5.18.0';
+    const SUPER_VERSION = '5.19.0';
     const SUPER_KEY = 'APP_superuser';          // { code, rid } viimeisin onnistunut kirjautuminen tällä laitteella
     const RANK_RECENT_KEY = 'RANK_recent';      // ranking.html:n viimeksi avatut (ylläpitäjäkoodit)
 
@@ -355,7 +355,7 @@
       if ('pairingMode' in d) rows.push(`<span class="label">Parit</span>${segHtml(t + '.pairingMode', SEG.pairingMode, d.pairingMode)}`);
       if ('pxMode' in d) rows.push(`<span class="label">Vastustajat</span>${segHtml(t + '.pxMode', SEG.pxMode, d.pxMode)}`);
       if ('courts' in d) rows.push(`<span class="label">Kentät</span><span class="row"><input class="field" type="number" min="0" max="${CREATE_MAX_COURTS}" data-num="${t}.courts" value="${d.courts}"><span class="small muted">0 = kaikki mahdolliset (pelaajat / 4)</span></span>`);
-      const note = t === 'americano' ? '<p class="tiny muted">Kenttien määrä tulee americano-aikataulusta.</p>' : t === 'kunkku' ? '<p class="tiny muted">Kunkussa ei ole tasapeliä, joten Yhteensä-tapaa ei voi valita. Vähintään 2 kenttää.</p>' : '';
+      const note = t === 'americano' ? '<p class="tiny muted">Kenttien määrä tulee Ameri-aikataulusta.</p>' : t === 'kunkku' ? '<p class="tiny muted">Kingissä ei ole tasapeliä, joten Yhteensä-tapaa ei voi valita. Vähintään 2 kenttää.</p>' : '';
       return `<div class="card col"><h3>${esc(EVENT_TYPE_LABELS[t])}</h3><div class="def-grid">${rows.join('')}</div>${note}</div>`;
     }
     function defaultsHtml() {
@@ -367,10 +367,9 @@
           <span class="label">Pelimuoto</span>${segHtml('type', EVENT_TYPES.map(t => [t, EVENT_TYPE_LABELS[t]]), d.type)}
           <label class="toggle-line"><input type="checkbox" data-bool="device" ${d.device ? 'checked' : ''}><span class="small"><b>Vain tällä laitteella</b><br><span class="muted">Uusi tapahtuma luodaan oletuksena laitteelle ilman verkkoa.</span></span></label>
         </div>
-        <div class="card col"><h3>Kisa</h3>
+        ${EVENT_TYPES.map(t => t !== 'kisa' ? typeCardHtml(t) : `<div class="card col"><h3>${esc(EVENT_TYPE_LABELS.kisa)}</h3>
           <label class="toggle-line"><input type="checkbox" data-bool="kisa.seed" ${d.kisa.seed ? 'checked' : ''}><span class="small"><b>Käytä kenttäjakoa aloitustasona</b><br><span class="muted">Ylempien kenttien pelaajat aloittavat korkeammalta.</span></span></label>
-        </div>
-        ${EVENT_TYPES.filter(t => t !== 'kisa').map(typeCardHtml).join('')}
+        </div>`).join('')}
         <div class="btn-row"><button class="btn ghost" type="button" id="defReset">${icon('refresh')}<span>Sovelluksen oletukset</span></button><button class="btn" type="button" id="defSave" ${dirty ? '' : 'disabled'}>${icon('check')}<span>Tallenna</span></button></div>
         <p class="tiny faint center">Pääkäyttäjä ${SUPER_VERSION}</p>`;
     }
