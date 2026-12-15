@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
   Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.12.0
+  Versio: 1.13.0
+  v1.13.0: Pelimuotojen uudet näyttönimet (Kisa 5.19.0): lähde näkyy muodossa "Kisa · Mexi" / "Kisa · 3-erää".
   v1.12.0: Pelaajat ilman yhtään tapahtumaa (myös pelkän DUPR-luvun pelaajat) eivät enää näy rankinglistassa eivätkä
            vie sijoja. He ovat taulukon alla avattavassa listassa "Ei vielä tapahtumia", josta heitä voi muokata ja
            valita kopiolistaan; nimien kohdistus, tuonnit ja Kisan pariehdotus löytävät heidät kuten ennenkin.
@@ -280,7 +281,7 @@
   <div id="toastHost" class="toast-host"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="ranking-core.js?v=5.18.0"></script>
+  <script src="ranking-core.js?v=5.19.0"></script>
   <script type="module">
     const firebaseConfig = {
       apiKey: "AIzaSyCh1kTTHGf5cgwT1ybPsTFE8LUniaKjkU8",
@@ -300,7 +301,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.12.0';
+    const RANK_VERSION = '1.13.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -1303,7 +1304,7 @@
           <div class="card col">
           ${src === 'kisa' ? `<label class="label" for="kisaCode">Kisa-tapahtuman pelaajakoodi</label>
             <input id="kisaCode" class="field code-input" maxlength="20" placeholder="KOODI" value="${esc(I.code)}">
-            <p class="tiny muted">Kaikki tapahtuman erät, parit ja aloituskentät tai lähtötasot tuodaan, myös americano-, mexicano- ja kunkku-tapahtumista. Tapahtuman voi tuoda kesken tai lopuksi; samaa tapahtumaa ei voi tuoda kahdesti.</p>`
+            <p class="tiny muted">Kaikki tapahtuman erät, parit ja aloituskentät tai lähtötasot tuodaan, myös Ameri-, Mexi-, King- ja Parit-tapahtumista. Tapahtuman voi tuoda kesken tai lopuksi; samaa tapahtumaa ei voi tuoda kahdesti.</p>`
           : src === 'mexi' ? `<label class="label" for="kisaCode">Mexi-tapahtuman koodi</label>
             <input id="kisaCode" class="field code-input" maxlength="5" placeholder="KOODI" value="${esc(I.code)}">
             <p class="tiny muted">Kaikki Mexi-tapahtuman kirjatut erät ja parit tuodaan. Jos Mexissä kirjattiin vain voittaja, erä lasketaan selväksi voitoksi (kuten 21–14). Samaa tapahtumaa ei voi tuoda kahdesti.</p>`

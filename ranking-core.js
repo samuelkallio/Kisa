@@ -21,7 +21,7 @@ const RankingCore = (() => {
       inactiveDays: 183,  // passiivinen, jos ei pelannut näin moneen päivään
       seedC: 0.5          // aloituskenttien kvantiilikerroin (sama kuin Kisan SEED_PRIOR_C)
     };
-    const RANK_FORMATS = { kisa: 'Kisa', americano: 'Americano', mexicano: 'Mexicano', kunkku: 'Kunkku', parisarja: 'Parisarja' };
+    const RANK_FORMATS = { kisa: '3-erää', americano: 'Ameri', mexicano: 'Mexi', kunkku: 'King', parisarja: 'Parit' }; // pelimuotojen näyttönimet (Kisa 5.19.0)
     const RANK_SOURCES = { kisa: 'Kisa', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
     const RANK_PLACE_HOW = { kisa: 'tapahtuman oma luokitus kuten Kisan loppusijoituksessa', mexi: 'tapahtuman erien perusteella laskettu luokitus', games: 'tapahtuman erien perusteella laskettu luokitus', levels: 'tuotu lopputaso', placement: 'tuotu loppusijoitus' };
 
@@ -41,10 +41,10 @@ const RankingCore = (() => {
       return [];
     }
     function rkArr(v) { return rkEntries(v).map(e => e[1]); }
-    // Tuonnin lähde näytettäväksi: Kisan pelimuodot näkyvät lähteen perässä ("Kisa · Mexicano")
+    // Tuonnin lähde näytettäväksi: Kisan pelimuodot näkyvät lähteen perässä ("Kisa · Mexi", "Kisa · 3-erää")
     function rkSourceLabel(imp) {
       const src = RANK_SOURCES[imp && imp.source] || (imp && imp.source) || '';
-      const f = imp && imp.source === 'kisa' && imp.format && imp.format !== 'kisa' ? RANK_FORMATS[imp.format] : '';
+      const f = imp && imp.source === 'kisa' && imp.format ? RANK_FORMATS[imp.format] : '';
       return f ? src + ' · ' + f : src;
     }
 

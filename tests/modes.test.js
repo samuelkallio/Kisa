@@ -51,7 +51,7 @@ test('tyyppi: puuttuva tai tuntematon tyyppi on kisa', () => {
 
 test('asetusten tarkistus', () => {
   assert.equal(K.mxSettingsError('americano', 8, {}, SCH), null);
-  assert.match(K.mxSettingsError('americano', 16, {}, SCH), /enintään 15.*Kisa tai Mexicano/);
+  assert.match(K.mxSettingsError('americano', 16, {}, SCH), /enintään 15.*3-erää tai Mexi/);
   assert.match(K.mxSettingsError('americano', 3, {}, SCH), /4–15/);
   assert.equal(K.mxSettingsError('mexicano', 9, { courts: 2 }, SCH), null);
   assert.match(K.mxSettingsError('mexicano', 7, { courts: 2 }, SCH), /vähintään 8/);
@@ -133,7 +133,7 @@ test('americano: yli 15 pelaajaa -> jatko mexicanona sijoituksen mukaan', () => 
   ev.playerNames = NAMES(15).concat(['Uusi']); ev.engine = Object.assign({}, ev.engine, { switchedTo: 'mexicano', switchedAt: 1 }); ev.settings = Object.assign({}, ev.settings, { courts: 3, pairingMode: '1+4' });
   assert.equal(K.mxEngineType(ev), 'mexicano');
   assert.equal(K.eventType(ev), 'americano');
-  assert.equal(K.mxFormatLabel(ev), 'Americano → Mexicano');
+  assert.equal(K.mxFormatLabel(ev), 'Ameri → Mexi');
   const r = nextRound(ev);
   const st = K.mxStandings(ev).map(x => x.name).filter(p => players(r).includes(p));
   assert.equal(r.sitOuts.length, 4);
@@ -424,7 +424,7 @@ test('mxSwapUpdate: mexicano vaihtaa parin ja tauolla olevan, lukitsee tuloksell
 test('mxSwapUpdate: americanossa ei vaihdeta, kunkussa vaihto kentältä toiselle', () => {
   const am = plain(build('americano', 8));
   const ra = K.mxRounds(am)[0];
-  assert.match(K.mxSwapUpdate(am, ra.matches[0].t1[0], ra.matches[1].t1[0]).error, /Americanossa/);
+  assert.match(K.mxSwapUpdate(am, ra.matches[0].t1[0], ra.matches[1].t1[0]).error, /Amerissa/);
   const ku = plain(build('kunkku', 8, { courts: 2 }));
   const rk = K.mxRounds(ku)[0];
   const x = rk.matches[0].t1[0], y = rk.matches[1].t2[1];
@@ -435,4 +435,11 @@ test('mxSwapUpdate: americanossa ei vaihdeta, kunkussa vaihto kentältä toisell
   assert.equal(r2.matches[0].t1[0], y);
   assert.equal(r2.matches[1].t2[1], x);
   assert.deepEqual(players(r2).slice().sort(), players(rk).slice().sort());
+});
+
+test('pelimuotojen näyttönimet ja luontilomakkeen järjestys (5.19.0), tyyppitunnisteet ennallaan', () => {
+  assert.deepEqual(K.EVENT_TYPES, ['americano', 'mexicano', 'kunkku', 'parisarja', 'kisa']);
+  assert.deepEqual(K.EVENT_TYPES.map(t => K.EVENT_TYPE_LABELS[t]), ['Ameri', 'Mexi', 'King', 'Parit', '3-erää']);
+  assert.equal(K.eventType({}), 'kisa');
+  assert.equal(K.eventType({ type: 'kunkku' }), 'kunkku');
 });
