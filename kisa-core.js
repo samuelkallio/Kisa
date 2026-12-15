@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.17.0).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.18.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -544,7 +544,8 @@
       const any = (eventData.rounds || []).some(r => r && r.results && Object.keys(r.results).length > 0);
       if (!any) return null;
       try {
-        const { courts } = computeNextCycle(eventData);
+        // Päätetyn tapahtuman näkymä: seuraava kenttäjako on jo arvottu, joten näytetään se ennusteen sijaan
+        const { courts } = Array.isArray(eventData.closedNextCourts) ? { courts: eventData.closedNextCourts } : computeNextCycle(eventData);
         const m = {};
         courts.forEach(c => c.players.forEach(p => { m[p] = c.courtNumber; }));
         return m;
@@ -940,6 +941,35 @@
       const rounds = mxRounds(ev), out = [];
       for (let r = 0; r < rounds.length - 1; r++) if (!mxRoundComplete(ev, r)) out.push(r);
       return out;
+    }
+    // Päätetyn tapahtuman näkymä (5.18.0): jos tapahtuma on päätetty ja viimeisin kierros on jo arvottu, mutta siihen ei
+    // ole kirjattu yhtään tulosta (eikä ohitettu kenttää), kaikki näkymät näyttävät edellisen, pelatun kierroksen.
+    // Tietokantaan ei kirjoiteta mitään: kun järjestäjä avaa tapahtuman, arvottu kierros näkyy taas sellaisenaan.
+    // Palauttaa kopion, jossa shownClosedRound = näytetyn kierroksen indeksi, tai alkuperäisen olion, jos muutosta ei tarvita.
+    // Kisa: kentät ja erät otetaan previousCycles-listan viimeisestä kierroksesta (closedArchivedCycle = sen indeksi,
+    // closedNextCourts = jo arvottu seuraava kenttäjako siirtoennusteeksi).
+    function closedDisplayEvent(ev, now) {
+      if (!ev || !isEventClosed(ev, now)) return ev;
+      if (isMxEvent(ev)) {
+        const games = mxList(ev.games), r = games.length - 1;
+        if (r < 1) return ev;
+        const g = games[r], res = ev.results && ev.results[r];
+        const anyRes = !!(res && typeof res === 'object' && Object.keys(res).some(k => res[k]));
+        const anySkip = mxSkipList(g && g.skipped).length > 0;
+        if (anyRes || anySkip) return ev;
+        return Object.assign({}, ev, { games: games.slice(0, r), shownClosedRound: r - 1 });
+      }
+      const cycles = Array.isArray(ev.previousCycles) ? ev.previousCycles : mxList(ev.previousCycles);
+      if (!cycles.length) return ev;
+      const any = (ev.rounds || []).some(x => x && x.results && Object.keys(x.results).some(k => x.results[k]));
+      if (any) return ev;
+      const last = cycles[cycles.length - 1];
+      if (!last || !Array.isArray(last.courts) || !last.courts.length) return ev;
+      return Object.assign({}, ev, {
+        courts: last.courts, rounds: last.rounds || [0, 1, 2].map(i => ({ roundIndex: i, results: {} })),
+        previousCycles: cycles.slice(0, -1), shownClosedRound: cycles.length - 1,
+        closedArchivedCycle: cycles.length - 1, closedNextCourts: ev.courts || []
+      });
     }
     // Pelatut erät tason laskentaan ja tilastoihin. opts.maxRound: vain tähän kierrokseen asti.
     function mxGames(ev, opts = {}) {
