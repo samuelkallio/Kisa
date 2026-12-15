@@ -548,3 +548,40 @@ test('vaihto: kesken muodostettu pari ei vie pelejä korvaajan muilta pareilta (
   assert.ok(sNew / nNew <= 2.1, `uudet parit ${(sNew / nNew).toFixed(2)}`);
   assert.ok(sOwn / nOwn >= 1.1, `korvaajan omat parit ${(sOwn / nOwn).toFixed(2)}`);
 });
+
+// ---------- Sarjoittaiset sijoitukset vain sarjan sisäisistä eristä (5.16.0) ----------
+test('Kaikki parit: sarjoittainen sijoitus laskee vain sarjan sisäiset erät, yhteinen lista kaikki', () => {
+  const ev = samuelEvent(true);
+  // p1 Tiina+Mikko S, p2 TiinaE+Samu S, p3 Essi+Könö S, p4 Anne+JukkaH S, p5 Samu+JukkaH M, p6 Anne+Tiina N
+  ev.games = [
+    { sitOuts: [], matches: [
+      { t1: ['Tiina', 'Mikko'], t2: ['TiinaE', 'Samu'], series: 'A', p1: 'p1', p2: 'p2' },
+      { t1: ['Essi', 'Könö'], t2: ['Anne', 'JukkaH'], series: 'A', p1: 'p3', p2: 'p4' }] },
+    { sitOuts: [], matches: [{ t1: ['Samu', 'JukkaH'], t2: ['Essi', 'Könö'], series: 'A', p1: 'p5', p2: 'p3' }] },
+    { sitOuts: [], matches: [
+      { t1: ['Tiina', 'Mikko'], t2: ['Anne', 'JukkaH'], series: 'A', p1: 'p1', p2: 'p4' },
+      { t1: ['Anne', 'Tiina'], t2: ['Essi', 'TiinaE'], series: 'A', p1: 'p6' }] },
+    { sitOuts: [], matches: [{ t1: ['Anne', 'Tiina'], t2: ['Essi', 'Könö'], series: 'A', p1: 'p6', p2: 'p3' }] }
+  ];
+  const sc = (a, b) => ({ team1Score: a, team2Score: b, timestamp: 'x' });
+  ev.results = { 0: { 0: sc(11, 7), 1: sc(5, 11) }, 1: { 0: sc(11, 3) }, 2: { 0: sc(11, 9), 1: sc(11, 6) }, 3: { 0: sc(2, 11) } };
+  const all = K.pxStandings(ev).A, by = K.pxStandings(ev, { bySeries: true });
+  const row = (rows, id) => rows.find(x => x.id === id);
+  // Yhteinen lista: kaikki erät (p3: sarjan sisäinen + kaksi sarjojen välistä)
+  assert.equal(row(all, 'p3').played, 3);
+  assert.equal(row(all, 'p5').played, 1);
+  assert.equal(row(all, 'p6').played, 2);
+  // Seka: vain S–S-erät
+  assert.deepEqual(by.S.map(x => [x.id, x.played, x.wins]), [['p1', 2, 2], ['p4', 2, 1], ['p2', 1, 0], ['p3', 1, 0]]);
+  assert.equal(row(by.S, 'p3').pointDiffSum, -6);
+  // Miehet: Samu + JukkaH pelasi vain Seka-paria vastaan -> ei sarjan pelejä, ei sijaa
+  assert.equal(by.M.length, 1);
+  assert.equal(by.M[0].played, 0);
+  assert.equal(by.M[0].ranked, false);
+  // Naiset: tilapäinen naispari on sarjan sisäinen vastustaja, Seka-pari ei
+  assert.deepEqual([by.N[0].played, by.N[0].wins], [1, 1]);
+  // Vastusten taso vain sarjan sisäisistä eristä: tilapäisparilla ei muita pelejä -> null; yhteisessä listassa p3 mukana
+  assert.equal(by.N[0].oppWinRate, null);
+  assert.equal(row(all, 'p6').oppWinRate, 0);
+  assert.equal(row(by.S, 'p1').oppWinRate, 1);
+});
