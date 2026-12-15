@@ -1,4 +1,4 @@
-// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.15.1).
+// kisa-core.js – 3 Erää -sovelluksen yhteinen ydin (versio 5.16.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1548,21 +1548,38 @@
     }
     // Sijoitus sarjoittain pareittain, sama järjestys kuin muissa muodoissa (voitto-%, piste-eron keskiarvo, pelit).
     // Sijan saa jokainen pari, jolla on pelejä (5.11.0, pxRankRows).
-    // -> { M: rows, S: rows, N: rows } (Kaikki parit -tilassa { A: rows }, opts.bySeries -> { M, S, N }), rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
+    // -> { M: rows, S: rows, N: rows } (Kaikki parit -tilassa { A: rows }, opts.bySeries -> { M, S, N } vain sarjan sisäisistä eristä), rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
     // pointDiffSum, avgPointDiff, sitOuts, oppWinRate, replaces, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
     function pxStandings(ev, opts = {}) {
+      const cross = pxCross(ev);
+      if (cross && opts.bySeries) {
+        // Kaikki parit -tilassa sarjoittaiset sijoitukset (5.16.0, Samuelin pyyntö 15.12.2026): vain sarjan sisäiset
+        // erät, eli molemmat joukkueet kuuluvat sarjaan (kiinteä pari sarjansa mukaan, tilapäispari sukupuolten mukaan).
+        // Myös vastusten taso lasketaan vain sarjan sisäisistä eristä. Sarjojen väliset erät näkyvät yhteisessä listassa.
+        const pairSr = {}; pxPairs(ev).forEach(p => { pairSr[p.id] = p.series; });
+        const teamSr = (m, i) => { const id = i ? m.p2 : m.p1; return id ? pairSr[id] : pxTeamSeries(ev, i ? m.t2 : m.t1); };
+        const by = {};
+        PX_SERIES.forEach(sr => { by[sr] = pxStandingsCore(ev, opts, [sr], (m) => teamSr(m, 0) === sr && teamSr(m, 1) === sr, true); });
+        return by;
+      }
+      const out = {};
+      (cross ? [PX_CROSS] : PX_SERIES).forEach(sr => { out[sr] = pxStandingsCore(ev, opts, cross ? PX_SERIES : [sr], null, cross); });
+      return out;
+    }
+    // Yhden listan rivit: parit, joiden sarja on listassa seriesList; inGame(m) rajaa lasketut erät (null = kaikki).
+    function pxStandingsCore(ev, opts, seriesList, inGame, cross) {
       const rounds = mxRounds(ev), cur = rounds.length - 1;
       const games = [], playedIn = {}, tg = [];
       rounds.forEach((rd, r) => {
         if (opts.maxRound !== undefined && r > opts.maxRound) return;
         rd.matches.forEach((m, c) => {
-          // Kaikki joukkueiden pelit vastusten tason laskemiseen (tilapäispari = pelaajapari)
-          const rr = mxResult(ev, r, c);
-          if (rr && m.series) tg.push({ k1: m.p1 || mxPairKey(m.t1[0], m.t1[1]), k2: m.p2 || mxPairKey(m.t2[0], m.t2[1]), w1: rr.a > rr.b ? 1 : rr.a < rr.b ? 0 : 0.5 });
-          if (!m.p1 && !m.p2) return;
           [m.p1, m.p2].forEach(id => { if (id) (playedIn[id] = playedIn[id] || new Set()).add(r); });
-          // Tilapäisparin (ei kiinteä pari) pelit eivät kuulu parisijoitukseen; kiinteän parin vastustajana peli lasketaan
+          if (inGame && !inGame(m)) return;
+          // Kaikki joukkueiden pelit vastusten tason laskemiseen (tilapäispari = pelaajapari)
           const res = mxResult(ev, r, c);
+          if (res && m.series) tg.push({ k1: m.p1 || mxPairKey(m.t1[0], m.t1[1]), k2: m.p2 || mxPairKey(m.t2[0], m.t2[1]), w1: res.a > res.b ? 1 : res.a < res.b ? 0 : 0.5 });
+          if (!m.p1 && !m.p2) return;
+          // Tilapäisparin (ei kiinteä pari) pelit eivät kuulu parisijoitukseen; kiinteän parin vastustajana peli lasketaan
           if (res) games.push({ t1: [m.p1 || '\u0000t'], t2: [m.p2 || '\u0000t'], a: res.a, b: res.b });
         });
       });
@@ -1585,27 +1602,16 @@
         });
         return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
       };
-      const out = {}, cross = pxCross(ev);
-      (cross ? [PX_CROSS] : PX_SERIES).forEach(sr => {
-        const rows = all.filter(p => (cross || p.series === sr) && (playedIn[p.id] || p.to == null)).map(p => {
-          const row = statsRow(p.id, st[p.id], 0);
-          delete row.rating;
-          let so = 0;
-          for (let r = p.from; r <= last && (p.to == null || r < p.to); r++) if (!(playedIn[p.id] && playedIn[p.id].has(r))) so++;
-          return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: oppWin(p.id),
-            replaces: pxReplaces(ev, p, all),
-            inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
-        });
-        out[sr] = pxRankRows(rows, cross);
+      const rows = all.filter(p => seriesList.includes(p.series) && (playedIn[p.id] || p.to == null)).map(p => {
+        const row = statsRow(p.id, st[p.id], 0);
+        delete row.rating;
+        let so = 0;
+        for (let r = p.from; r <= last && (p.to == null || r < p.to); r++) if (!(playedIn[p.id] && playedIn[p.id].has(r))) so++;
+        return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: oppWin(p.id),
+          replaces: pxReplaces(ev, p, all),
+          inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
       });
-      // Kaikki parit -tilassa lisäksi sarjoittaiset sijoitukset (opts.bySeries): samat rivit (kaikki parin pelit)
-      // sarjan mukaan ryhmiteltyinä ja sarjan sisällä järjestettyinä
-      if (cross && opts.bySeries) {
-        const by = {};
-        PX_SERIES.forEach(sr => { by[sr] = pxRankRows(out[PX_CROSS].filter(x => x.series === sr).map(x => Object.assign({}, x)), true); });
-        return by;
-      }
-      return out;
+      return pxRankRows(rows, cross);
     }
     // Paririvien järjestys (5.11.0, Samuelin pyyntö 11.12.2026): kaikki parit, joilla on pelejä, saavat sijan
     // pelimäärästä riippumatta, koska voitto-% ja piste-eron keskiarvo ovat jo suhteessa pelien määrään.
