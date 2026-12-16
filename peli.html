@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.19.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.20.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,7 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.20.0: sovelluksen nimi Amexi (otsikko, yläpalkki, TV), apple-touch-icon ja PNG-ikonit.
   5.19.0: sijoituksen selitys info-napin (i) taakse kuten 3-erää-muodossa; pelimuotojen nimet Ameri, Mexi, King,
   Parit ja 3-erää (vain näyttönimet).
   Osoite: peli.html?event=KOODI (&local=1 paikallinen testitila, &created=1 näyttää koodit luonnin jälkeen, &tv=1 TV-näkymä).
@@ -45,9 +46,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f3f4f8">
   <meta name="color-scheme" content="light dark">
-  <title>3 Erää</title>
+  <title>Amexi</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Amexi">
+  <meta name="application-name" content="Amexi">
   <script>
     (function () {
       try {
@@ -60,7 +65,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.19.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.20.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -132,7 +137,7 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="tb-title"><div class="tb-name" id="tbName">3 Erää</div><div class="tb-sub" id="tbSub"></div></div>
+      <div class="tb-title"><div class="tb-name" id="tbName">Amexi</div><div class="tb-sub" id="tbSub"></div></div>
       <span id="connBadge" class="conn" role="status" aria-label="Yhteys kunnossa" title="Yhteys kunnossa"></span>
       <button class="icon-btn" id="btnRefresh" type="button" aria-label="Päivitä tapahtuman tilanne" title="Päivitä tapahtuman tilanne"></button>
       <button class="icon-btn hidden" id="btnShare" type="button" aria-label="Jaa tapahtuma (QR-koodi)" title="Jaa tapahtuma (QR-koodi)"></button>
@@ -148,14 +153,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.19.0"></script>
-  <script src="kisa-core.js?v=5.19.0"></script>
-  <script src="americano.js?v=5.19.0"></script>
-  <script src="kisa-ui.js?v=5.19.0"></script>
-  <script src="ranking-core.js?v=5.19.0"></script>
+  <script src="qrcode.js?v=5.20.0"></script>
+  <script src="kisa-core.js?v=5.20.0"></script>
+  <script src="americano.js?v=5.20.0"></script>
+  <script src="kisa-ui.js?v=5.20.0"></script>
+  <script src="ranking-core.js?v=5.20.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.19.0';
+    const PELI_VERSION = '5.20.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -1481,7 +1486,7 @@
     function initTV() {
       document.body.classList.add('tv');
       $('tvHost').classList.remove('hidden');
-      document.title = '3 Erää – TV';
+      document.title = 'Amexi – TV';
       tvShell = createTVShell($('tvHost'), { onClose: () => { const q = new URLSearchParams(location.search); q.delete('tv'); window.location.href = 'peli.html?' + q.toString(); } });
       const wake = () => { document.body.classList.remove('tv-idle'); clearTimeout(tvIdle); tvIdle = setTimeout(() => document.body.classList.add('tv-idle'), 3000); };
       ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(n => document.addEventListener(n, wake));

@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!--
-  Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Kisa / 3 Erää -sovelluksen rinnakkaissivu)
-  Versio: 1.13.0
+  Ranking – pysyvä pelaajaranking tapahtumien tuloksista (Amexi-sovelluksen, ent. 3 Erää rinnakkaissivu)
+  Versio: 1.14.0
+  v1.14.0: Sovelluksen uusi nimi Amexi (Kisa 5.20.0): lähde näkyy muodossa "Amexi · Mexi", tuontilomakkeessa
+           "Amexi-tapahtuman pelaajakoodi". Tallennettu lähdetunniste (kisa) ennallaan. PNG-favicon ja apple-touch-icon.
   v1.13.0: Pelimuotojen uudet näyttönimet (Kisa 5.19.0): lähde näkyy muodossa "Kisa · Mexi" / "Kisa · 3-erää".
   v1.12.0: Pelaajat ilman yhtään tapahtumaa (myös pelkän DUPR-luvun pelaajat) eivät enää näy rankinglistassa eivätkä
            vie sijoja. He ovat taulukon alla avattavassa listassa "Ei vielä tapahtumia", josta heitä voi muokata ja
@@ -58,8 +60,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>Ranking</title>
+  <title>Ranking – Amexi</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <script>
     (function () {
       try {
@@ -281,7 +285,7 @@
   <div id="toastHost" class="toast-host"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-  <script src="ranking-core.js?v=5.19.0"></script>
+  <script src="ranking-core.js?v=5.20.0"></script>
   <script type="module">
     const firebaseConfig = {
       apiKey: "AIzaSyCh1kTTHGf5cgwT1ybPsTFE8LUniaKjkU8",
@@ -301,7 +305,7 @@
       appId: "1:840081905314:web:d7a05d85c0015375c6e9fb"
     };
     const $ = id => document.getElementById(id);
-    const RANK_VERSION = '1.13.0';
+    const RANK_VERSION = '1.14.0';
     const OP_TIMEOUT_MS = 12000;
     const URL_PARAMS = new URLSearchParams(window.location.search);
     const LOCAL_MODE = URL_PARAMS.get('local') === '1' ||
@@ -830,7 +834,7 @@
           <button class="btn ghost sm" id="btnSelAll">Kaikki näkyvät</button>
           <button class="btn ghost sm" id="btnSelNone"${S.sel.size ? '' : ' disabled'}>Tyhjennä</button>
           <button class="btn sm" id="btnSelCopy"${S.sel.size ? '' : ' disabled'}>${icon('copy')}<span>Kopioi lista</span></button></div>` : ''}
-        <p class="tiny muted">Taso lasketaan samalla mallilla kuin Kisan tapahtumataso (1000 = keskitaso). Muutos on viimeisimmästä tapahtumasta. <b>Alustava</b> = vähän pelejä, taso voi vielä muuttua paljon. <b>Passiivinen</b> = ei pelannut ${Math.round(comp.P.inactiveDays / 30)} kuukauteen.</p>
+        <p class="tiny muted">Taso lasketaan samalla mallilla kuin Amexin tapahtumataso (1000 = keskitaso). Muutos on viimeisimmästä tapahtumasta. <b>Alustava</b> = vähän pelejä, taso voi vielä muuttua paljon. <b>Passiivinen</b> = ei pelannut ${Math.round(comp.P.inactiveDays / 30)} kuukauteen.</p>
         <p class="tiny muted"><span class="dupr-real" style="margin:0"><b>DUPR</b> <span>3,845</span> · <span>72 %</span> · <span>1.11.2026</span></span> = pelaajan oma DUPR-nelinpeliluku, luotettavuus ja syöttöpäivä. Se lasketaan rankingiin yhtenä tapahtumana syöttöpäivänä.
           <span class="dupr-est" style="display:inline-block;margin:0">≈ 3,62<small>laskennallinen</small></span> = ranking muunnettuna DUPR-asteikolle. Se on vain arvio, <b>ei voimassa oleva DUPR</b>.${comp.duprMap ? ' ' + duprMapText(comp.duprMap) + '.' : ''}</p>`;
     }
@@ -1091,7 +1095,7 @@
         if (v) { try { await writeRanking({ name: v }); toast('Nimi vaihdettu'); } catch (e) { toast(errMsg(e), 'error'); } }
       };
       $('btnDeleteRanking').onclick = async () => {
-        if (!(await askConfirm('Poista ranking', `Poistetaanko "${S.data.name}" ja kaikki sen tuonnit pysyvästi? Tätä ei voi perua. Kisan tapahtumiin tämä ei vaikuta.`, 'Poista pysyvästi', true))) return;
+        if (!(await askConfirm('Poista ranking', `Poistetaanko "${S.data.name}" ja kaikki sen tuonnit pysyvästi? Tätä ei voi perua. Amexin tapahtumiin tämä ei vaikuta.`, 'Poista pysyvästi', true))) return;
         try {
           const uid = await backend.ensureAuth(), rid = S.rid, code = S.adminCode;
           await db(() => backend.update('', { ['rankings/' + rid]: null, ['rankingSecret/' + rid]: null, ['rankingCodes/' + code]: null, [`rankingClaims/${rid}/${uid}`]: null }));
@@ -1302,7 +1306,7 @@
         return `${steps}<h2>Tuo tapahtuma</h2>
           <div class="seg">${Object.entries(RANK_SOURCES).map(([k, l]) => `<button data-src="${k}" class="${src === k ? 'on' : ''}">${l}</button>`).join('')}</div>
           <div class="card col">
-          ${src === 'kisa' ? `<label class="label" for="kisaCode">Kisa-tapahtuman pelaajakoodi</label>
+          ${src === 'kisa' ? `<label class="label" for="kisaCode">Amexi-tapahtuman pelaajakoodi</label>
             <input id="kisaCode" class="field code-input" maxlength="20" placeholder="KOODI" value="${esc(I.code)}">
             <p class="tiny muted">Kaikki tapahtuman erät, parit ja aloituskentät tai lähtötasot tuodaan, myös Ameri-, Mexi-, King- ja Parit-tapahtumista. Tapahtuman voi tuoda kesken tai lopuksi; samaa tapahtumaa ei voi tuoda kahdesti.</p>`
           : src === 'mexi' ? `<label class="label" for="kisaCode">Mexi-tapahtuman koodi</label>
@@ -1310,7 +1314,7 @@
             <p class="tiny muted">Kaikki Mexi-tapahtuman kirjatut erät ja parit tuodaan. Jos Mexissä kirjattiin vain voittaja, erä lasketaan selväksi voitoksi (kuten 21–14). Samaa tapahtumaa ei voi tuoda kahdesti.</p>`
           : `${src === 'games' ? '<p class="small muted">Yksi erä per rivi: neljä nimeä (1+2 vastaan 3+4) ja pisteet, tai kaksinpelissä kaksi nimeä ja pisteet. Erottimeksi käy puolipiste, sarkain tai pilkku.</p>'
             : src === 'levels' ? `<p class="small muted">Yksi pelaaja per rivi: nimi ja tapahtuman lopputaso tai pisteet. Luvut siirretään ranking-asteikolle tapahtuman rankattujen pelaajien avulla.</p>
-              <div class="seg"><button data-scale="kisa" class="${I.scale === 'kisa' ? 'on' : ''}">Kisan taso (1000 = keskitaso)</button><button data-scale="points" class="${I.scale === 'points' ? 'on' : ''}">Muut pisteet</button></div>`
+              <div class="seg"><button data-scale="kisa" class="${I.scale === 'kisa' ? 'on' : ''}">Amexin taso (1000 = keskitaso)</button><button data-scale="points" class="${I.scale === 'points' ? 'on' : ''}">Muut pisteet</button></div>`
             : '<p class="small muted">Loppusijoitus parhaasta alkaen. Pelkkä sijoitus kertoo vähemmän kuin erätulokset, joten se liikuttaa rankingia varovaisemmin.</p>'}
             <textarea id="impText" class="field" spellcheck="false" placeholder="${esc(SAMPLES[src])}">${esc(I.text)}</textarea>
             <label class="btn ghost sm" style="align-self:flex-start">${icon('upload')}<span>Lue tiedostosta</span><input id="impFile" type="file" accept=".csv,.txt,.tsv,text/plain,text/csv" class="hidden"></label>`}
@@ -1411,11 +1415,11 @@
       let names = [];
       I.games = null; I.levels = null; I.places = null; I.starts = null; I.format = null;
       if (I.source === 'kisa') {
-        if (!/^[A-Z0-9]{3,20}$/.test(I.code)) throw new Error('Anna Kisa-tapahtuman pelaajakoodi.');
+        if (!/^[A-Z0-9]{3,20}$/.test(I.code)) throw new Error('Anna Amexi-tapahtuman pelaajakoodi.');
         const dup = S.comp.imports.find(i => i.source === 'kisa' && i.sourceRef === I.code);
         if (dup) throw new Error(`Tämä tapahtuma on jo tuotu ("${dup.name}", ${fmtDate(dup.date)}). Poista vanha tuonti ensin, jos haluat tuoda sen uudelleen.`);
         const ev = await db(() => backend.get('events/' + I.code));
-        if (!ev) throw new Error('Koodilla ei löytynyt Kisa-tapahtumaa. Käytä pelaajakoodia (ei järjestäjäkoodia).');
+        if (!ev) throw new Error('Koodilla ei löytynyt Amexi-tapahtumaa. Käytä pelaajakoodia (ei järjestäjäkoodia).');
         const k = rkFromKisaEvent(ev);
         if (!k.games.length) throw new Error('Tapahtumassa ei ole vielä tuloksia.');
         I.games = k.games; I.starts = k.starts; I.format = k.format;

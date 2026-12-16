@@ -22,8 +22,8 @@ const RankingCore = (() => {
       seedC: 0.5          // aloituskenttien kvantiilikerroin (sama kuin Kisan SEED_PRIOR_C)
     };
     const RANK_FORMATS = { kisa: '3-erää', americano: 'Ameri', mexicano: 'Mexi', kunkku: 'King', parisarja: 'Parit' }; // pelimuotojen näyttönimet (Kisa 5.19.0)
-    const RANK_SOURCES = { kisa: 'Kisa', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
-    const RANK_PLACE_HOW = { kisa: 'tapahtuman oma luokitus kuten Kisan loppusijoituksessa', mexi: 'tapahtuman erien perusteella laskettu luokitus', games: 'tapahtuman erien perusteella laskettu luokitus', levels: 'tuotu lopputaso', placement: 'tuotu loppusijoitus' };
+    const RANK_SOURCES = { kisa: 'Amexi', mexi: 'Mexi', games: 'Erätulokset', levels: 'Lopputasot', placement: 'Sijoitus', dupr: 'DUPR' };
+    const RANK_PLACE_HOW = { kisa: 'tapahtuman oma luokitus kuten Amexin loppusijoituksessa', mexi: 'tapahtuman erien perusteella laskettu luokitus', games: 'tapahtuman erien perusteella laskettu luokitus', levels: 'tuotu lopputaso', placement: 'tuotu loppusijoitus' };
 
     function rkParams(r) { return Object.assign({}, RANK_DEFAULTS, (r && r.params) || {}); }
     function rkLabel(mu) { return Math.round(1000 + 100 * (mu || 0)); }
@@ -206,7 +206,7 @@ const RankingCore = (() => {
       const firstCourts = rkArr((cycles[0] && cycles[0].courts) || (ev && ev.courts)).slice().sort((a, b) => a.courtNumber - b.courtNumber);
       const starts = {};
       firstCourts.forEach(c => rkArr(c.players).forEach(p => { if (starts[p] === undefined) starts[p] = c.courtNumber; }));
-      return { name: (ev && (ev.name || ev.playerCode)) || 'Kisa-tapahtuma', date: rkLocalDate(ev && ev.createdAt), games, starts, format: 'kisa' };
+      return { name: (ev && (ev.name || ev.playerCode)) || 'Amexi-tapahtuma', date: rkLocalDate(ev && ev.createdAt), games, starts, format: 'kisa' };
     }
 
     // Mexi-tapahtuma (events/{koodi}) -> erät nimillä. Mexissä pelaajat ovat indeksejä state.players-listaan,
