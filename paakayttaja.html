@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  3 Erää – pääkäyttäjä (paakayttaja.html). Versio: 5.19.0
+  Amexi – pääkäyttäjä (paakayttaja.html). Versio: 5.20.0
   5.13.1: tarkempi virheilmoitus, jos superuser/rankingId on asetettu väärin (esim. ylläpitäjäkoodi tai lainausmerkit).
   Kirjautuminen pääkäyttäjän rankingin ylläpitäjäkoodilla (ranking.html). Pääkäyttäjän ranking on tietokannassa
   polussa superuser/rankingId; sitä ei voi asettaa sovelluksesta, vaan se lisätään Firebase-konsolissa (paikallisessa
@@ -19,8 +19,10 @@
   <meta name="theme-color" content="#f3f4f8">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
-  <title>Pääkäyttäjä – 3 Erää</title>
+  <title>Pääkäyttäjä – Amexi</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <script>
     (function () {
       try {
@@ -33,7 +35,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.19.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.20.0">
   <style>
     .ev-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border-radius: 13px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
     .ev-row b { font-weight: 750; overflow-wrap: anywhere; }
@@ -71,12 +73,12 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.19.0"></script>
-  <script src="kisa-core.js?v=5.19.0"></script>
-  <script src="kisa-ui.js?v=5.19.0"></script>
+  <script src="qrcode.js?v=5.20.0"></script>
+  <script src="kisa-core.js?v=5.20.0"></script>
+  <script src="kisa-ui.js?v=5.20.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const SUPER_VERSION = '5.19.0';
+    const SUPER_VERSION = '5.20.0';
     const SUPER_KEY = 'APP_superuser';          // { code, rid } viimeisin onnistunut kirjautuminen tällä laitteella
     const RANK_RECENT_KEY = 'RANK_recent';      // ranking.html:n viimeksi avatut (ylläpitäjäkoodit)
 

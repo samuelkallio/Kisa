@@ -1,4 +1,4 @@
-/* 3 Erää – yhteiset tyylit (kisa-ui.css): värit, runko (yläpalkki, alapalkki), peruskomponentit, Pelaajat- ja
+/* Amexi – yhteiset tyylit (kisa-ui.css): värit, runko (yläpalkki, alapalkki), peruskomponentit, Pelaajat- ja
    Hallinta-näkymän osat, alalaidan paneeli (sheet) ja ilmoitukset. Käytössä index.html:ssä ja peli.html:ssä.
    Sivukohtaiset tyylit ovat sivujen omissa <style>-lohkoissa. */
 :root {
@@ -151,6 +151,12 @@ h3 { font-size: 0.95rem; font-weight: 800; }
 .field { width: 100%; min-height: 50px; padding: 12px 14px; border-radius: 13px; border: 1.5px solid var(--border-strong); background: var(--surface); font-size: 1rem; outline: none; }
 .field:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 textarea.field { resize: none; line-height: 1.45; }
+/* Uuden tapahtuman nimikenttä: vähintään ~6 riviä korkea myös näppäimistön ollessa auki (näkymä vierii), vierii itse. */
+textarea.names-area { min-height: calc(6 * 1.45em + 28px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
+.names-head { scroll-margin-top: 6px; }
+.icon-btn.sm { width: 32px; height: 32px; color: var(--text-muted); }
+.icon-btn.sm .ic { width: 20px; height: 20px; }
+.create-err:empty { display: none; }
 .code-input { text-align: center; letter-spacing: .35em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; text-transform: uppercase; font-size: 1.35rem; }
 .error { color: var(--danger); font-size: 0.85rem; font-weight: 600; margin: 0; min-height: 1.1em; }
 

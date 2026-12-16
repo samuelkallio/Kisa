@@ -1,4 +1,4 @@
-// 3 Erää – yhteinen käyttöliittymä (kisa-ui.js). Tavallinen skripti: funktiot ovat globaaleja, kuten kisa-core.js:ssä.
+// Amexi – yhteinen käyttöliittymä (kisa-ui.js). Tavallinen skripti: funktiot ovat globaaleja, kuten kisa-core.js:ssä.
 // Käytössä index.html:ssä (Kisa) ja peli.html:ssä (americano, mexicano, kunkku), jotta ikkunat, ilmoitukset, asetukset,
 // jakaminen (QR), koodit, Hallinnan ruudut ja pelaajan lomake näyttävät ja toimivat samalla tavalla pelimuodosta riippumatta.
 // Tyylit: kisa-ui.css. Sivulla pitää olla <div id="sheetHost"> ja <div id="toastHost">.
