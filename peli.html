@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.20.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.21.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.21.0: erillinen 1.–3.-lista (Lopputulokset / Tilanne nyt) poistettu Ameri-, Mexi- ja King-sijoituksesta; kolme kärkeä
+  lihavoituna taulukossa kuten Parit-muodossa. Kingissä jää Kingit-rivi.
   5.20.0: sovelluksen nimi Amexi (otsikko, yläpalkki, TV), apple-touch-icon ja PNG-ikonit.
   5.19.0: sijoituksen selitys info-napin (i) taakse kuten 3-erää-muodossa; pelimuotojen nimet Ameri, Mexi, King,
   Parit ja 3-erää (vain näyttönimet).
@@ -65,7 +67,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.20.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.21.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -84,19 +86,14 @@
     td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
     th:nth-child(2), td:nth-child(2) { text-align: left; }
     tr.me td { background: var(--primary-soft); font-weight: 700; }
-    .px-series tr.top td { font-weight: 800; }
+    tr.top td { font-weight: 800; }
     .tag { font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); }
     .warnbox { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 8px 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
     .warntext { color: var(--warn); font-weight: 800; }
     .match.skipped { opacity: .6; }
     tr.unranked td { color: var(--text-faint); }
     tr.sep td { text-align: left; font-size: 0.72rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; padding-top: 12px; }
-    .podium { display: flex; flex-direction: column; gap: 6px; }
     .crown { font-size: 1.1rem; font-weight: 800; }
-    .podium-list { display: flex; flex-direction: column; gap: 4px; }
-    .pod { display: grid; grid-template-columns: 2.2em 1fr auto; align-items: baseline; gap: 6px; font-weight: 700; padding: 4px 8px; border-radius: 10px; background: var(--surface-2); }
-    .pod.p1 { background: var(--win-soft); font-size: 1.1rem; }
-    .pod .pl { font-weight: 800; }
     /* Kierroksen selaus */
     .round-nav { display: flex; align-items: center; gap: 6px; }
     .round-nav .rn-t { flex: 1; min-width: 0; }
@@ -153,14 +150,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.20.0"></script>
-  <script src="kisa-core.js?v=5.20.0"></script>
-  <script src="americano.js?v=5.20.0"></script>
-  <script src="kisa-ui.js?v=5.20.0"></script>
-  <script src="ranking-core.js?v=5.20.0"></script>
+  <script src="qrcode.js?v=5.21.0"></script>
+  <script src="kisa-core.js?v=5.21.0"></script>
+  <script src="americano.js?v=5.21.0"></script>
+  <script src="kisa-ui.js?v=5.21.0"></script>
+  <script src="ranking-core.js?v=5.21.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.20.0';
+    const PELI_VERSION = '5.21.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -667,15 +664,13 @@
       head.appendChild(info);
       return head;
     }
-    function podiumCard(rows) {
-      const card = document.createElement('div'); card.className = 'card podium';
-      const top = rows.filter(x => x.ranked && x.place <= 3);
+    // 5.21.0: erillinen 1.–3.-lista poistettu kaikista muodoista (kärki lihavoituna taulukossa kuten parisarjassa 5.16.0).
+    // Kingissä jää vain Kingit-rivi (kentän 1 viimeisin voittajapari).
+    function kingCard() {
       const champs = mxKunkkuChampions(ev);
-      const mine = me ? rows.find(x => x.name === me) : null;
-      card.innerHTML = `<div class="label">${closed() ? 'Lopputulokset' : 'Tilanne nyt'}</div>
-        ${champs ? `<div class="crown">Kingit: ${champs.names.map(esc).join(' & ')}</div><div class="tiny muted">Kentän 1 viimeisin voitto, kierros ${champs.round + 1}</div>` : ''}
-        <div class="podium-list">${top.map(x => `<div class="pod p${x.place}"><span class="pl">${x.place}.</span><span>${esc(x.name)}</span><span class="muted small">${winLabel(x)}</span></div>`).join('')}</div>
-        ${mine ? `<div class="small">Sinä: ${mine.ranked ? `<b>${mine.place}.</b> / ${rows.filter(x => x.ranked).length}` : 'ei vielä sijoitusta (liian vähän pelejä)'} · ${winLabel(mine)} voittoa</div>` : ''}`;
+      if (!champs) return null;
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<div class="crown">Kingit: ${champs.names.map(esc).join(' & ')}</div><div class="tiny muted">Kentän 1 viimeisin voitto, kierros ${champs.round + 1}</div>`;
       return card;
     }
     // Korvaavan parin merkintä (5.14.0): kenen tilalle pari tuli kesken tapahtuman (pxReplaces, kisa-core.js)
@@ -741,10 +736,11 @@
       const win = mxSettings(ev).scoring === 'win';
       m.innerHTML = '';
       m.appendChild(standingsHead([esc(standingsExplain()), `<b>Voitot</b> (tasapeli = ½), <b>Pelit</b>${win ? '' : ', <b>Ero</b> = piste-ero yhteensä'} ja <b>Tauot</b> = kierrokset tauolla.`]));
-      if (mxGames(ev).length && (closed() || eventType(ev) === 'kunkku')) m.appendChild(podiumCard(rows));
+      const king = mxGames(ev).length && eventType(ev) === 'kunkku' ? kingCard() : null;
+      if (king) m.appendChild(king);
       const card = document.createElement('div'); card.className = 'card'; card.style.padding = '4px 8px';
       const ranked = rows.filter(x => x.ranked).length;
-      const tr = (x) => `<tr class="${x.name === me ? 'me' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}${x.inactive ? ' <span class="tag">pois</span>' : ''}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
+      const tr = (x) => `<tr class="${x.name === me ? 'me' : ''}${x.ranked && x.place <= 3 ? ' top' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}${x.inactive ? ' <span class="tag">pois</span>' : ''}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}<td>${x.sitOuts}</td></tr>`;
       card.innerHTML = `<table><thead><tr><th>#</th><th>Pelaaja</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th title="Piste-ero yhteensä">Ero</th>'}<th>Tauot</th></tr></thead><tbody>${
         rows.slice(0, ranked).map(tr).join('') +
         (ranked < rows.length ? `<tr class="sep"><td colspan="${win ? 5 : 6}">${rows.minGames > 1 ? `Alle ${rows.minGames} peliä – ei vielä sijoitusta` : 'Ei vielä pelejä'}</td></tr>` + rows.slice(ranked).map(tr).join('') : '')

@@ -227,6 +227,7 @@ textarea.names-area { min-height: calc(6 * 1.45em + 28px); overflow-y: auto; -we
 .lrow.me { background: var(--primary-soft); border-radius: 10px; border-bottom-color: transparent; }
 .lrow .pos { font-weight: 850; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .lrow .nm { font-weight: 750; min-width: 0; }
+.lrow.top .pos, .lrow.top .nm { font-weight: 900; color: var(--text); }
 .lrow .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lrow.head > span { white-space: nowrap; }
 .lrow .sub { display: block; font-size: 0.72rem; color: var(--text-muted); font-weight: 600; }
