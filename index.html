@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.20.0
+  Versio: 5.21.0
 
+  v5.21.0: Sijoitus (Kaikki): kolme kärkeä lihavoituna kuten muissa muodoissa.
   v5.20.0: Sovelluksen nimi Amexi (ennen 3 Erää) kaikissa näkyvissä paikoissa; sisäiset tunnisteet, tallennetut
            tiedot ja Firebase-polut ennallaan, joten vanhat tapahtumat toimivat. icon.svg kaikkialle: favicon, PWA-ikonit
            (icon-192.png, icon-512.png, myös maskable) ja apple-touch-icon.png puhelimen kotinäytölle. Uusi tapahtuma:
@@ -196,7 +197,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.20.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.21.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -354,12 +355,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.20.0"></script>
+  <script src="qrcode.js?v=5.21.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.20.0"></script>
-  <script src="americano.js?v=5.20.0"></script>
-  <script src="kisa-ui.js?v=5.20.0"></script>
+  <script src="kisa-core.js?v=5.21.0"></script>
+  <script src="americano.js?v=5.21.0"></script>
+  <script src="kisa-ui.js?v=5.21.0"></script>
 
   <script type="module">
     // ============================================================
@@ -367,7 +368,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.20.0';
+    const APP_VERSION = '5.21.0';
 
 
 
@@ -1830,7 +1831,7 @@
       const headNode = head ? el('div', `lrow head ${cls}`, head) : null;
       if (headNode) rowsEl.appendChild(headNode);
       const mk = (r) => {
-        const n = el('div', `lrow ${cls}${r.me ? ' me' : ''}`, r.html);
+        const n = el('div', `lrow ${cls}${r.me ? ' me' : ''}${r.top ? ' top' : ''}`, r.html);
         if (r.onClick) { n.style.cursor = 'pointer'; n.onclick = r.onClick; }
         return n;
       };
@@ -1966,6 +1967,7 @@
         scrollList(v, 'st-all', `<span>#</span><span>${isCompact() ? 'Nimi' : 'Pelaaja'}</span><span class="num" title="Kenttä">K</span><span class="num">V–T–H</span>${tasoHead}`,
           overall.map((s, i) => ({
             me: s.name === currentPlayerName,
+            top: i < 3 && s.played > 0, // 5.21.0: kolme kärkeä lihavoituna kuten muissa muodoissa
             html: `<span class="pos">${i + 1}.</span><span class="nm">${esc(s.name)}<span class="sub">${s.played ? Math.round(s.share * 100) + (isCompact() ? ' %' : ' % pisteistä') : 'ei pelejä'} · lepo ${restLive[s.name] || 0}</span></span><span class="num">${s.court ? 'K' + s.court : '–'}</span><span class="num">${s.played ? recordStr(s) : '–'}</span><span class="num">${lvl(s, true)}</span>`
           })), 'g-all');
       }
