@@ -592,3 +592,70 @@ function bindScoreSteppers(root, max = 99) {
     };
   });
 }
+// Vie tiedostoon (5.26.0, Samuelin pyyntö 17.12.2026): vain järjestäjän Hallinnassa, kaikissa pelimuodoissa.
+// Koko tapahtuma (varmuuskopio, tuonti palauttaa sellaisenaan), pohja uudelle tapahtumalle (valitut tiedot, tuonti
+// esitäyttää luontilomakkeen) tai tulokset CSV:nä (Excel, ei tuoda takaisin). Valinnat muistetaan laitteella.
+const EXPORT_PREF_KEY = 'APP_export_prefs';
+function openExportSheet(ev) {
+  const P = eventParticipants(ev);
+  const has = {
+    gender: P.names.some(n => P.genders[n]),
+    level: P.names.some(n => P.levels[n] != null),
+    pairs: P.pairs.length > 0,
+    inactive: P.names.some(n => P.inactive.has(n))
+  };
+  let pref = {};
+  try { pref = JSON.parse(localStorage.getItem(EXPORT_PREF_KEY) || '{}') || {}; } catch (e) { pref = {}; }
+  const st = {
+    what: ['event', 'template', 'csv'].includes(pref.what) ? pref.what : 'event',
+    gender: pref.gender !== false, level: pref.level !== false, pairs: pref.pairs !== false, inactive: !!pref.inactive,
+    settings: pref.settings !== false, name: !!pref.name
+  };
+  const savePref = () => { try { localStorage.setItem(EXPORT_PREF_KEY, JSON.stringify(st)); } catch (e) {} };
+  const opts = () => ({ gender: has.gender && st.gender, level: has.level && st.level, pairs: has.pairs && st.pairs, inactive: st.inactive, settings: st.settings, name: st.name });
+  const base = String(ev.name || ev.playerCode || 'tapahtuma').replace(/[^\wåäöÅÄÖ-]+/g, '_').slice(0, 40);
+  const day = (ev.createdAt || new Date().toISOString()).slice(0, 10);
+  openSheet({
+    title: 'Vie tiedostoon',
+    render(s) {
+      const radio = (v, title, sub) => `<label class="toggle-line"><input type="radio" name="exWhat" value="${v}" ${st.what === v ? 'checked' : ''}><span class="small"><b>${title}</b><br><span class="muted">${sub}</span></span></label>`;
+      const opt = (key, title, sub) => `<label class="toggle-line"><input type="checkbox" data-k="${key}" ${st[key] ? 'checked' : ''}><span class="small"><b>${title}</b>${sub ? `<br><span class="muted">${sub}</span>` : ''}</span></label>`;
+      let extra = '';
+      if (st.what === 'template') {
+        const t = eventTemplateData(ev, opts());
+        const rows = [
+          `<label class="toggle-line" style="opacity:.75;cursor:default;"><input type="checkbox" checked disabled><span class="small"><b>Osallistujat</b><br><span class="muted">Aina mukana</span></span></label>`,
+          has.inactive ? opt('inactive', 'Myös pois peleistä olevat', '') : '',
+          has.gender ? opt('gender', 'Sukupuoli', 'Nimi;M tai Nimi;N') : '',
+          has.level ? opt('level', 'Taso', has.gender ? 'Nimi;M;taso' : 'Nimi;taso') : '',
+          has.pairs ? opt('pairs', 'Parit', 'Voimassa olevat parit, pari per rivi') : '',
+          opt('settings', 'Pelimuoto ja asetukset', `${EVENT_TYPE_LABELS[eventType(ev)]}: pisteytys, kentät ym.`),
+          opt('name', 'Tapahtuman nimi', ev.name ? ev.name : '')
+        ].filter(Boolean).join('');
+        extra = `<div class="col" style="gap:8px;">${rows}</div>
+          <div class="row between"><span class="label">Esikatselu</span><span class="count-badge">${t.players.length} pelaajaa</span></div>
+          <textarea class="field" rows="7" readonly spellcheck="false" style="font-family:ui-monospace,monospace;font-size:.9rem;">${esc(t.text)}</textarea>`;
+      }
+      s.body.innerHTML = `<div class="small muted">Valitse, mitä tiedostoon tallennetaan. Tiedoston voi tuoda etusivun napilla Tuo tiedostosta.</div>
+        <div class="col" style="gap:8px;">
+          ${radio('event', 'Koko tapahtuma', 'Varmuuskopio tai siirto toiselle laitteelle: osallistujat, kierrokset, tulokset ja asetukset. Tuonti palauttaa tapahtuman sellaisenaan.')}
+          ${radio('template', 'Pohja uudelle tapahtumalle', 'Valitut tiedot ilman tuloksia. Tuonti avaa uuden tapahtuman lomakkeen valmiiksi täytettynä.')}
+          ${radio('csv', 'Tulokset (CSV)', 'Sijoitus ja ottelut Exceliin tai arkistoon. Tätä ei voi tuoda takaisin.')}
+        </div>${extra}`;
+      s.body.querySelectorAll('input[name=exWhat]').forEach(inp => { inp.onchange = () => { st.what = inp.value; savePref(); s.refresh(); }; });
+      s.body.querySelectorAll('input[data-k]').forEach(inp => { inp.onchange = () => { st[inp.dataset.k] = inp.checked; savePref(); s.refresh(); }; });
+      const row = el('div', 'btn-row');
+      row.appendChild(btn('Sulje', 'ghost', () => s.close()));
+      row.appendChild(btn('Tallenna', '', () => {
+        try {
+          if (st.what === 'csv') downloadFile(`${base}_tulokset_${day}.csv`, '\ufeff' + eventResultsCsv(ev), 'text/csv;charset=utf-8');
+          else if (st.what === 'template') downloadFile(`${base}_pohja_${day}.json`, JSON.stringify(eventTemplateData(ev, opts()), null, 2), 'application/json');
+          else downloadEventFile(ev);
+          showToast('Tiedosto tallennettu');
+          s.close();
+        } catch (e) { notify('Tallennus ei onnistunut: ' + ((e && e.message) || e)); }
+      }, 'download'));
+      s.foot.appendChild(row);
+    }
+  });
+}

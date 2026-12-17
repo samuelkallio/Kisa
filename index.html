@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.25.0
+  Versio: 5.26.0
+  v5.26.0: Vie tiedostoon kaikissa pelimuodoissa ja myös verkkotapahtumissa (vain järjestäjän Hallinta): koko tapahtuma,
+           pohja uudelle tapahtumalle (osallistujat, sukupuoli, taso, parit, asetukset, nimi valittavissa) tai tulokset
+           CSV:nä. Etusivun Tuo tiedostosta tunnistaa pohjan ja avaa uuden tapahtuman lomakkeen esitäytettynä.
   v5.25.0: Kaikkien pelimuotojen Pelaajat-näkymässä Kopioi osallistujat leikepöydälle (nimet, sukupuoli, taso, parit
            valittavissa, luonnin kentän muodossa). Luonti hyväksyy muissakin muodoissa Nimi;M;taso ja paririvit.
   v5.24.0: Parit, Pelaajat-näkymä: miehet ja naiset kahdessa sarakkeessa, järjestys parimäärä ja taso laskevasti (peli.html).
@@ -202,7 +205,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.25.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.26.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -372,12 +375,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.25.0"></script>
+  <script src="qrcode.js?v=5.26.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.25.0"></script>
-  <script src="americano.js?v=5.25.0"></script>
-  <script src="kisa-ui.js?v=5.25.0"></script>
+  <script src="kisa-core.js?v=5.26.0"></script>
+  <script src="americano.js?v=5.26.0"></script>
+  <script src="kisa-ui.js?v=5.26.0"></script>
 
   <script type="module">
     // ============================================================
@@ -385,7 +388,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.25.0';
+    const APP_VERSION = '5.26.0';
 
 
 
@@ -884,7 +887,7 @@
           <p id="homeErr" class="error"></p>
         </div>
         <button id="homeCreate" class="btn outline" type="button" style="flex:0 0 auto;">${icon('plus')}<span>Luo uusi tapahtuma</span></button>
-        <button id="homeImport" class="btn sm ghost" type="button" style="flex:0 0 auto;align-self:center;">Tuo tapahtuma tiedostosta</button>
+        <button id="homeImport" class="btn sm ghost" type="button" style="flex:0 0 auto;align-self:center;">Tuo tiedostosta</button>
         <input id="homeImportFile" type="file" accept=".json,application/json" hidden>
         <div class="grow col" id="homeRecentWrap" style="min-height:0;gap:6px;overflow:hidden;"></div>
         ${LOCAL_MODE ? `<div class="row" style="flex:0 0 auto;"><select id="demoCount" class="field" style="min-height:42px;padding:6px 10px;flex:1;">${[8, 9, 10, 13, 14, 16, 20].map(n => `<option value="${n}"${n === 14 ? ' selected' : ''}>Demo: ${n} pelaajaa</option>`).join('')}</select><button id="btnDemoCreate" class="btn sm ghost" type="button">Luo demo</button></div>` : ''}`;
@@ -2453,7 +2456,7 @@
       const d = currentEventData;
       const device = backend.isDevice();
       const orgCode = currentOrganizerCode || d.organizerCode || null;
-      if (device) renderDeviceCard(v, { onExport: () => downloadEventFile(d), onUpload: () => sendEventOnline() });
+      if (device) renderDeviceCard(v, { onExport: () => openExportSheet(d), onUpload: () => sendEventOnline() });
       else renderCodesRow(v, { playerCode: d.playerCode, orgCode, onPlayer: () => openShare(), onOrg: () => openOrgCode(orgCode) });
       const closedNow = eventClosed(d);
       const autoAt = eventAutoCloseAt(d);
@@ -2462,6 +2465,7 @@
         device ? null : ['qr', 'Jaa pelaajille', 'QR-koodi ja linkki', () => openShare()],
         ['tv', 'TV-näkymä', 'Isolle näytölle vaakaan', () => openTV()],
         ['history', 'Historia', `${(d.previousCycles || []).length} päättynyttä kierrosta`, () => openHistorySheet()],
+        device ? null : ['download', 'Vie tiedostoon', 'Koko tapahtuma, pohja tai tulokset', () => openExportSheet(d)],
         closedNow
           ? ['unlock', 'Avaa tapahtuma', d.status === 'closed' ? 'Päätetty · pelaajat voivat taas syöttää' : `Päättyi automaattisesti ${fmtCloseTime(autoAt)}`, () => reopenEvent(), 'warn']
           : ['lock', 'Päätä tapahtuma', !device && autoAt ? `Pelaajien syöttö lukitaan · muuten ${fmtCloseTime(autoAt)}` : 'Pelaajat eivät voi enää syöttää tuloksia', () => closeEvent()],
@@ -2501,7 +2505,17 @@
     async function importEventFile(file) {
       showLoading('Tuodaan tapahtumaa...');
       try {
-        const ev = parseEventImport(await file.text());
+        const f = parseImportFile(await file.text());
+        // Pohja uudelle tapahtumalle (5.26.0): luontilomake esitäytettynä, ei tapahtumaa vielä
+        if (f.kind === 'template') {
+          hideLoading();
+          const t = f.template;
+          createState = newCreateState(Object.assign(t.type ? { type: t.type } : {}, t.settings, { name: t.name, names: t.names }));
+          showView('view-create'); renderCreate();
+          showToast('Pohja tuotu. Tarkista ja luo tapahtuma.', { ms: 4000 });
+          return;
+        }
+        const ev = f.event;
         resetEventState();
         backend.useDevice(true);
         const { playerCode, organizerCode } = await writeDeviceEvent(Object.assign({}, ev, { importedAt: new Date().toISOString() }));

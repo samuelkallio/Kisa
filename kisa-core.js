@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.25.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.26.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -2201,6 +2201,138 @@
       if (type === 'kisa' ? !(ev.courts && ev.rounds) : !ev.games) throw new Error('Tiedostosta puuttuu tapahtuman kierrokset.');
       return ev;
     }
+    // ---- Vientiruutu (5.26.0, Samuelin pyyntö 17.12.2026): koko tapahtuma, pohja uudelle tapahtumalle tai tulokset ----
+    // Pohja (kind 'amexi-template') ei sisällä tuloksia: osallistujat luontilomakkeen tekstimuodossa (formatParticipants)
+    // sekä valittaessa pelimuoto ja asetukset. Tuonti avaa Uusi tapahtuma -lomakkeen esitäytettynä.
+    const TEMPLATE_KIND = 'amexi-template';
+    // Tapahtuman osallistujat kaikissa pelimuodoissa: { names, genders, levels, pairs (voimassa olevat), inactive (Set) }
+    function eventParticipants(ev) {
+      const names = ((ev && ev.playerNames) || []).filter(n => typeof n === 'string');
+      const lvRaw = decodeMap(ev && ev.startLevels), levels = {};
+      names.forEach(n => { const v = Number(lvRaw[n]); if (lvRaw[n] != null && Number.isFinite(v)) levels[n] = v; });
+      const px = eventType(ev) === 'parisarja';
+      const genders = px ? pxGenders(ev) : {};
+      const next = px ? mxRounds(ev).length : 0;
+      const pairs = px ? pxPairs(ev).filter(p => p.to == null || p.to > next).map(p => [p.a, p.b]) : [];
+      const ina = decodeMap(ev && ev.inactive);
+      return { names, genders, levels, pairs, inactive: new Set(names.filter(n => ina[n])) };
+    }
+    // Tapahtuman asetukset luontilomakkeen tilan muodossa (createTypeState): pohjan tuonti esitäyttää ne
+    function eventCreateSettings(ev) {
+      const type = eventType(ev);
+      if (type === 'kisa') return { seed: !!(ev && ev.useSeedPrior) };
+      const s = mxSettings(ev);
+      const out = { scoring: s.scoring, pointsMode: s.pointsMode, pairingMode: s.pairingMode, pxMode: s.pxCross ? 'all' : 'series' };
+      if (type === 'mexicano' || type === 'kunkku') out.seed = !!(ev && ev.useSeedPrior);
+      if (s.winningScore) out.target = { [s.pointsMode]: s.winningScore };
+      if (type !== 'americano') out.courts = s.courts;
+      return out;
+    }
+    // opts: { gender, level, pairs, inactive, settings, name } (true = mukaan)
+    function eventTemplateData(ev, opts = {}, now = Date.now()) {
+      const P = eventParticipants(ev);
+      const names = P.names.filter(n => opts.inactive || !P.inactive.has(n));
+      const inSet = new Set(names);
+      const useG = !!opts.gender && names.some(n => P.genders[n]);
+      const useL = !!opts.level && names.some(n => P.levels[n] != null);
+      const pairs = opts.pairs ? P.pairs.filter(([a, b]) => inSet.has(a) && inSet.has(b)) : [];
+      const players = names.map(n => Object.assign({ name: n }, useG && P.genders[n] ? { gender: P.genders[n] } : {}, useL && P.levels[n] != null ? { level: P.levels[n] } : {}));
+      const text = formatParticipants({ names, genders: P.genders, levels: P.levels, pairs }, { gender: useG, level: useL, pairs: pairs.length > 0 });
+      const out = { kind: TEMPLATE_KIND, version: 1, exportedAt: new Date(now).toISOString() };
+      if (opts.settings) { out.type = eventType(ev); out.settings = eventCreateSettings(ev); }
+      if (opts.name && ev && ev.name) out.name = String(ev.name).slice(0, 60);
+      out.players = players;
+      if (pairs.length) out.pairs = pairs;
+      out.text = text;
+      return out;
+    }
+    // Pohjan luonti-tila: { type (tai null = oletus), name, names (teksti), settings (createTypeState-kentät) }
+    function parseTemplateImport(o) {
+      const bad = () => new Error('Tiedosto ei ole tapahtuman vientitiedosto.');
+      if (!o || o.kind !== TEMPLATE_KIND) throw bad();
+      let text = typeof o.text === 'string' ? o.text : '';
+      if (!text.trim() && Array.isArray(o.players)) text = o.players.map(p => p && typeof p.name === 'string' ? p.name : '').filter(Boolean).join('\n');
+      text = text.replace(/\r\n?/g, '\n').trim();
+      if (!text || text.length > 20000) throw new Error('Tiedoston pelaajalista on virheellinen.');
+      const type = o.type == null ? null : o.type;
+      if (type !== null && !EVENT_TYPES.includes(type)) throw new Error('Tuntematon pelimuoto: ' + type);
+      const settings = {};
+      const s = type && o.settings && typeof o.settings === 'object' ? o.settings : {};
+      if (typeof s.seed === 'boolean') settings.seed = s.seed;
+      if (s.scoring === 'win' || s.scoring === 'points') settings.scoring = s.scoring;
+      if (MX_POINTS_MODES.includes(s.pointsMode)) settings.pointsMode = s.pointsMode;
+      if (s.pairingMode === '1+3' || s.pairingMode === '1+4') settings.pairingMode = s.pairingMode;
+      if (s.pxMode === 'all' || s.pxMode === 'series') settings.pxMode = s.pxMode;
+      const c = Math.floor(Number(s.courts));
+      if (c >= 1 && c <= 50) settings.courts = c;
+      if (s.target && typeof s.target === 'object') {
+        const t = {};
+        Object.keys(s.target).forEach(k => { const v = Math.floor(Number(s.target[k])); if (MX_POINTS_MODES.includes(k) && v >= 1 && v <= 99) t[k] = v; });
+        if (Object.keys(t).length) settings.target = t;
+      }
+      return { type, name: typeof o.name === 'string' ? o.name.slice(0, 60) : '', names: text, settings };
+    }
+    // Etusivun tuonti: { kind: 'event', event } tai { kind: 'template', template }
+    function parseImportFile(text) {
+      let o;
+      try { o = JSON.parse(text); } catch (e) { throw new Error('Tiedosto ei ole tapahtuman vientitiedosto.'); }
+      if (o && o.kind === TEMPLATE_KIND) return { kind: 'template', template: parseTemplateImport(o) };
+      return { kind: 'event', event: parseEventImport(text) };
+    }
+    // Tulokset CSV:nä (puolipiste-erotin, Excel suomeksi): perustiedot, sijoitus ja ottelut. Ei tuoda takaisin.
+    function csvCell(v) {
+      const s = v == null ? '' : String(v);
+      return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+    function eventResultsCsv(ev) {
+      const rows = [], row = (...c) => rows.push(c.map(csvCell).join(';'));
+      const type = eventType(ev), px = type === 'parisarja';
+      row('Tapahtuma', (ev && ev.name) || '');
+      row('Pelimuoto', EVENT_TYPE_LABELS[type] || type);
+      row('Päivä', ev && ev.createdAt && !isNaN(Date.parse(ev.createdAt)) ? new Date(ev.createdAt).toLocaleDateString('fi-FI', { timeZone: EVENT_TZ }) : '');
+      row('Pelaajia', ((ev && ev.playerNames) || []).length);
+      const statCols = (x) => [x.played, x.wins, x.ties, x.losses, x.pointsFor, x.pointsAgainst, x.pointsFor - x.pointsAgainst];
+      const statHead = ['Pelit', 'Voitot', 'Tasapelit', 'Tappiot', 'Pisteet', 'Vastustajien pisteet', 'Piste-ero'];
+      rows.push('');
+      if (px) {
+        const st = pxStandings(ev);
+        Object.keys(st).forEach(sr => {
+          row('Parisijoitus: ' + (PX_SERIES_LABELS[sr] || sr));
+          row('Sija', 'Pari', ...statHead);
+          st[sr].forEach(x => row(x.place == null ? '' : x.place, x.name, ...statCols(x)));
+          rows.push('');
+        });
+        row('Pelaajien tilastot');
+        row('Pelaaja', ...statHead);
+        mxStandings(ev).forEach(x => row(x.name, ...statCols(x)));
+      } else {
+        row('Sijoitus');
+        row('Sija', 'Pelaaja', ...statHead);
+        if (type === 'kisa') computeOverallStandings(ev).forEach((x, i) => row(i + 1, x.name, ...statCols(x)));
+        else mxStandings(ev).forEach(x => row(x.place == null ? '' : x.place, x.name, ...statCols(x)));
+      }
+      rows.push('');
+      row('Ottelut');
+      const team = (t) => (t || []).join(' + ');
+      if (type === 'kisa') {
+        row('Kierros', 'Erä', 'Kenttä', 'Joukkue 1', 'Joukkue 2', 'Pisteet 1', 'Pisteet 2');
+        const cycles = ((ev && ev.previousCycles) || []).concat([{ courts: ev && ev.courts, rounds: ev && ev.rounds }]);
+        cycles.forEach((cy, ci) => (cy.rounds || []).forEach((rd, ri) => (cy.courts || []).forEach(court => {
+          const res = rd && rd.results && rd.results[court.courtIndex], p = getRoundPairing(court, ri);
+          if (!res || !p) return;
+          row(ci + 1, ri + 1, court.courtNumber, team(p.team1), team(p.team2), Number(res.team1Score), Number(res.team2Score));
+        })));
+      } else {
+        row('Kierros', 'Kenttä', 'Joukkue 1', 'Joukkue 2', 'Pisteet 1', 'Pisteet 2', 'Tauolla');
+        mxRounds(ev).forEach((rd, r) => {
+          rd.matches.forEach((m, c) => {
+            const res = mxResult(ev, r, c);
+            row(r + 1, c + 1, team(m.t1), team(m.t2), res ? res.a : (mxSkipped(ev, r, c) ? 'ohitettu' : ''), res ? res.b : '', c === 0 ? rd.sitOuts.join(', ') : '');
+          });
+        });
+      }
+      return rows.join('\r\n') + '\r\n';
+    }
     // ---------- Kierroksen vaihto ja kierrosilmoitus (5.3.0) ----------
     // Seuraava kierros alkaa automaattisesti, kun kierroksen kaikki tulokset on kirjattu: sen aloittaa laite, joka
     // tallensi viimeisen tuloksen (varalla mikä tahansa auki oleva laite). roundStartedAt (ms) kasvaa jokaisessa
@@ -2560,15 +2692,19 @@ async function uploadDeviceEvent(deviceCode) {
   return { playerCode: codes.playerCode, organizerCode: codes.organizerCode };
 }
 
-// Vientitiedoston lataus selaimeen
-function downloadEventFile(ev) {
-  const blob = new Blob([JSON.stringify(eventExportData(ev), null, 2)], { type: 'application/json' });
+// Tiedoston lataus selaimeen
+function downloadFile(name, content, type) {
+  const blob = new Blob([content], { type });
   const a = document.createElement('a');
-  const safe = String(ev.name || ev.playerCode || 'tapahtuma').replace(/[^\wåäöÅÄÖ-]+/g, '_').slice(0, 40);
   a.href = URL.createObjectURL(blob);
-  a.download = `${safe}_${(ev.createdAt || new Date().toISOString()).slice(0, 10)}.json`;
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Koko tapahtuman vientitiedosto
+function downloadEventFile(ev) {
+  const safe = String(ev.name || ev.playerCode || 'tapahtuma').replace(/[^\wåäöÅÄÖ-]+/g, '_').slice(0, 40);
+  downloadFile(`${safe}_${(ev.createdAt || new Date().toISOString()).slice(0, 10)}.json`, JSON.stringify(eventExportData(ev), null, 2), 'application/json');
 }
 
 // ---------- Automaattinen kierroksen vaihto (5.3.0) ----------
