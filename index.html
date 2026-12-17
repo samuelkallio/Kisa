@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.24.0
+  Versio: 5.25.0
+  v5.25.0: Kaikkien pelimuotojen Pelaajat-näkymässä Kopioi osallistujat leikepöydälle (nimet, sukupuoli, taso, parit
+           valittavissa, luonnin kentän muodossa). Luonti hyväksyy muissakin muodoissa Nimi;M;taso ja paririvit.
   v5.24.0: Parit, Pelaajat-näkymä: miehet ja naiset kahdessa sarakkeessa, järjestys parimäärä ja taso laskevasti (peli.html).
   v5.23.0: Parit: Ehdota parit säilyttää käsin tehdyt parit ja täydentää loput tasojen mukaan (2–3 paria/pelaaja), peli.html.
   v5.22.0: Parit-luonnissa oma vaihe sukupuolille: napauta M tai N jokaiselle, nimilistaan ei tarvita ;M / ;N
@@ -200,7 +202,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.24.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.25.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -370,12 +372,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.24.0"></script>
+  <script src="qrcode.js?v=5.25.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.24.0"></script>
-  <script src="americano.js?v=5.24.0"></script>
-  <script src="kisa-ui.js?v=5.24.0"></script>
+  <script src="kisa-core.js?v=5.25.0"></script>
+  <script src="americano.js?v=5.25.0"></script>
+  <script src="kisa-ui.js?v=5.25.0"></script>
 
   <script type="module">
     // ============================================================
@@ -383,7 +385,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.24.0';
+    const APP_VERSION = '5.25.0';
 
 
 
@@ -967,7 +969,7 @@
     function parseNames(raw) { return raw.split('\n').map(s => s.trim()).filter(s => s.length > 0); }
     // Luontilistan rivit "Nimi;taso" -> pelaajat kenttäjärjestyksessä (tasot huomioiden) ja tasot
     function parseCreateEntries(raw) {
-      const entries = parseNames(raw).map(parsePlayerEntry);
+      const entries = parseCreateList(raw);
       const ordered = orderByStartLevel(entries);
       const levels = {};
       entries.forEach(e => { if (e.level != null) levels[e.name] = e.level; });
@@ -1105,7 +1107,7 @@
             b.className = 'count-badge' + (r.names.length === 0 ? '' : (ok ? ' ok' : ' bad'));
             return;
           }
-          const names = parseNames($('cNames').value);
+          const names = parseCreateList($('cNames').value);
           const ok = createCountOk(cs.type, names.length);
           b.textContent = names.length + ' pelaajaa' + (ok ? ` · ${createCourts(cs, names.length)} kenttää` : '');
           b.className = 'count-badge' + (names.length === 0 ? '' : (ok ? ' ok' : ' bad'));
@@ -2158,6 +2160,11 @@
       const info = el('div', 'row between');
       info.style.flex = '0 0 auto';
       info.innerHTML = `<div><h2>${list.length} pelaajaa</h2><div class="muted small">${pm.sel !== null ? (isCompact() ? `Raahaa tai napauta kenttää` : `Raahaa tai napauta kenttää tai pelaajaa, jonka kohdalle siirretään`) : 'Valitse pelaaja napauttamalla, niin voit siirtää sen'}</div></div>${ok ? `<span class="count-badge ok">${courtCount} kenttää</span>` : '<span class="count-badge bad">korjaa kentät</span>'}`;
+      appendCopyToInfo(info, () => {
+        const ns = pm.groups.flat(), levels = {};
+        ns.forEach(n => { const l = pmLevelOf(d, n); if (l != null) levels[n] = l; });
+        return { names: ns, levels };
+      });
       v.appendChild(info);
       if (list.length > PM_SEARCH_MIN) renderPlayerSearch(v, pmSearch, v);
 

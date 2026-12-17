@@ -469,6 +469,80 @@ function openBulkAddSheet(opts) {
     }
   });
 }
+// Osallistujien kopiointi leikepöydälle (5.25.0, kaikki pelimuodot): valitaan, mitä tietoja otetaan mukaan, ja
+// teksti on samassa muodossa kuin uuden tapahtuman luonnin Pelaajat-kentässä (formatParticipants, kisa-core.js).
+// opts: { names, genders, levels, pairs, inactive (Set: pois peleistä) }. Valinnat muistetaan laitteella.
+const COPY_PREF_KEY = 'APP_copy_players';
+function openCopyPlayersSheet(opts) {
+  const names = opts.names || [], g = opts.genders || {}, lv = opts.levels || {}, pairs = opts.pairs || [];
+  const ina = opts.inactive || new Set();
+  const has = {
+    gender: names.some(n => g[n] === 'M' || g[n] === 'N'),
+    level: names.some(n => lv[n] != null),
+    pairs: pairs.length > 0,
+    inactive: names.some(n => ina.has(n))
+  };
+  let pref = {};
+  try { pref = JSON.parse(localStorage.getItem(COPY_PREF_KEY) || '{}') || {}; } catch (e) { pref = {}; }
+  const st = { gender: pref.gender !== false, level: pref.level !== false, pairs: pref.pairs !== false, inactive: !!pref.inactive };
+  const savePref = () => { try { localStorage.setItem(COPY_PREF_KEY, JSON.stringify(st)); } catch (e) {} };
+  const textNow = () => {
+    const list = names.filter(n => st.inactive || !ina.has(n));
+    return formatParticipants({ names: list, genders: g, levels: lv, pairs },
+      { gender: has.gender && st.gender, level: has.level && st.level, pairs: has.pairs && st.pairs });
+  };
+  openSheet({
+    title: 'Kopioi osallistujat',
+    render(s) {
+      const opt = (key, title, sub) => `<label class="toggle-line"><input type="checkbox" data-k="${key}" ${st[key] ? 'checked' : ''}><span class="small"><b>${title}</b>${sub ? `<br><span class="muted">${sub}</span>` : ''}</span></label>`;
+      const rows = [
+        `<label class="toggle-line" style="opacity:.75;cursor:default;"><input type="checkbox" checked disabled><span class="small"><b>Nimet</b><br><span class="muted">Aina mukana, yksi pelaaja per rivi.${has.gender || has.level || has.pairs ? ' Ilman muita valintoja kopioidaan pelkät nimet.' : ''}</span></span></label>`,
+        has.gender ? opt('gender', 'Sukupuoli', 'Nimi;M tai Nimi;N') : '',
+        has.level ? opt('level', 'Taso', has.gender ? 'Nimi;M;taso, esim. Matti;M;1250' : 'Nimi;taso, esim. Matti;7') : '',
+        has.pairs ? opt('pairs', 'Paritiedot', 'Pari per rivi: Kalle + Ville. Pelaaja voi olla useassa parissa.') : '',
+        has.inactive ? opt('inactive', 'Myös pois peleistä olevat', '') : ''
+      ].filter(Boolean).join('');
+      const txt = textNow();
+      const count = names.filter(n => st.inactive || !ina.has(n)).length;
+      s.body.innerHTML = `<div class="small muted">Valitse, mitkä tiedot kopioidaan. Liitä teksti uuden tapahtuman luonnissa Pelaajat-kenttään.${has.gender || has.pairs ? ' Muut pelimuodot kuin Parit ohittavat sukupuolet, ja parit puretaan pelaajiksi.' : ''}</div>
+        <div class="col" style="gap:8px;">${rows}</div>
+        <div class="row between"><span class="label">Esikatselu</span><span class="count-badge">${count} pelaajaa</span></div>
+        <textarea class="field copy-preview" rows="8" readonly spellcheck="false" style="font-family:ui-monospace,monospace;font-size:.9rem;">${esc(txt)}</textarea>`;
+      s.body.querySelectorAll('input[data-k]').forEach(inp => {
+        inp.onchange = () => { st[inp.dataset.k] = inp.checked; savePref(); s.refresh(); };
+      });
+      const row = el('div', 'btn-row');
+      row.appendChild(btn('Sulje', 'ghost', () => s.close()));
+      row.appendChild(btn('Kopioi', '', async () => {
+        try { await copyToClipboard(txt); showToast(`${count} pelaajaa kopioitu leikepöydälle`); s.close(); }
+        catch (e) {
+          const ta = s.body.querySelector('.copy-preview');
+          if (ta) { ta.focus(); ta.select(); }
+          notify('Kopiointi ei onnistunut. Teksti on valittuna: kopioi se itse.');
+        }
+      }, 'copy'));
+      s.foot.appendChild(row);
+    }
+  });
+}
+// Pelaajat-näkymän Kopioi-painike (ikoni otsikkorivillä), sama kaikissa pelimuodoissa
+function copyPlayersButton(getOpts) {
+  const b = el('button', 'icon-btn', icon('copy'));
+  b.type = 'button';
+  b.onclick = () => openCopyPlayersSheet(getOpts());
+  b.title = 'Kopioi osallistujat leikepöydälle';
+  b.setAttribute('aria-label', b.title);
+  return b;
+}
+// Otsikkorivin oikea reuna: Kopioi-painike ja tilamerkki rinnakkain
+function appendCopyToInfo(info, getOpts) {
+  const right = info.lastElementChild;
+  const wrap = el('div', 'row');
+  wrap.style.gap = '6px'; wrap.style.flex = '0 0 auto';
+  wrap.appendChild(copyPlayersButton(getOpts));
+  if (right && right.tagName === 'SPAN') wrap.appendChild(right);
+  info.appendChild(wrap);
+}
 // Hakukenttä Pelaajat-näkymään (yli 20 pelaajaa): korostaa osuvat nimet (.pchip[data-name]) ja himmentää muut.
 // state = { q } säilyy uudelleenpiirrossa.
 const PM_SEARCH_MIN = 20;
