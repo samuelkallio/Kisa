@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.23.0
+  Versio: 5.24.0
+  v5.24.0: Parit, Pelaajat-näkymä: miehet ja naiset kahdessa sarakkeessa, järjestys parimäärä ja taso laskevasti (peli.html).
   v5.23.0: Parit: Ehdota parit säilyttää käsin tehdyt parit ja täydentää loput tasojen mukaan (2–3 paria/pelaaja), peli.html.
   v5.22.0: Parit-luonnissa oma vaihe sukupuolille: napauta M tai N jokaiselle, nimilistaan ei tarvita ;M / ;N
            (merkintä toimii yhä ja esitäyttää valinnan). Loput M / Loput N täyttää puuttuvat kerralla.
@@ -199,7 +200,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.23.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.24.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -369,12 +370,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.23.0"></script>
+  <script src="qrcode.js?v=5.24.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.23.0"></script>
-  <script src="americano.js?v=5.23.0"></script>
-  <script src="kisa-ui.js?v=5.23.0"></script>
+  <script src="kisa-core.js?v=5.24.0"></script>
+  <script src="americano.js?v=5.24.0"></script>
+  <script src="kisa-ui.js?v=5.24.0"></script>
 
   <script type="module">
     // ============================================================
@@ -382,7 +383,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.23.0';
+    const APP_VERSION = '5.24.0';
 
 
 

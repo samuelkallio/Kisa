@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.23.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.24.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.24.0: Parit, Pelaajat-näkymä: pelaajalistat kahdessa sarakkeessa (miehet / naiset), ylimpänä eniten pareja,
+  sitten korkein taso.
   5.23.0: Parit: Ehdota parit säilyttää käsin tehdyt parit ja lisää uusia pareja tasojen mukaan, tavoite 2–3 paria
   jokaiselle (enintään 3). Saman sarjan parit -tilassa yksinäinen sarja saa toisen parin. Uudet parit merkitty.
   5.22.0: ei muutoksia tällä sivulla: Parit-luonnissa oma sukupuolivaihe (index.html).
@@ -70,7 +72,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.23.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.24.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -126,6 +128,12 @@
     .px-pair.sel { box-shadow: 0 0 0 2px var(--primary); }
     .px-pair.new { box-shadow: inset 3px 0 0 var(--primary); }
     .px-new { color: var(--primary); font-weight: 700; }
+    .pm-gcols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
+    .pm-gcol { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .pm-gcol-h { font-weight: 700; padding: 0 2px; }
+    .pm-gcol .pchip { width: 100%; display: flex; align-items: center; gap: 4px; }
+    .pm-gcol .pchip .lv { margin-left: 0; white-space: nowrap; }
+    .pm-gcol .pchip .lv:first-of-type { margin-left: auto; }
     .pchip .gx { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); font-size: 0.7rem; font-weight: 800; }
     .px-series h3 { margin: 4px 0 2px; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; }
     /* TV-näkymä (peli.html?event=KOODI&tv=1): runko ja sarakkeet createTVShell kisa-core.js:ssä */
@@ -155,14 +163,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.23.0"></script>
-  <script src="kisa-core.js?v=5.23.0"></script>
-  <script src="americano.js?v=5.23.0"></script>
-  <script src="kisa-ui.js?v=5.23.0"></script>
-  <script src="ranking-core.js?v=5.23.0"></script>
+  <script src="qrcode.js?v=5.24.0"></script>
+  <script src="kisa-core.js?v=5.24.0"></script>
+  <script src="americano.js?v=5.24.0"></script>
+  <script src="kisa-ui.js?v=5.24.0"></script>
+  <script src="ranking-core.js?v=5.24.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.23.0';
+    const PELI_VERSION = '5.24.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -1098,22 +1106,38 @@
 
       // Pelaajat: ilman paria, parilliset, pois peleistä
       const target = (n) => !!pmSel && n !== pmSel && !closed() && !pxPairCheck(ev, pmSel, n).error;
-      const chip = (n) => {
+      const chip = (n, noGender) => {
         const c = document.createElement('button'); c.type = 'button';
         c.className = 'pchip' + (pmSel === n ? ' sel' : '') + (target(n) ? ' target' : '') + (ina[n] ? ' off' : '');
         c.dataset.name = n;
         const pc = pairCount(n);
-        c.innerHTML = `${esc(n)}<span class="gx" title="${g[n] === 'N' ? 'Nainen' : g[n] === 'M' ? 'Mies' : 'Sukupuoli puuttuu'}">${g[n] || '?'}</span>${lvx[n] != null ? `<span class="lv" title="Taso">${esc(levelLabel(lvx[n]))}</span>` : ''}${pc > 1 ? `<span class="lv" title="Pareja">${pc} paria</span>` : ''}`;
+        c.innerHTML = `${esc(n)}${noGender ? '' : `<span class="gx" title="${g[n] === 'N' ? 'Nainen' : g[n] === 'M' ? 'Mies' : 'Sukupuoli puuttuu'}">${g[n] || '?'}</span>`}${lvx[n] != null ? `<span class="lv" title="Taso">${esc(levelLabel(lvx[n]))}</span>` : ''}${pc > 1 ? `<span class="lv" title="${pc} paria">${noGender ? `${pc} p.` : `${pc} paria`}</span>` : ''}`;
         c.onclick = () => pmTapPx(n);
         return c;
       };
+      // 5.24.0 (Samuelin pyyntö 17.12.2026): miehet ja naiset kahdessa sarakkeessa, ylimpänä eniten pareja, sitten
+      // korkein taso (tasoton viimeisenä), sitten nimi. Sarakkeessa M/N-merkkiä ei toisteta. Sukupuoleton pelaaja (vanha tapahtuma) sarakkeiden alla.
+      const lvSort = (n) => Number.isFinite(lvx[n]) ? lvx[n] : -Infinity;
+      const pmOrder = (list) => list.slice().sort((x, y) => pairCount(y) - pairCount(x) || lvSort(y) - lvSort(x) || x.localeCompare(y, 'fi'));
       const group = (label, list, cls) => {
         if (!list.length) return;
         const b = document.createElement('div'); b.className = 'pm-court' + (cls ? ' ' + cls : '');
         b.innerHTML = `<div class="pm-h"><span>${esc(label)}</span><span class="tiny muted">${list.length}</span></div>`;
-        const chips = document.createElement('div'); chips.className = 'pm-chips';
-        list.forEach(n => chips.appendChild(chip(n)));
-        b.appendChild(chips);
+        const cols = document.createElement('div'); cols.className = 'pm-gcols';
+        [['M', 'Miehet'], ['N', 'Naiset']].forEach(([gx, title]) => {
+          const L = pmOrder(list.filter(n => g[n] === gx));
+          const col = document.createElement('div'); col.className = 'pm-gcol';
+          col.innerHTML = `<div class="tiny muted pm-gcol-h">${title} ${L.length}</div>`;
+          L.forEach(n => col.appendChild(chip(n, true)));
+          cols.appendChild(col);
+        });
+        b.appendChild(cols);
+        const rest = pmOrder(list.filter(n => g[n] !== 'M' && g[n] !== 'N'));
+        if (rest.length) {
+          const chips = document.createElement('div'); chips.className = 'pm-chips';
+          rest.forEach(n => chips.appendChild(chip(n)));
+          b.appendChild(chips);
+        }
         m.appendChild(b);
       };
       group('Ilman kiinteää paria – pelaavat tilapäisparina', names.filter(n => !ina[n] && pairCount(n) === 0), 'reset');
