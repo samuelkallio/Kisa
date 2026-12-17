@@ -86,6 +86,19 @@ test('pxParseCreate: parit, sukupuoli kerran per pelaaja, virheet', () => {
   assert.match(K.pxParseCreate('A;M + B;M + C;M').error, /kaksi pelaajaa/);
 });
 
+test('pxParseCreate ilman pakollista sukupuolta + pxMergeGenders (5.22.0 sukupuolivaihe)', () => {
+  const r = K.pxParseCreate('Kalle + Ville\nKalle + Maija;N\nPekka;1250', { requireGender: false });
+  assert.equal(r.error, null);
+  assert.deepEqual(r.names, ['Kalle', 'Ville', 'Maija', 'Pekka']);
+  assert.deepEqual(r.genders, { Maija: 'N' });
+  assert.deepEqual(r.levels, { Pekka: 1250 });
+  assert.match(K.pxParseCreate('Kalle;M\nKalle;N', { requireGender: false }).error, /kahdesti eri tavalla/);
+  // Aiemmat valinnat säilyvät listassa oleville, nimilistan ;M / ;N voittaa, poistetut nimet putoavat pois
+  assert.deepEqual(K.pxMergeGenders(['Kalle', 'Ville', 'Maija'], { Kalle: 'M', Maija: 'M', Poistettu: 'N' }, { Maija: 'N' }),
+    { Kalle: 'M', Maija: 'N' });
+  assert.equal(K.pxBuildError(r.names, K.pxMergeGenders(r.names, { Kalle: 'M', Ville: 'M', Pekka: 'N' }, r.genders), r.pairs), null);
+});
+
 test('luonti: tallentaa sukupuolet ja parit, ensimmäinen kierros sarjoittain M, S, N', () => {
   const ev = build(6, 6);
   assert.equal(ev.type, 'parisarja');

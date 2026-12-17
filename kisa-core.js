@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.21.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.22.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1310,7 +1310,9 @@
     }
     // Luonnin tekstikenttä: rivi per pelaaja (Nimi;M) tai pari (Nimi;M + Nimi;N). Sukupuoli riittää kerran per pelaaja.
     // -> { names (ensimmäisen maininnan järjestyksessä), genders {nimi: 'M'|'N'}, pairs [[a, b]], levels {nimi: luku}, error }
-    function pxParseCreate(text) {
+    // 5.22.0: opts.requireGender === false -> puuttuva sukupuoli ei ole virhe (luonnissa sukupuolet valitaan omassa
+    // vaiheessaan, ;M / ;N nimilistassa vain esitäyttää valinnan).
+    function pxParseCreate(text, opts = {}) {
       const names = [], genders = {}, pairs = [], seenPair = new Set(), levels = {};
       const out = (error) => ({ names, genders, pairs, levels, error });
       const lines = String(text || '').split('\n').map(x => x.trim()).filter(Boolean);
@@ -1341,9 +1343,19 @@
           seenPair.add(key); pairs.push([a, b]);
         }
       }
-      const miss = names.find(n => !genders[n]);
+      const miss = opts.requireGender === false ? null : names.find(n => !genders[n]);
       if (miss) return out(`Anna pelaajan ${miss} sukupuoli: ${miss};M tai ${miss};N.`);
       return out(null);
+    }
+    // Luonnin sukupuolivaihe (5.22.0): esitäyttö = aiemmat valinnat (vain listassa yhä olevat) + nimilistan ;M / ;N,
+    // joka voittaa, koska se on kirjoitettu erikseen.
+    function pxMergeGenders(names, chosen, fromText) {
+      const out = {};
+      names.forEach(n => {
+        const g = (fromText && fromText[n]) || (chosen && chosen[n]);
+        if (g === 'M' || g === 'N') out[n] = g;
+      });
+      return out;
     }
     // Voiko kahdesta pelaajasta muodostaa parin: { series } tai { error }
     function pxPairCheck(ev, a, b) {

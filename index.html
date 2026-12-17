@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.21.0
-
+  Versio: 5.22.0
+  v5.22.0: Parit-luonnissa oma vaihe sukupuolille: napauta M tai N jokaiselle, nimilistaan ei tarvita ;M / ;N
+           (merkintä toimii yhä ja esitäyttää valinnan). Loput M / Loput N täyttää puuttuvat kerralla.
   v5.21.0: Sijoitus (Kaikki): kolme kärkeä lihavoituna kuten muissa muodoissa.
   v5.20.0: Sovelluksen nimi Amexi (ennen 3 Erää) kaikissa näkyvissä paikoissa; sisäiset tunnisteet, tallennetut
            tiedot ja Firebase-polut ennallaan, joten vanhat tapahtumat toimivat. icon.svg kaikkialle: favicon, PWA-ikonit
@@ -197,7 +198,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.21.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.22.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -215,6 +216,18 @@
     .steps { display: flex; gap: 6px; }
     .steps i { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-3); }
     .steps i.on { background: var(--primary); }
+    .gender-head { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
+    .gender-head .count-badge { white-space: normal; }
+    .gender-fill { display: flex; gap: 6px; }
+    .gender-fill[hidden] { display: none; }
+    .gender-fill .btn { white-space: nowrap; width: auto; }
+    .gender-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+    .gender-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 3px 3px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border, transparent); }
+    .gender-row.missing { border-color: var(--warn-border); background: var(--warn-soft); }
+    .gender-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .gender-seg { flex: 0 0 auto; }
+    .gender-seg button { min-width: 52px; min-height: 36px; font-weight: 700; }
+    .gender-seg button.on { background: var(--primary); color: var(--on-primary); }
 
     /* ===== Peli: oma erä ===== */
     .court-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
@@ -355,12 +368,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.21.0"></script>
+  <script src="qrcode.js?v=5.22.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.21.0"></script>
-  <script src="americano.js?v=5.21.0"></script>
-  <script src="kisa-ui.js?v=5.21.0"></script>
+  <script src="kisa-core.js?v=5.22.0"></script>
+  <script src="americano.js?v=5.22.0"></script>
+  <script src="kisa-ui.js?v=5.22.0"></script>
 
   <script type="module">
     // ============================================================
@@ -368,7 +381,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.21.0';
+    const APP_VERSION = '5.22.0';
 
 
 
@@ -963,7 +976,7 @@
     function createHint(type) {
       if (type === 'americano') return 'Yksi nimi per rivi, 4–15 pelaajaa. Jokainen pelaa kaikkien kanssa valmiin aikataulun mukaan, aloitusjärjestys arvotaan (tasoja ei käytetä). Yli 15 pelaajalla voit valita 3-erää- tai Mexi-muodon.';
       if (type === 'mexicano') return 'Yksi nimi per rivi, vähintään 4 pelaajaa (4 per kenttä, ylimääräiset vuorotellen tauolla). Kentät ja parit muodostetaan sijoituksen mukaan. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee ensimmäisen kierroksen.';
-      if (type === 'parisarja') return 'Pari per rivi (Kalle;M + Ville;M) tai yksittäinen pelaaja (Pekka;M). Kaikkia pareja ei tarvitse kirjoittaa nyt: ensimmäinen kierros alkaa vasta, kun olet tarkistanut ja muodostanut parit Pelaajat-näkymässä ja painanut Aloita. Sukupuoli M tai N riittää kerran per pelaaja. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Tauot kiertävät pelaaja kerrallaan, ja tauon ajan parin toinen pelaa tilapäisparina. Myös pelaajat ilman paria pelaavat tilapäispareina. Voit antaa vain pelaajat tasoineen (Pekka;M;1250, esim. rankingin kopioimasta listasta), jolloin Pelaajat-näkymä ehdottaa jokaiselle tasaiset parit: saman sukupuolen pari ja sekapari.';
+      if (type === 'parisarja') return 'Pari per rivi (Kalle + Ville) tai yksittäinen pelaaja (Pekka). Sukupuolet valitset seuraavassa vaiheessa napauttamalla M tai N (voit myös kirjoittaa Kalle;M, jolloin valinta on valmiina). Kaikkia pareja ei tarvitse kirjoittaa nyt: ensimmäinen kierros alkaa vasta, kun olet tarkistanut ja muodostanut parit Pelaajat-näkymässä ja painanut Aloita. Sama pelaaja voi olla useassa parissa (esim. Kalle + Ville ja Kalle + Maija). Sarja tulee parista: miehet, seka tai naiset. Tauot kiertävät pelaaja kerrallaan, ja tauon ajan parin toinen pelaa tilapäisparina. Myös pelaajat ilman paria pelaavat tilapäispareina. Voit antaa vain pelaajat tasoineen (Pekka;1250 tai Pekka;M;1250, esim. rankingin kopioimasta listasta), jolloin Pelaajat-näkymä ehdottaa jokaiselle tasaiset parit: saman sukupuolen pari ja sekapari.';
       if (type === 'kunkku') return 'Yksi nimi per rivi, vähintään 8 pelaajaa (4 per kenttä, vähintään 2 kenttää). Voittajat nousevat kentän ylöspäin. Aloitustaso puolipisteellä (esim. Matti;7) ratkaisee lähtökentät.';
       return 'Yksi nimi per rivi. Aloitustason voi antaa puolipisteellä nimen jälkeen (esim. Matti;7), jolloin kentät muodostetaan tasojen mukaan, suurin ylimmälle kentälle. Sallitut määrät: 4, 5, 8, 9, 10 tai vähintään 12.';
     }
@@ -1074,18 +1087,18 @@
       const px = cs.type === 'parisarja';
       if (cs.step === 1) {
         v.innerHTML = `
-          <div class="steps"><i class="on"></i><i></i></div>
+          <div class="steps"><i class="on"></i><i></i>${px ? '<i></i>' : ''}</div>
           <div class="seg wrap" id="cType" role="radiogroup" aria-label="Pelimuoto">${EVENT_TYPES.map(t => `<button type="button" role="radio" data-type="${t}" class="${cs.type === t ? 'on' : ''}" aria-checked="${cs.type === t}">${esc(EVENT_TYPE_LABELS[t])}</button>`).join('')}</div>
           <input id="cName" class="field" type="text" maxlength="60" placeholder="Tapahtuman nimi (esim. ${esc(EVENT_TYPE_LABELS[cs.type])} ${esc(new Date().toLocaleDateString('fi-FI'))})" value="${esc(cs.name)}" style="flex:0 0 auto;">
           <div class="row between names-head" id="cNamesHead" style="flex:0 0 auto;"><span class="row" style="gap:4px;"><span class="label">${px ? 'Parit ja pelaajat' : 'Pelaajat'}</span><button id="cInfo" class="icon-btn sm" type="button" aria-label="Ohje pelaajien syöttöön">${icon('info')}</button></span><span id="cCount" class="count-badge">0</span></div>
-          <textarea id="cNames" class="field grow names-area" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${px ? 'Kalle;M + Ville;M&#10;Pekka;M + Jussi;M&#10;Maija;N + Tiina;N&#10;Anna;N + Liisa;N&#10;Kalle + Maija&#10;Pekka + Anna&#10;Ville + Tiina&#10;Jussi + Liisa' : 'Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3'}">${esc(cs.names)}</textarea>
+          <textarea id="cNames" class="field grow names-area" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${px ? 'Kalle + Ville&#10;Pekka + Jussi&#10;Maija + Tiina&#10;Anna + Liisa&#10;Kalle + Maija&#10;Pekka + Anna&#10;Ville + Tiina&#10;Jussi + Liisa' : 'Matti;8&#10;Pekka;7&#10;Juha;7&#10;Mikko;6&#10;Kimmo;5&#10;Sari;5&#10;Tomi;4&#10;Eero;3'}">${esc(cs.names)}</textarea>
           <p id="cErr" class="hint err create-err"></p>
           <div class="btn-row" style="flex:0 0 auto;"><button id="cCancel" class="btn ghost" type="button">Peruuta</button><button id="cNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
         const upd = () => {
           const b = $('cCount');
           if (px) {
-            const r = pxParseCreate($('cNames').value);
-            const ok = !r.error && !pxBuildError(r.names, r.genders, r.pairs);
+            const r = pxParseCreate($('cNames').value, { requireGender: false });
+            const ok = !r.error && r.names.length >= 4;
             b.textContent = `${r.names.length} pelaajaa · ${r.pairs.length} paria`;
             b.className = 'count-badge' + (r.names.length === 0 ? '' : (ok ? ' ok' : ' bad'));
             return;
@@ -1097,7 +1110,7 @@
         };
         $('cNames').addEventListener('input', () => { cs.names = $('cNames').value; $('cErr').textContent = ''; upd(); });
         $('cInfo').onclick = () => openSheet({ title: px ? 'Parien ja pelaajien syöttö' : 'Pelaajien syöttö', render(s) {
-          s.body.innerHTML = `<p class="info-text"><b>${px ? 'Muoto: Nimi;M tai Nimi;N;taso, pari muodossa Kalle;M + Ville;M.' : 'Vahvin ylimpänä tai Nimi;taso.'}</b></p><p class="info-text">${esc(createHint(cs.type))}</p>`;
+          s.body.innerHTML = `<p class="info-text"><b>${px ? 'Muoto: pari muodossa Kalle + Ville tai yksittäinen pelaaja. Sukupuolet seuraavassa vaiheessa.' : 'Vahvin ylimpänä tai Nimi;taso.'}</b></p><p class="info-text">${esc(createHint(cs.type))}</p>`;
         } });
         // Mobiilissa näppäimistö pienentää näkymää: pidetään otsikkorivi ja nimikenttä näkyvissä, kenttä vierii itse.
         const keepNamesVisible = () => { if (document.activeElement === $('cNames')) $('cNamesHead').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
@@ -1113,10 +1126,11 @@
         $('cNext').onclick = () => {
           if (px) {
             const err = $('cErr');
-            const r = pxParseCreate($('cNames').value);
-            const e = r.error || (r.names.length < 4 ? 'Anna vähintään 4 pelaajaa.' : pxBuildError(r.names, r.genders, r.pairs));
+            const r = pxParseCreate($('cNames').value, { requireGender: false });
+            const e = r.error || (r.names.length < 4 ? 'Anna vähintään 4 pelaajaa.' : null);
             if (e) { err.textContent = e; err.className = 'hint err'; return; }
             if (cs.self && !r.names.includes(cs.self)) cs.self = null;
+            cs.genders = pxMergeGenders(r.names, cs.genders, r.genders);
             cs.step = 2; renderCreate();
             return;
           }
@@ -1133,12 +1147,15 @@
           if (cs.type === 'americano' && names.length > MX_AMERICANO_MAX) { chooseOverAmericano(cs, names.length); return; }
           cs.step = 2; renderCreate();
         };
+      } else if (px && cs.step === 2) {
+        renderCreateGenders(v, cs);
       } else {
-        const pxr = px ? pxParseCreate(cs.names) : null;
+        const pxr = px ? pxParseCreate(cs.names, { requireGender: false }) : null;
+        if (px) pxr.genders = cs.genders || {};
         const pe = px ? { names: pxr.names, levels: pxr.levels, entries: pxr.names.map(n => ({ name: n })) } : parseCreateEntries(cs.names);
         const names = pe.names;
         v.innerHTML = `
-          <div class="steps"><i class="on"></i><i class="on"></i></div>
+          <div class="steps"><i class="on"></i><i class="on"></i>${px ? '<i class="on"></i>' : ''}</div>
           <div style="flex:0 0 auto;"><h2>Kuka olet?</h2><div class="muted small">Valitse oma nimesi, niin näet oman pelisi. Voit myös vain järjestää.</div></div>
           <div class="grow scroll-y"><div class="name-grid" id="cSelf"></div></div>
           ${cs.type === 'kisa' ? `<label class="toggle-line" style="flex:0 0 auto;"><input type="checkbox" id="cSeed" ${cs.seed ? 'checked' : ''}><span class="small"><b>Käytä kenttäjakoa aloitustasona</b><br><span class="muted">Ylempien kenttien pelaajat aloittavat korkeammalta. Saman kentän pelaajat aloittavat samalta tasolta, ja tulokset ratkaisevat järjestyksen.</span></span></label>` : mxCreateSettingsHtml(cs, names.length)}
@@ -1163,7 +1180,7 @@
         $('cDevice').onchange = () => { cs.device = $('cDevice').checked; };
         if (cs.type === 'kisa') $('cSeed').onchange = () => { cs.seed = $('cSeed').checked; };
         else bindMxCreateSettings(cs, names.length);
-        $('cBack').onclick = () => { cs.step = 1; renderCreate(); };
+        $('cBack').onclick = () => { cs.step = px ? 2 : 1; renderCreate(); };
         $('cCreate').onclick = async () => {
           if (cs.self === null) { $('cErr2').textContent = 'Valitse nimesi tai "En pelaa itse".'; return; }
           const name = cs.name.trim() || (EVENT_TYPE_LABELS[cs.type] + ' ' + new Date().toLocaleDateString('fi-FI'));
@@ -1179,6 +1196,50 @@
           } catch (e) { backend.useDevice(false); hideLoading(); $('cErr2').textContent = 'Virhe: ' + e.message; }
         };
       }
+    }
+
+    // Parit, vaihe 2 (5.22.0, Samuelin pyyntö 17.12.2026): sukupuoli napauttamalla M tai N, ei ;M / ;N -merkintöjä.
+    function renderCreateGenders(v, cs) {
+      const r = pxParseCreate(cs.names, { requireGender: false });
+      const names = r.names, g = cs.genders = pxMergeGenders(names, cs.genders, null);
+      v.innerHTML = `
+        <div class="steps"><i class="on"></i><i class="on"></i><i></i></div>
+        <div style="flex:0 0 auto;"><h2>Sukupuolet</h2><div class="muted small">Napauta jokaiselle M (mies) tai N (nainen). Sukupuoli ratkaisee parin sarjan: miehet, seka tai naiset.</div></div>
+        <div class="gender-head"><span id="cgSum" class="count-badge"></span><span id="cgFill" class="gender-fill"><button id="cgAllM" class="btn sm ghost" type="button">Loput M</button><button id="cgAllN" class="btn sm ghost" type="button">Loput N</button></span></div>
+        <div class="grow scroll-y"><div class="gender-list" id="cgList"></div></div>
+        <p id="cgErr" class="hint err create-err"></p>
+        <div class="btn-row" style="flex:0 0 auto;"><button id="cgBack" class="btn ghost" type="button">${icon('left')}<span>Takaisin</span></button><button id="cgNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
+      const list = $('cgList');
+      const sum = () => {
+        const m = names.filter(n => g[n] === 'M').length, w = names.filter(n => g[n] === 'N').length, miss = names.length - m - w;
+        const ser = { M: 0, S: 0, N: 0 };
+        r.pairs.forEach(([a, b]) => { if (g[a] && g[b]) ser[pxSeriesOf(g[a], g[b])]++; });
+        const b = $('cgSum');
+        b.textContent = `${m} M · ${w} N` + (miss ? ` · ${miss} puuttuu` : (r.pairs.length ? ` · parit ${PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr].toLowerCase()} ${ser[sr]}`).join(', ')}` : ''));
+        b.className = 'count-badge' + (miss ? '' : (pxBuildError(names, g, r.pairs) ? ' bad' : ' ok'));
+        $('cgFill').hidden = !miss;
+      };
+      const draw = () => {
+        list.innerHTML = '';
+        names.forEach(n => {
+          const row = el('div', 'gender-row' + (g[n] ? '' : ' missing'));
+          row.innerHTML = `<span class="gender-name">${esc(n)}</span><div class="seg gender-seg" role="radiogroup" aria-label="${esc(n)}: sukupuoli"><button type="button" role="radio" data-v="M" class="${g[n] === 'M' ? 'on' : ''}" aria-checked="${g[n] === 'M'}">M</button><button type="button" role="radio" data-v="N" class="${g[n] === 'N' ? 'on' : ''}" aria-checked="${g[n] === 'N'}">N</button></div>`;
+          row.querySelectorAll('button').forEach(b => { b.onclick = () => { g[n] = b.dataset.v; $('cgErr').textContent = ''; draw(); }; });
+          list.appendChild(row);
+        });
+        sum();
+      };
+      const fill = (val) => { names.forEach(n => { if (!g[n]) g[n] = val; }); $('cgErr').textContent = ''; draw(); };
+      $('cgAllM').onclick = () => fill('M');
+      $('cgAllN').onclick = () => fill('N');
+      draw();
+      $('cgBack').onclick = () => { cs.step = 1; renderCreate(); };
+      $('cgNext').onclick = () => {
+        const miss = names.filter(n => !g[n]);
+        const e = miss.length ? `Valitse sukupuoli: ${miss.slice(0, 3).join(', ')}${miss.length > 3 ? ` ja ${miss.length - 3} muuta` : ''}.` : pxBuildError(names, g, r.pairs);
+        if (e) { $('cgErr').textContent = e; $('cgErr').className = 'hint err'; return; }
+        cs.step = 3; renderCreate();
+      };
     }
 
     async function createAndEnter(name, names, selfName, opts = {}) {
