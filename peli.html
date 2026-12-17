@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.22.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.23.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.23.0: Parit: Ehdota parit säilyttää käsin tehdyt parit ja lisää uusia pareja tasojen mukaan, tavoite 2–3 paria
+  jokaiselle (enintään 3). Saman sarjan parit -tilassa yksinäinen sarja saa toisen parin. Uudet parit merkitty.
   5.22.0: ei muutoksia tällä sivulla: Parit-luonnissa oma sukupuolivaihe (index.html).
   5.21.0: erillinen 1.–3.-lista (Lopputulokset / Tilanne nyt) poistettu Ameri-, Mexi- ja King-sijoituksesta; kolme kärkeä
   lihavoituna taulukossa kuten Parit-muodossa. Kingissä jää Kingit-rivi.
@@ -68,7 +70,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.22.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.23.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -122,6 +124,8 @@
     .px-pair b { font-weight: 750; overflow-wrap: anywhere; }
     .px-pair.off { opacity: .55; }
     .px-pair.sel { box-shadow: 0 0 0 2px var(--primary); }
+    .px-pair.new { box-shadow: inset 3px 0 0 var(--primary); }
+    .px-new { color: var(--primary); font-weight: 700; }
     .pchip .gx { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--surface-3); color: var(--text-muted); font-size: 0.7rem; font-weight: 800; }
     .px-series h3 { margin: 4px 0 2px; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; }
     /* TV-näkymä (peli.html?event=KOODI&tv=1): runko ja sarakkeet createTVShell kisa-core.js:ssä */
@@ -151,14 +155,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.22.0"></script>
-  <script src="kisa-core.js?v=5.22.0"></script>
-  <script src="americano.js?v=5.22.0"></script>
-  <script src="kisa-ui.js?v=5.22.0"></script>
-  <script src="ranking-core.js?v=5.22.0"></script>
+  <script src="qrcode.js?v=5.23.0"></script>
+  <script src="kisa-core.js?v=5.23.0"></script>
+  <script src="americano.js?v=5.23.0"></script>
+  <script src="kisa-ui.js?v=5.23.0"></script>
+  <script src="ranking-core.js?v=5.23.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.22.0';
+    const PELI_VERSION = '5.23.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -520,7 +524,7 @@
     }
     function startCard(withPlayersLink) {
       const card = document.createElement('div'); card.className = 'card col start-card';
-      card.innerHTML = `<h2>Peli ei ole vielä alkanut</h2><div class="small muted">Muodosta ja tarkista parit: valitse pelaaja ja napauta toista. Ensimmäinen kierros arvotaan, kun painat Aloita.</div>${startSummaryHtml()}`;
+      card.innerHTML = `<h2>Peli ei ole vielä alkanut</h2><div class="small muted">Tee haluamasi parit ensin käsin: valitse pelaaja ja napauta toista. Ehdota parit säilyttää ne ja täydentää loput tasojen mukaan (jokaiselle 2–3 paria). Ensimmäinen kierros arvotaan, kun painat Aloita.</div>${startSummaryHtml()}`;
       const row = document.createElement('div'); row.className = 'btn-row wrap';
       if (withPlayersLink) row.appendChild(btn('Muodosta parit', 'ghost', () => switchTab('players'), 'users'));
       if (!closed()) row.appendChild(btn('Ehdota parit', pxPairs(ev).length ? 'ghost' : '', () => openSuggestSheet(), 'users'));
@@ -530,10 +534,11 @@
       card.appendChild(row);
       return card;
     }
-    // Pariehdotus (5.15.0): jokaiselle saman sukupuolen pari ja sekapari, tasojen mukaan tasaiset (pxSuggestUpdate).
+    // Pariehdotus (5.15.0; 5.23.0 täydentävä): käsin tehdyt parit säilyvät, ehdotus lisää pareja tasojen mukaan niin,
+    // että jokaisella on 2–3 paria (saman sukupuolen pari ja sekapari, pxSuggestUpdate).
     // Tasot haetaan pääkäyttäjän rankingista (superuser/rankingId) nimimerkin mukaan (RankingCore.rkLevelsForNames);
-    // jos nimimerkkiä ei löydy, järjestäjä antaa aloitustason (tai ottaa jo annetun). Käytä ehdotusta korvaa nykyiset
-    // parit ja tallentaa tasot aloitustasoiksi; sen jälkeen pareja voi muokata Pelaajat-näkymässä.
+    // jos nimimerkkiä ei löydy, järjestäjä antaa aloitustason (tai ottaa jo annetun). Lisää parit tallentaa uudet parit
+    // nykyisten rinnalle ja tasot aloitustasoiksi; sen jälkeen pareja voi muokata Pelaajat-näkymässä.
     async function loadRankingLevels(names) {
       try {
         const rid = await withTimeout(withAuthRetry(() => backend.get('superuser/rankingId')), 8000);
@@ -586,32 +591,36 @@
           }
           const res = pxSuggestUpdate(ev, seed, st.levels);
           if (res.error) { sh.insertAdjacentHTML('beforeend', `<p class="small">${esc(res.error)}</p>`); sh.appendChild(btn('Sulje', 'ghost', close)); return; }
-          const cnt = {}; res.pairs.forEach(p => { [p.a, p.b].forEach(n => { cnt[n] = (cnt[n] || 0) + 1; }); });
-          const extra = Object.keys(cnt).filter(n => cnt[n] > 2);
-          const old = pxPairs(ev).length;
           const srcOf = (n) => st.source[n] === 'ranking' ? '' : st.source[n] === 'typed' || st.source[n] === 'event' ? '*' : '?';
-          sh.insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0;">${res.hasLevels
-            ? `${rkNote} Jokaisella on saman sukupuolen pari ja sekapari. Vahvin pelaaja on parina heikoimman kanssa, jotta parien tasojen summat ovat mahdollisimman lähellä toisiaan. * = järjestäjän antama taso${res.missing.length ? `, ? = ei tasoa (muiden keskiarvo): ${res.missing.map(esc).join(', ')}` : ''}.`
-            : `${rkNote} Pelaajilla ei ole tasoja, joten parit on arvottu.`}${
-            extra.length ? ` Miehiä ja naisia on eri määrä tai pariton määrä, joten osalla on useampi pari: ${extra.map(n => `${esc(n)} ${cnt[n]}`).join(', ')}.` : ''}${
-            old ? ` <b>Ehdotus korvaa nykyiset ${old} paria.</b>` : ''}</p>`);
+          const nNew = res.pairs.length, nKept = res.kept.length;
+          const three = Object.keys(res.counts).filter(n => res.counts[n] > 2);
+          sh.insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:0;">${rkNote} ${nKept
+            ? `<b>Käsin tehdyt ${nKept} paria säilyvät.</b> Ehdotus lisää ${nNew ? `<b>${nNew} uutta paria</b>` : 'ei uusia pareja'}, jotta jokaisella on 2–3 paria.`
+            : `Jokaiselle 2–3 paria: saman sukupuolen pari ja sekapari.`} ${res.hasLevels
+            ? `Uusissa pareissa vahvin on parina heikoimman kanssa, jotta parien tasojen summat ovat lähellä toisiaan. * = järjestäjän antama taso${res.missing.length ? `, ? = ei tasoa (muiden keskiarvo): ${res.missing.map(esc).join(', ')}` : ''}.`
+            : 'Pelaajilla ei ole tasoja, joten uudet parit on arvottu.'}${
+            three.length ? ` Kolme paria: ${three.map(esc).join(', ')}.` : ''}${
+            res.short.length ? ` <b>Alle 2 paria jää:</b> ${res.short.map(n => `${esc(n)} ${res.counts[n]}`).join(', ')}.` : ''}</p>`);
+          const all = res.kept.map(p => Object.assign({ kept: true }, p)).concat(res.pairs);
           PX_SERIES.forEach(sr => {
-            const list = res.pairs.filter(p => p.series === sr);
+            const list = all.filter(p => p.series === sr);
             if (!list.length) return;
             const sums = list.map(p => p.sum);
             const lv = (n) => esc(levelLabel(res.levels[n])) + srcOf(n);
+            const nn = list.filter(p => !p.kept).length;
             const box = document.createElement('div'); box.className = 'pm-court';
-            box.innerHTML = `<div class="pm-h"><span>${sxTag(sr)}</span><span class="tiny muted">${list.length} paria${res.hasLevels ? ` · summat ${esc(levelLabel(Math.min(...sums)))}–${esc(levelLabel(Math.max(...sums)))}` : ''}</span></div>`
-              + `<div class="px-pairs">${list.map(p => `<div class="px-pair"><b>${esc(pxPairLabel(p))}</b>${res.hasLevels ? `<span class="tiny muted">${lv(p.a)} + ${lv(p.b)} = ${esc(levelLabel(p.sum))}</span>` : ''}</div>`).join('')}</div>`;
+            box.innerHTML = `<div class="pm-h"><span>${sxTag(sr)}</span><span class="tiny muted">${list.length} paria${nKept ? ` (uusia ${nn})` : ''}${res.hasLevels ? ` · summat ${esc(levelLabel(Math.min(...sums)))}–${esc(levelLabel(Math.max(...sums)))}` : ''}</span></div>`
+              + `<div class="px-pairs">${list.map(p => `<div class="px-pair${p.kept ? ' kept' : nKept ? ' new' : ''}"><span><b>${esc(pxPairLabel(p))}</b>${p.kept ? ' <span class="tiny muted">käsin</span>' : nKept ? ' <span class="tiny px-new">uusi</span>' : ''}</span>${res.hasLevels ? `<span class="tiny muted">${lv(p.a)} + ${lv(p.b)} = ${esc(levelLabel(p.sum))}</span>` : ''}</div>`).join('')}</div>`;
             sh.appendChild(box);
           });
           const row = document.createElement('div'); row.className = 'btn-row wrap';
           row.appendChild(btn('Peruuta', 'ghost', close));
           if (Object.keys(typed).length || (rk && rk.missing && rk.missing.length)) row.appendChild(btn('Muuta tasoja', 'ghost', () => { step = 'ask'; draw(); }, 'edit'));
           if (!res.hasLevels) row.appendChild(btn('Arvo uudelleen', 'ghost', () => { seed = Math.random; draw(); }));
-          row.appendChild(btn('Käytä ehdotusta', '', async () => {
+          if (!nNew) { row.appendChild(btn('Sulje', '', close)); sh.appendChild(row); return; }
+          row.appendChild(btn(nKept ? `Lisää ${nNew} paria` : 'Käytä ehdotusta', '', async () => {
             if (!pxNotStarted(ev)) { showToast('Peli on jo alkanut.', 'error'); return; }
-            if (await write(() => backend.update('events/' + CODE, res.update), `${res.pairs.length} paria muodostettu. Voit muokata pareja ennen aloitusta.`)) close();
+            if (await write(() => backend.update('events/' + CODE, res.update), `${nNew} paria lisätty.`)) close();
           }, 'check'));
           sh.appendChild(row);
         };

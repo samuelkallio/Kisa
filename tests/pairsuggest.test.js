@@ -36,18 +36,19 @@ test('tasainen määrä: jokaisella yksi saman sukupuolen pari ja yksi sekapari,
   assert.equal(new Set(res.pairs.map(p => [p.a, p.b].sort().join())).size, res.pairs.length);
 });
 
-test('pariton ja eri määrä: kaikilla vähintään yksi kumpaakin, ylimääräiset tasaisesti', () => {
-  for (const [m, w] of [[7, 5], [5, 5], [9, 3], [4, 6], [5, 7]]) {
+test('pariton ja eri määrä: jokaisella 2–3 paria, kaikilla mahdollisuuksien mukaan kumpaakin tyyppiä', () => {
+  for (const [m, w] of [[7, 5], [5, 5], [9, 3], [4, 6], [5, 7], [1, 7], [8, 0]]) {
     const { names, g, L } = players(m, w);
     const res = K.pxSuggestPairs(names, g, L, rng(2));
     const c = kinds(res, names);
-    names.forEach(n => { assert.ok(c[n].same >= 1, `${m}+${w} ${n} same`); assert.ok(c[n].mixed >= 1, `${m}+${w} ${n} mixed`); });
-    // sekapareja yhtä monta kuin enemmistössä, vähemmistön sekaparien määrät eroavat enintään yhdellä
-    assert.equal(res.pairs.filter(p => p.series === 'S').length, Math.max(m, w));
-    const minority = names.filter(n => g[n] === (m >= w ? 'N' : 'M')).map(n => c[n].mixed);
-    assert.ok(Math.max(...minority) - Math.min(...minority) <= 1, `${m}+${w}`);
-    // saman sukupuolen pareja ceil(n/2) per sukupuoli, vain yksi pelaaja kahdessa
-    [['M', m], ['N', w]].forEach(([sr, n]) => assert.equal(res.pairs.filter(p => p.series === sr).length, Math.ceil(n / 2)));
+    names.forEach(n => {
+      const t = c[n].same + c[n].mixed;
+      assert.ok(t >= 2 && t <= 3, `${m}+${w} ${n} ${t}`);
+      // sekapari kaikille, kun vähemmistö riittää (enintään 3 paria / pelaaja); muuten vähemmistö täyttyy
+      if (m && w && Math.max(m, w) <= 2 * Math.min(m, w)) assert.ok(c[n].mixed >= 1, `${m}+${w} ${n} mixed`);
+      if ((g[n] === 'M' ? m : w) >= 2 && Math.max(m, w) <= 2 * Math.min(m, w)) assert.ok(c[n].same >= 1, `${m}+${w} ${n} same`);
+    });
+    assert.deepEqual(plain(res.short), []);
     assert.equal(new Set(res.pairs.map(p => [p.a, p.b].sort().join())).size, res.pairs.length);
   }
 });
@@ -66,10 +67,11 @@ test('ilman tasoja parit arvotaan, tasoton saa muiden keskiarvon, yksi sukupuoli
   const c = players(5, 0);
   const r4 = K.pxSuggestPairs(c.names, c.g, c.L, rng(5));
   assert.ok(r4.pairs.every(p => p.series === 'M'));
-  assert.equal(r4.pairs.length, 3);
+  assert.equal(r4.pairs.length, 5);
+  Object.values(r4.counts).forEach(n => assert.equal(n, 2));
 });
 
-test('luonti: Nimi;M;taso ja Nimi;taso;M, taso tallentuu, ehdotus korvaa parit ennen aloitusta', () => {
+test('luonti: Nimi;M;taso ja Nimi;taso;M, taso tallentuu, ehdotus täydentää parit ennen aloitusta', () => {
   assert.deepEqual(plain(K.pxParseEntry('Kalle;M;1250')), { name: 'Kalle', gender: 'M', level: 1250, error: null });
   assert.deepEqual(plain(K.pxParseEntry('Maija;7,5;n')), { name: 'Maija', gender: 'N', level: 7.5, error: null });
   assert.equal(K.pxParseEntry('Kalle;M;x').error.includes('sukupuoli'), true);
@@ -83,10 +85,14 @@ test('luonti: Nimi;M;taso ja Nimi;taso;M, taso tallentuu, ehdotus korvaa parit e
   assert.equal(K.pxPairs(ev).length, 2);
   const u = K.pxSuggestUpdate(ev, rng(6));
   assert.ok(!u.error);
-  assert.equal(Object.keys(u.update.pairs).length, 8);
+  assert.equal(u.kept.length, 2);
+  const before = plain(ev.pairs);
   Object.assign(ev, u.update);
-  assert.equal(K.pxPairs(ev).length, 8);
-  assert.ok(K.pxFindPair(ev, 'Kalle', 'Ville') && K.pxFindPair(ev, 'Pekka', 'Jussi') && K.pxFindPair(ev, 'Kalle', 'Liisa') && K.pxFindPair(ev, 'Maija', 'Liisa'));
+  // käsin tehdyt parit säilyvät samoilla tunnuksilla, uudet saavat seuraavat tunnukset
+  Object.keys(before).forEach(k => assert.deepEqual(plain(ev.pairs[k]), before[k]));
+  assert.equal(K.pxPairs(ev).length, 2 + u.pairs.length);
+  assert.ok(K.pxFindPair(ev, 'Kalle', 'Ville') && K.pxFindPair(ev, 'Kalle', 'Maija'));
+  r.names.forEach(n => { const k = K.pxPairs(ev).filter(p => p.a === n || p.b === n).length; assert.ok(k >= 2 && k <= 3, n + ' ' + k); });
   // taso ei vaikuta parisarjan luokitukseen
   assert.equal(K.seedPriorOf(ev), null);
   const res = K.mxNextRound(ev, { rng: rng(7) });
@@ -130,4 +136,41 @@ test('tasot: ranking nimimerkin mukaan, muuten tapahtuman taso, muuten puuttuu; 
   const u = K.pxSuggestUpdate(ev, rng(1), { Kalle: 1250, Ville: 1180, Maija: 1000 });
   assert.deepEqual(plain(K.decodeMap(u.update.startLevels)), { Ville: 1180, Kalle: 1250, Maija: 1000 });
   assert.equal(K.pxSuggestUpdate(ev, rng(1)).update.startLevels, undefined);
+});
+
+test('täydentävä ehdotus (5.23.0): käsin tehdyt parit säilyvät, vain puuttuvat lisätään, enintään 3 paria', () => {
+  const { names, g, L } = players(6, 6);
+  const existing = [{ a: 'M0', b: 'M1' }, { a: 'M0', b: 'N0' }, { a: 'M0', b: 'N1' }, { a: 'N2', b: 'N3' }];
+  const res = K.pxSuggestPairs(names, g, L, rng(8), { existing });
+  assert.equal(res.kept.length, 4);
+  // M0:lla on jo 3 paria: ei uusia
+  assert.ok(!res.pairs.some(p => p.a === 'M0' || p.b === 'M0'));
+  const all = res.kept.concat(res.pairs);
+  assert.equal(new Set(all.map(p => [p.a, p.b].sort().join())).size, all.length);
+  names.forEach(n => { const k = res.counts[n]; assert.ok(k >= 2 && k <= 3, n + ' ' + k); });
+  // jokaisella saman sukupuolen pari ja sekapari
+  const c = kinds({ pairs: all }, names);
+  names.forEach(n => { assert.ok(c[n].same >= 1 && c[n].mixed >= 1, n); });
+  // kaikilla jo 2 paria -> ei uusia
+  const full = K.pxSuggestPairs(names, g, L, rng(8), { existing: all });
+  assert.equal(full.pairs.length, 0);
+});
+
+test('täydentävä ehdotus: Saman sarjan parit -tilassa yksinäinen sarja saa toisen parin', () => {
+  const { names, g, L } = players(6, 6);
+  // kaikilla jo sekapari, naisilla yksi naispari: täydennys antaa saman sukupuolen parit
+  const existing = [0, 1, 2, 3, 4, 5].map(i => ({ a: 'M' + i, b: 'N' + i }));
+  const r1 = K.pxSuggestPairs(names, g, L, rng(9), { existing, cross: false });
+  assert.equal(r1.pairs.filter(p => p.series === 'M').length, 3);
+  assert.equal(r1.pairs.filter(p => p.series === 'N').length, 3);
+  // 4 + 4, kaikilla jo kaksi saman sukupuolen paria ja vain yksi sekapari: Saman sarjan tilassa sekapari ei saisi
+  // vastustajaa, joten lisätään toinen sekapari pelaajista, joilla on alle 3 paria
+  const b = players(4, 4);
+  const ex2 = [['M0', 'M1'], ['M2', 'M3'], ['M0', 'M2'], ['M1', 'M3'], ['N0', 'N1'], ['N2', 'N3'], ['N0', 'N2'], ['N1', 'N3'], ['M0', 'N0']].map(([a, b]) => ({ a, b }));
+  const r2 = K.pxSuggestPairs(b.names, b.g, b.L, rng(9), { existing: ex2, cross: false });
+  assert.equal(r2.pairs.length, 1);
+  assert.equal(r2.pairs[0].series, 'S');
+  assert.ok(![r2.pairs[0].a, r2.pairs[0].b].some(n => n === 'M0' || n === 'N0'));
+  // Kaikki parit -tilassa sama lähtötilanne ei lisää mitään
+  assert.equal(K.pxSuggestPairs(b.names, b.g, b.L, rng(9), { existing: ex2, cross: true }).pairs.length, 0);
 });
