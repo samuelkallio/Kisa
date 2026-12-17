@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.22.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.23.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1691,16 +1691,27 @@
       return null;
     }
 
-    // Pariehdotus (5.15.0, Samuelin pyyntö 12.12.2026): jokaiselle pelaajalle kaksi paria, saman sukupuolen pari
-    // (M-M tai N-N) ja sekapari, tasojen mukaan mahdollisimman tasaisiksi. Taso = järjestäjän antama aloitustaso
-    // (startLevels, luonnissa Nimi;M;taso, esim. rankingin kopioimasta listasta). Tasoton pelaaja saa muiden keskiarvon;
-    // jos tasoja ei ole lainkaan, parit arvotaan. Tasaisuus: parin tasojen summat lähelle toisiaan, eli vahvin pariksi
-    // heikoimman kanssa. Pariton määrä samaa sukupuolta: keskimmäinen pelaaja saa toisenkin saman sukupuolen parin
-    // (parin summa lähimpänä keskiarvoa). Eri määrä miehiä ja naisia: jokainen enemmistön pelaaja saa yhden sekaparin, ja
-    // vähemmistöstä osa saa kaksi sekaparia (tasaisuuden mukaan, enintään yksi ero sekaparien määrässä).
-    // names = pelaajat (järjestys = tasatilanteiden järjestys), genders {nimi: 'M'|'N'}, levels {nimi: luku}.
-    // -> { pairs: [{ a, b, series, sum }], levels {nimi: käytetty taso}, hasLevels, missing: [tasottomat] }
-    function pxSuggestPairs(names, genders, levels, rng = Math.random) {
+    // Pariehdotus (5.15.0, Samuelin pyyntö 12.12.2026; 5.23.0 täydentävä, Samuelin pyyntö 17.12.2026): järjestäjä voi
+    // ensin tehdä parit käsin, ja ehdotus säilyttää ne ja vain lisää uusia pareja tasojen mukaan. Tavoite: jokaisella
+    // pelaajalla 2–3 paria (enintään 3; käsin tehtyjä pareja ei rajoiteta). Järjestys:
+    //  1. saman sukupuolen pari (M-M tai N-N) kahdelle, joilla kummallakin on alle 2 paria eikä vielä saman sukupuolen paria,
+    //  2. sekapari niille, joilla on alle 2 paria eikä vielä sekaparia,
+    //  3. saman sukupuolen pari niille, joilta se yhä puuttuu ja joilla on alle 3 paria (pariton määrä: kumppaniksi
+    //     kelpaa jo parin saanut pelaaja),
+    //  4. mikä tahansa pari niille, joilla on yhä alle 2 paria (esim. ainoa nainen saa toisen sekaparin),
+    //  5. Saman sarjan parit -tilassa (cross = false) sarja, jossa on vain yksi pari, saa toisen parin, jotta parilla on
+    //     vastustaja omassa sarjassaan.
+    // Parin valinta: ääripäät ensin (kauimpana keskitasosta), kumppaniksi ensisijaisesti toinen paria tarvitseva, muuten
+    // vähiten pareja omaava; niiden kesken pari, jonka tasojen summa on lähimpänä sarjan tavoitetta (2 × keskitaso; sekaparissa
+    // miesten + naisten keskitaso). Näin vahvin pelaaja saa heikoimman kumppanin. Taso = ranking / järjestäjän antama
+    // (pxSuggestLevels). Tasoton pelaaja saa muiden keskiarvon; jos tasoja ei ole lainkaan, parit arvotaan. Samaa paria ei
+    // muodosteta kahdesti.
+    // names = pelaajat (järjestys = tasatilanteiden järjestys), genders {nimi: 'M'|'N'}, levels {nimi: luku},
+    // opts.existing = nykyiset parit [{ a, b }] (säilyvät), opts.cross = Kaikki parit -tila (oletus true).
+    // -> { pairs: [uudet { a, b, series, sum }], kept: [nykyiset samassa muodossa], counts {nimi: parit yhteensä},
+    //      short: [alle 2 paria jääneet], levels {nimi: käytetty taso}, hasLevels, missing: [tasottomat] }
+    const PX_SUGGEST_MIN = 2, PX_SUGGEST_MAX = 3;
+    function pxSuggestPairs(names, genders, levels, rng = Math.random, opts = {}) {
       const lvIn = levels || {}, given = names.filter(n => Number.isFinite(lvIn[n]));
       const hasLevels = new Set(given.map(n => lvIn[n])).size >= 2;
       const avg = given.length ? given.reduce((t, n) => t + lvIn[n], 0) / given.length : 0;
@@ -1709,57 +1720,78 @@
       const lv = {}; names.forEach(n => { lv[n] = Number.isFinite(lvIn[n]) ? lvIn[n] : mean; });
       const order = hasLevels ? names.slice() : mxShuffled(names, rng);
       const rank = {}; order.forEach((n, i) => { rank[n] = i; });
-      const sortDesc = (list) => list.slice().sort((x, y) => lv[y] - lv[x] || rank[x] - rank[y]);
-      const men = sortDesc(names.filter(n => genders[n] === 'M')), women = sortDesc(names.filter(n => genders[n] === 'N'));
+      const cross = opts.cross !== false, inSet = new Set(names);
+      const g = (n) => genders[n] === 'M' || genders[n] === 'N' ? genders[n] : null;
+      const sumOf = (a, b) => Math.round(((lv[a] ?? mean) + (lv[b] ?? mean)) * 100) / 100;
+      const mk = (a, b) => {
+        // sekaparissa mies ensin
+        if (g(a) === 'N' && g(b) === 'M') [a, b] = [b, a];
+        return { a, b, series: pxSeriesOf(g(a), g(b)), sum: sumOf(a, b) };
+      };
+      const key = (a, b) => [a, b].sort().join('\n');
+      const taken = new Set(), cnt = {}, kinds = {};
+      names.forEach(n => { cnt[n] = 0; kinds[n] = { same: 0, mixed: 0 }; });
+      const note = (p) => {
+        taken.add(key(p.a, p.b));
+        [p.a, p.b].forEach(n => { if (n in cnt) { cnt[n]++; kinds[n][p.series === 'S' ? 'mixed' : 'same']++; } });
+      };
+      const kept = [];
+      (opts.existing || []).forEach(x => {
+        if (!x || typeof x.a !== 'string' || typeof x.b !== 'string' || x.a === x.b || taken.has(key(x.a, x.b))) return;
+        const p = mk(x.a, x.b); kept.push(p); note(p);
+      });
+      const avgOf = (G) => { const L = names.filter(n => g(n) === G); return L.length ? L.reduce((t, n) => t + lv[n], 0) / L.length : mean; };
+      const target = { M: 2 * avgOf('M'), N: 2 * avgOf('N'), S: avgOf('M') + avgOf('N') };
       const out = [];
-      const add = (a, b) => out.push({ a, b, series: pxSeriesOf(genders[a], genders[b]), sum: Math.round((lv[a] + lv[b]) * 100) / 100 });
-      // Saman sukupuolen parit: i + (n-1-i); pariton keskimmäinen pelaajan kanssa, jonka kanssa summa on lähimpänä keskiarvoa
-      const same = (L) => {
-        const n = L.length;
-        if (n < 2) return;
-        for (let i = 0; i < Math.floor(n / 2); i++) add(L[i], L[n - 1 - i]);
-        if (n % 2) {
-          const x = L[(n - 1) / 2], T = 2 * L.reduce((t, p) => t + lv[p], 0) / n;
-          let best = null;
-          L.forEach(y => { if (y !== x && (best === null || Math.abs(lv[x] + lv[y] - T) < Math.abs(lv[x] + lv[best] - T) - 1e-9)) best = y; });
-          add(x, best);
+      const add = (a, b) => { const p = mk(a, b); out.push(p); note(p); return p; };
+      const free = (a, b) => a !== b && !taken.has(key(a, b)) && cnt[b] < PX_SUGGEST_MAX && cnt[a] < PX_SUGGEST_MAX;
+      // needs(n) = tarvitseeko pelaaja tämän vaiheen paria; okPartner(x, y) = kelpaako y x:n kumppaniksi tässä vaiheessa
+      const extremeFirst = (L) => L.slice().sort((x, y) => {
+        const sx = g(x) === 'M' ? 'M' : 'N', sy = g(y) === 'M' ? 'M' : 'N';
+        return Math.abs(lv[y] - target[sy] / 2) - Math.abs(lv[x] - target[sx] / 2) || lv[y] - lv[x] || rank[x] - rank[y];
+      });
+      const lexLess = (u, w) => { for (let i = 0; i < u.length; i++) { if (Math.abs(u[i] - w[i]) > 1e-9) return u[i] < w[i]; } return false; };
+      const fill = (needs, okPartner) => {
+        for (const x of extremeFirst(names.filter(needs))) {
+          if (!needs(x)) continue;
+          let best = null, bestV = null;
+          for (const y of names) {
+            if (!free(x, y) || !okPartner(x, y) || (g(x) !== g(y) && (reserved(x) || reserved(y)))) continue;
+            const sr = pxSeriesOf(g(x), g(y));
+            const v = [needs(y) ? 0 : 1, load(x, y) - (needs(y) ? cnt[y] : 0), Math.abs(lv[x] + lv[y] - target[sr]), rank[y]];
+            if (!bestV || lexLess(v, bestV)) { best = y; bestV = v; }
+          }
+          if (best) add(x, best);
         }
       };
-      same(men); same(women);
-      // Sekaparit: enemmistön jokainen pelaaja kerran, vähemmistön jokainen floor(iso/pieni) kertaa, ja jäännös r
-      // pelaajaa kerran lisää. Lisäkerran saajat valitaan kaikista yhdistelmistä niin, että summien hajonta on pienin
-      // (yhdistelmiä enintään muutama sata), mutta lisäkertaa ei anneta sille, jolla on jo kaksi saman sukupuolen paria,
-      // jos muu valinta on mahdollinen. Vahvin enemmistöstä heikoimman vähemmistöpaikan kanssa.
-      const [big, small] = men.length >= women.length ? [men, women] : [women, men];
-      if (small.length) {
-        const base = Math.floor(big.length / small.length), r = big.length % small.length;
-        const ascOf = (sl) => sl.slice().sort((x, y) => lv[x] - lv[y] || rank[y] - rank[x]);
-        const spread = (sl) => {
-          const asc = ascOf(sl), sums = big.map((b, i) => lv[b] + lv[asc[i]]);
-          const m = sums.reduce((t, v) => t + v, 0) / sums.length;
-          return sums.reduce((t, v) => t + (v - m) * (v - m), 0);
-        };
-        const same2 = {}; out.forEach(p => { [p.a, p.b].forEach(n => { same2[n] = (same2[n] || 0) + 1; }); });
-        Object.keys(same2).forEach(n => { same2[n] = same2[n] > 1 ? 1 : 0; });
-        const baseSlots = []; small.forEach(n => { for (let k = 0; k < base; k++) baseSlots.push(n); });
-        let slots = baseSlots, bestV = Infinity, tries = 0;
-        const pick = (start, chosen) => {
-          if (tries > 5000) return;
-          if (chosen.length === r) {
-            tries++;
-            // ensin pelaajan parien kokonaismäärä mahdollisimman pieni (pariton saman sukupuolen pari lasketaan), sitten hajonta
-            const sl = baseSlots.concat(chosen), most = Math.max(...chosen.map(n => same2[n] || 0), 0);
-            const v = most * 1e12 + spread(sl);
-            if (v < bestV - 1e-9) { bestV = v; slots = sl; }
-            return;
-          }
-          for (let i = start; i <= small.length - (r - chosen.length); i++) pick(i + 1, chosen.concat([small[i]]));
-        };
-        pick(0, []);
-        const asc = ascOf(slots);
-        big.forEach((b, i) => { const w = asc[i]; genders[b] === 'M' ? add(b, w) : add(w, b); });
+      const low = (n) => cnt[n] < PX_SUGGEST_MIN;
+      const needSame = (n) => g(n) && low(n) && !kinds[n].same;
+      // kumppanin kuormitus = parit + lisä, jos sekapari veisi viimeisen paikan sen saman sukupuolen parilta (pariton
+      // pelaaja ei saa kahta sekaparia ennen omaa saman sukupuolen pariaan)
+      const genderN = { M: names.filter(n => g(n) === 'M').length, N: names.filter(n => g(n) === 'N').length };
+      // viimeinen paikka (3.) varataan saman sukupuolen parille, jos sellainen puuttuu ja on mahdollinen
+      const reserved = (n) => !kinds[n].same && genderN[g(n)] >= 2 && cnt[n] + 1 >= PX_SUGGEST_MAX;
+      const load = (x, y) => cnt[y] + (g(y) !== g(x) && needSame(y) && genderN[g(y)] >= 2 && cnt[y] + 1 >= PX_SUGGEST_MIN ? 1.5 : 0);
+      fill(needSame, (x, y) => g(y) === g(x) && needSame(y));
+      fill(n => g(n) && low(n) && !kinds[n].mixed, (x, y) => g(y) && g(y) !== g(x));
+      fill(n => g(n) && !kinds[n].same && cnt[n] < PX_SUGGEST_MAX, (x, y) => g(y) === g(x));
+      fill(n => g(n) && low(n), (x, y) => !!g(y));
+      if (!cross) {
+        PX_SERIES.forEach(sr => {
+          const all = kept.concat(out).filter(p => p.series === sr && inSet.has(p.a) && inSet.has(p.b));
+          if (all.length !== 1) return;
+          const ga = sr === 'N' ? 'N' : 'M', gb = sr === 'M' ? 'M' : 'N';
+          let best = null, bestV = null;
+          names.filter(a => g(a) === ga).forEach(a => names.filter(b => g(b) === gb && b !== a).forEach(b => {
+            if (!free(a, b)) return;
+            const v = (cnt[a] + cnt[b]) * 1e9 + Math.abs(lv[a] + lv[b] - all[0].sum) * 1e3 + rank[a] + rank[b];
+            if (bestV === null || v < bestV) { best = [a, b]; bestV = v; }
+          }));
+          if (best) add(best[0], best[1]);
+        });
       }
-      return { pairs: out, levels: lv, hasLevels, missing: names.filter(n => !Number.isFinite(lvIn[n])) };
+      return { pairs: out, kept, counts: cnt, short: names.filter(n => g(n) && cnt[n] < PX_SUGGEST_MIN),
+        levels: lv, hasLevels, missing: names.filter(n => !Number.isFinite(lvIn[n])) };
     }
     // Pariehdotuksen tasot (5.15.0): ranking-taso nimimerkin mukaan (rankLevels, ranking-core.js rkLevelsForNames),
     // muuten järjestäjän antama aloitustaso (startLevels), muuten puuttuu (järjestäjältä kysytään).
@@ -1775,17 +1807,21 @@
       });
       return out;
     }
-    // Ehdotus aloittamattomalle parisarjalle: aktiiviset pelaajat, tasot levels (oletus startLevels). Ehdotus korvaa
-    // kaikki nykyiset parit (ennen 1. kierrosta pareilla ei ole tuloksia), ja annetut tasot tallentuvat aloitustasoiksi.
+    // Ehdotus aloittamattomalle parisarjalle: aktiiviset pelaajat, tasot levels (oletus startLevels). Nykyiset (käsin
+    // tehdyt) parit säilyvät, ehdotus lisää uudet parit (5.23.0). Annetut tasot tallentuvat aloitustasoiksi.
     // -> { ...pxSuggestPairs, update } tai { error }
     function pxSuggestUpdate(ev, rng = Math.random, levels) {
       if (!pxNotStarted(ev)) return { error: 'Pariehdotus on käytettävissä ennen ensimmäistä kierrosta.' };
       const g = pxGenders(ev), names = mxActiveNames(ev).filter(n => g[n]);
       const own = decodeMap(ev && ev.startLevels);
-      const res = pxSuggestPairs(names, g, levels || own, rng);
-      if (!res.pairs.length) return { error: 'Pareja ei voi muodostaa: tarvitaan vähintään kaksi pelaajaa.' };
+      const existing = pxPairs(ev).filter(p => p.to == null);
+      const res = pxSuggestPairs(names, g, levels || own, rng, { existing, cross: pxCross(ev) });
+      if (!res.pairs.length && !res.kept.length) return { error: 'Pareja ei voi muodostaa: tarvitaan vähintään kaksi pelaajaa.' };
+      const raw = ev && ev.pairs && typeof ev.pairs === 'object' ? ev.pairs : {};
       const pairs = {};
-      res.pairs.forEach((p, i) => { pairs['p' + (i + 1)] = { a: p.a, b: p.b, from: 0 }; });
+      Object.keys(raw).forEach(k => { if (raw[k]) pairs[k] = raw[k]; });
+      let next = Math.max(0, ...pxPairs(ev).map(p => pxIdNum(p.id)).filter(n => n < 1e9));
+      res.pairs.forEach(p => { pairs['p' + (++next)] = { a: p.a, b: p.b, from: 0 }; });
       const update = { pairs };
       if (levels) {
         const merged = Object.assign({}, own);
