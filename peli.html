@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.24.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.25.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.25.0: Pelaajat-näkymän Kopioi-painike (otsikkorivillä): osallistujat leikepöydälle valituin tiedoin (kisa-ui.js
+  openCopyPlayersSheet, kisa-core.js formatParticipants).
   5.24.0: Parit, Pelaajat-näkymä: pelaajalistat kahdessa sarakkeessa (miehet / naiset), ylimpänä eniten pareja,
   sitten korkein taso.
   5.23.0: Parit: Ehdota parit säilyttää käsin tehdyt parit ja lisää uusia pareja tasojen mukaan, tavoite 2–3 paria
@@ -72,7 +74,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.24.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.25.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -163,14 +165,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.24.0"></script>
-  <script src="kisa-core.js?v=5.24.0"></script>
-  <script src="americano.js?v=5.24.0"></script>
-  <script src="kisa-ui.js?v=5.24.0"></script>
-  <script src="ranking-core.js?v=5.24.0"></script>
+  <script src="qrcode.js?v=5.25.0"></script>
+  <script src="kisa-core.js?v=5.25.0"></script>
+  <script src="americano.js?v=5.25.0"></script>
+  <script src="kisa-ui.js?v=5.25.0"></script>
+  <script src="ranking-core.js?v=5.25.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.24.0';
+    const PELI_VERSION = '5.25.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -988,6 +990,11 @@
         : canSwap ? 'Napauta pelaajaa, jonka kanssa vaihdetaan paikkaa' : (closed() ? 'Tapahtuma on päätetty.' : selCheck.error);
       const info = document.createElement('div'); info.className = 'row between';
       info.innerHTML = `<div><h2>${names.length} pelaajaa</h2><div class="muted small">${esc(hint)}</div></div><span class="count-badge">Kierros ${r + 1}</span>`;
+      appendCopyToInfo(info, () => {
+        const levelsOut = {};
+        if (levels) names.forEach(n => { if (lv[n] != null) levelsOut[n] = lv[n]; });
+        return { names, levels: levelsOut, inactive: new Set(names.filter(n => ina[n])) };
+      });
       m.appendChild(info);
       if (names.length > PM_SEARCH_MIN) renderPlayerSearch(m, pmSearch, m);
       const isTarget = (name) => canSwap && name !== pmSel && mxSwapCheck(ev, name).ok && !(selCheck.slot.sit != null && round.sitOuts.includes(name));
@@ -1077,6 +1084,10 @@
       const notStarted = pxNotStarted(ev);
       const info = document.createElement('div'); info.className = 'row between';
       info.innerHTML = `<div><h2>${names.length} pelaajaa · ${activeNow.length} paria</h2><div class="muted small">${esc(hint)}</div></div><span class="count-badge">${notStarted ? 'Ei alkanut' : `Kierros ${r + 1}`}</span>`;
+      appendCopyToInfo(info, () => ({
+        names, genders: g, levels: lvx, inactive: new Set(names.filter(n => ina[n])),
+        pairs: activeNow.map(p => [p.a, p.b])
+      }));
       m.appendChild(info);
       if (notStarted && !pmSel) m.appendChild(startCard(false));
       if (names.length > PM_SEARCH_MIN) renderPlayerSearch(m, pmSearch, m);

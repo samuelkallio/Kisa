@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.24.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.25.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -795,13 +795,73 @@
       return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
     }
     // Rivi "Nimi;taso" -> { name, level, error }. Taso on vapaaehtoinen.
+    // 5.25.0: sukupuolimerkintä (;M / ;N) sallitaan ja ohitetaan, jotta Parit-tapahtumasta kopioitu lista
+    // (Nimi;M;1250) kelpaa myös muihin pelimuotoihin. Paluuarvossa gender ('M' | 'N' | null).
     function parsePlayerEntry(line) {
       const s = String(line || '');
       const i = s.indexOf(';');
       const name = (i >= 0 ? s.slice(0, i) : s).trim();
-      const level = i >= 0 ? parseLevel(s.slice(i + 1)) : null;
-      const error = playerNameError(name) || (Number.isNaN(level) ? `Pelaajan ${name} taso "${s.slice(i + 1).trim()}" ei ole luku.` : null);
-      return { name, level: Number.isNaN(level) ? null : level, error };
+      let level = null, gender = null, error = playerNameError(name);
+      if (i >= 0 && !error) {
+        const toks = s.slice(i + 1).split(';').map(x => x.trim()).filter(Boolean);
+        for (const tok of toks) {
+          const low = tok.toLowerCase();
+          const gg = ['m', 'mies'].includes(low) ? 'M' : ['n', 'nainen'].includes(low) ? 'N' : null;
+          if (gg && !gender) { gender = gg; continue; }
+          const lv = parseLevel(tok);
+          if (lv != null && !Number.isNaN(lv) && level == null) { level = lv; continue; }
+          error = `Pelaajan ${name} taso "${tok}" ei ole luku.`;
+          break;
+        }
+      }
+      return { name, level: error ? null : level, gender: error ? null : gender, error };
+    }
+    // Luonnin nimilista muille kuin Parit-muodolle (5.25.0): rivi per pelaaja. Jos listassa on paririvejä
+    // (Kalle + Ville, Parit-tapahtumasta kopioitu), parit puretaan pelaajiksi ja toistuvat nimet yhdistetään
+    // (ensimmäinen taso jää voimaan). Ilman paririvejä toistuva nimi jää virheeksi kuten ennen.
+    function parseCreateList(raw) {
+      const lines = String(raw || '').split('\n').map(x => x.trim()).filter(Boolean);
+      if (!lines.some(l => l.includes('+'))) return lines.map(parsePlayerEntry);
+      const out = [], at = {};
+      lines.forEach(l => l.split('+').map(x => x.trim()).filter(Boolean).forEach(part => {
+        const pe = parsePlayerEntry(part);
+        if (!pe.error && at[pe.name] != null) {
+          const prev = out[at[pe.name]];
+          if (prev.level == null && pe.level != null) prev.level = pe.level;
+          return;
+        }
+        if (!pe.error) at[pe.name] = out.length;
+        out.push(pe);
+      }));
+      return out;
+    }
+    // Osallistujat tekstinä uuden tapahtuman luontia varten (5.25.0, Pelaajat-näkymän Kopioi).
+    // data: { names (järjestyksessä), genders {nimi: 'M'|'N'}, levels {nimi: luku}, pairs [[a, b]] }
+    // opts: { gender, level, pairs } -> rivit muodossa Nimi[;M|N][;taso]; parit "A + B" ensin, sitten parittomat.
+    // Sama muoto kuin luonnin kentässä (pxParseCreate / parseCreateList), joten kopio kelpaa sellaisenaan.
+    function formatParticipants(data, opts = {}) {
+      const names = (data && data.names) || [], g = (data && data.genders) || {}, lv = (data && data.levels) || {};
+      const inSet = new Set(names);
+      const one = (n) => {
+        let t = n;
+        if (opts.gender && (g[n] === 'M' || g[n] === 'N')) t += ';' + g[n];
+        if (opts.level && lv[n] != null && Number.isFinite(Number(lv[n]))) t += ';' + String(Number(lv[n]));
+        return t;
+      };
+      const lines = [];
+      const paired = new Set();
+      if (opts.pairs) {
+        const seen = new Set();
+        ((data && data.pairs) || []).forEach(([a, b]) => {
+          if (!inSet.has(a) || !inSet.has(b) || a === b) return;
+          const key = [a, b].sort().join('\n');
+          if (seen.has(key)) return;
+          seen.add(key); paired.add(a); paired.add(b);
+          lines.push(one(a) + ' + ' + one(b));
+        });
+      }
+      names.forEach(n => { if (!paired.has(n)) lines.push(one(n)); });
+      return lines.join('\n');
     }
     // Kenttäjärjestys tasojen mukaan: suurin taso ylimmälle kentälle. Tasattomat pysyvät annetussa
     // järjestyksessä tasollisten jälkeen. Jos kellään ei ole tasoa, järjestys on annettu järjestys.
