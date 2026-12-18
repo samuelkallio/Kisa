@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.26.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.27.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1923,15 +1923,78 @@
     function mxNextRound(ev, opts = {}) {
       const type = mxEngineType(ev);
       if (type === 'kisa') return { error: '3-erää-tapahtumalla ei ole kierrosmoottoria.' };
-      const rng = opts.rng || Math.random;
       const schedules = opts.schedules || (typeof AMERICANO_SCHEDULES !== 'undefined' ? AMERICANO_SCHEDULES : null);
       const rounds = mxRounds(ev);
+      // Parit ja Ameri: arvonnan siemen tapahtumasta ja kierroksen numerosta (5.27.0), jotta jokainen laite laskee
+      // saman seuraavan kierroksen jo ennen kuin kierros on valmis (mxNextPreview).
+      const rng = opts.rng || (MX_PREVIEW_TYPES[type] ? mxSeededRng(ev, rounds.length) : Math.random);
       if (rounds.length && !opts.force && !mxRoundComplete(ev, rounds.length - 1)) return { error: 'Kierroksen kaikki tulokset eivät ole vielä valmiit.' };
       const res = type === 'americano' ? mxAmericanoRound(ev, rounds, rng, schedules)
         : type === 'mexicano' ? mxMexicanoRound(ev, rounds, rng)
         : type === 'parisarja' ? pxRound(ev, rounds, rng) : mxKunkkuRound(ev, rounds, rng);
       if (res.error) return res;
       return { round: res.round, engine: Object.assign({}, (ev && ev.engine) || {}, res.engine) };
+    }
+    // ---------- Seuraavaksi (5.27.0, Samuelin pyyntö 18.12.2026) ----------
+    // Parit- ja Ameri-muodossa seuraavan kierroksen jako ei riipu tuloksista (vain pelatuista kierroksista, pareista ja
+    // aktiivisista pelaajista), ja arvonta käyttää kiinteää siementä. Seuraava kierros tiedetään siis varmasti jo
+    // ennen kuin kaikki kentät ovat valmiit, ja valmiin kentän pelaajille voidaan näyttää heti seuraava paikka.
+    // Ennuste muuttuu vain, jos järjestäjä muuttaa pelaajia, pareja tai kenttiä kesken kierroksen.
+    const MX_PREVIEW_TYPES = { parisarja: true, americano: true };
+    function mxSeedHash(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return h >>> 0;
+    }
+    // Deterministinen satunnaisluku (mulberry32) tapahtuman koodista, luontiajasta ja kierroksen indeksistä
+    function mxSeededRng(ev, r) {
+      let a = mxSeedHash(`${(ev && ev.playerCode) || ''}|${(ev && ev.createdAt) || ''}|${r}`);
+      return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    // Seuraava kierros ennakkoon: { round } tai null (ei tuettu muoto, ei kierroksia, päätetty tai virhe).
+    // Tulos välimuistissa saman tapahtumaobjektin ajan (näkymät kutsuvat tätä usein).
+    let mxPreviewCache = null;
+    function mxNextPreview(ev, opts = {}) {
+      if (!ev || !MX_PREVIEW_TYPES[mxEngineType(ev)] || !mxRounds(ev).length) return null;
+      if (isEventClosed(ev, opts.now != null ? opts.now : Date.now())) return null;
+      if (mxPreviewCache && mxPreviewCache.ev === ev && !opts.schedules) return mxPreviewCache.res;
+      const r = mxNextRound(ev, { force: true, schedules: opts.schedules });
+      const res = r.error ? null : { round: r.round };
+      if (!opts.schedules) mxPreviewCache = { ev, res };
+      return res;
+    }
+    // Pelaajan paikka ennakoidulla kierroksella: { c, partner: [nimet], opp: [nimet], series } tai { sit: true } tai null
+    function mxNextSlot(preview, name) {
+      if (!preview || !preview.round) return null;
+      const rd = preview.round;
+      for (let c = 0; c < rd.matches.length; c++) {
+        const m = rd.matches[c];
+        const mine = m.t1.includes(name) ? m.t1 : m.t2.includes(name) ? m.t2 : null;
+        if (mine) return { c, partner: mine.filter(p => p !== name), opp: (mine === m.t1 ? m.t2 : m.t1).slice(), match: m };
+      }
+      return rd.sitOuts.includes(name) ? { sit: true } : null;
+    }
+    // Kentän pelaajien siirtymät seuraavalle kierrokselle: [{ team: [nimet], c, opp } | { name, sit: true }].
+    // Saman joukkueen pelaajat, jotka pelaavat seuraavaksikin yhdessä, yhdistetään yhdelle riville.
+    function mxNextMoves(preview, names) {
+      if (!preview) return null;
+      const out = [], done = new Set();
+      names.forEach(p => {
+        if (done.has(p)) return;
+        const s = mxNextSlot(preview, p);
+        if (!s) { done.add(p); out.push({ name: p, out: true }); return; }
+        if (s.sit) { done.add(p); out.push({ name: p, sit: true }); return; }
+        const team = [p].concat(s.partner.filter(q => names.includes(q) && !done.has(q)));
+        team.forEach(q => done.add(q));
+        out.push({ team, partner: s.partner.filter(q => !team.includes(q)), c: s.c, opp: s.opp, match: s.match });
+      });
+      return out;
     }
     // Seuraava kierros backend.update-muodossa tapahtuman polkuun (events/{koodi}).
     // startedAt ja roundStartedAt (ms): kierroksen alkamisaika. Säännöt sallivat pelaajan laitteen luoda kierroksen vain,
@@ -2818,6 +2881,9 @@ function tvInjectStyle() {
     .tvk-r .tvk-t { font-weight: 600; }
     .tvk-r .tvk-t.w { font-weight: 800; }
     .tvk-rl { font-size: 0.66em; color: #aab1c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvk-n { font-size: 0.72em; font-weight: 700; color: #9aa6ff; margin-top: 0.1em; }
+    .tvk-n .fx { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvk-sit .tvk-n { color: #ffc864; font-weight: 600; }
     .tvk-sit { grid-column: 1 / -1; background: #33270e; color: #ffc864; border-radius: 0.45em; padding: 0.3em 0.6em; font-weight: 700; }
     .tvs-col { background: #171a22; border-radius: 0.4em; padding: 0.15em 0.4em; min-width: 0; }
     .tvx-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 1em; }
