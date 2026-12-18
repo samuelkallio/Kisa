@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.26.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.27.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.27.0: Seuraavaksi: Parit- ja Ameri-muodossa valmiin kentän pelaajille näkyy heti seuraava kenttä, pari ja
+  vastustajat tai tauko (Peli, Kierros, TV), kiinteä arvonnan siemen (kisa-core.js mxNextPreview).
   5.26.0: Hallinnassa Vie tiedostoon (koko tapahtuma, pohja tai tulokset CSV, kisa-ui.js openExportSheet). Kierros-
   näkymässä Tauolla-lista kenttien yläpuolella.
   5.25.0: Pelaajat-näkymän Kopioi-painike (otsikkorivillä): osallistujat leikepöydälle valituin tiedoin (kisa-ui.js
@@ -76,7 +78,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.26.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.27.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -89,6 +91,11 @@
     .score { font-weight: 800; font-size: 1.2rem; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
     .vs { grid-column: 1 / -1; font-size: 0.7rem; color: var(--text-faint); font-weight: 800; letter-spacing: .1em; }
     .pending { color: var(--text-faint); font-weight: 600; font-size: 0.85rem; }
+    .nextbox { margin-top: 8px; background: var(--primary-soft); border-radius: 10px; padding: 6px 10px; font-size: 0.85rem; cursor: default; }
+    .sitouts + .nextbox, .nextbox.solo { margin-top: 0; }
+    .nextbox .nb-h { font-size: 0.7rem; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: .05em; }
+    .nextbox .nb-r { margin-top: 2px; overflow-wrap: break-word; }
+    .nextbox .nb-r .me { color: var(--primary); font-weight: 800; }
     .sitouts { background: var(--rest-soft); color: var(--rest); border-radius: 12px; padding: 8px 12px; font-weight: 700; font-size: 0.88rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
     th { text-align: right; font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; padding: 6px 4px; border-bottom: 1px solid var(--border); }
@@ -167,14 +174,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.26.0"></script>
-  <script src="kisa-core.js?v=5.26.0"></script>
-  <script src="americano.js?v=5.26.0"></script>
-  <script src="kisa-ui.js?v=5.26.0"></script>
-  <script src="ranking-core.js?v=5.26.0"></script>
+  <script src="qrcode.js?v=5.27.0"></script>
+  <script src="kisa-core.js?v=5.27.0"></script>
+  <script src="americano.js?v=5.27.0"></script>
+  <script src="kisa-ui.js?v=5.27.0"></script>
+  <script src="ranking-core.js?v=5.27.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.26.0';
+    const PELI_VERSION = '5.27.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -329,6 +336,29 @@
       m.scrollTop = keep;
     }
 
+    // ---------- Seuraavaksi (5.27.0, Samuelin pyyntö 18.12.2026) ----------
+    // Parit ja Ameri: seuraava kierros tiedetään jo ennen kuin kaikki kentät ovat valmiit (mxNextPreview). Valmiin
+    // kentän pelaajille näytetään heti seuraava kenttä, pari ja vastustajat tai tauko, jotta myös puhelimettomat
+    // pelaajat saavat tiedon kentän laidalla (tuloksen kirjanneen puhelimesta, Kierros-välilehdeltä tai TV:stä).
+    function nextPreview() { return closed() || !K_rounds().length ? null : mxNextPreview(ev); }
+    function courtDone(r, c) { return !!(mxResult(ev, r, c) || mxSkipped(ev, r, c)); }
+    // Pelaajat siirtymineen, oma nimi ensin. tv = lyhyt muoto ilman vastustajia.
+    function nextMoveLines(pre, names, tv) {
+      const ord = me && names.includes(me) ? [me].concat(names.filter(p => p !== me)) : names;
+      const nm = (p) => p === me && !tv ? `<span class="me">${esc(p)}</span>` : esc(p);
+      return (mxNextMoves(pre, ord) || []).filter(x => !x.out).map(x => {
+        if (x.sit) return `${nm(x.name)} → tauko`;
+        const who = x.team.map(nm).join(' + ');
+        const partner = x.partner.length ? `, parina ${x.partner.map(esc).join(' + ')}` : '';
+        return `${who} → Kenttä ${x.c + 1}${partner}${tv ? '' : ` · vastaan ${x.opp.map(esc).join(' + ')}`}`;
+      });
+    }
+    function nextBoxHtml(pre, names, cls = '') {
+      const lines = nextMoveLines(pre, names, false);
+      if (!lines.length) return '';
+      return `<div class="nextbox${cls ? ' ' + cls : ''}"><div class="nb-h">Seuraavaksi · kierros ${K_rounds().length + 1}</div>${lines.map(l => `<div class="nb-r">${l}</div>`).join('')}</div>`;
+    }
+
     function matchCard(r, c, m) {
       const res = mxResult(ev, r, c), skipped = mxSkipped(ev, r, c);
       const win = mxSettings(ev).scoring === 'win';
@@ -344,6 +374,12 @@
           <div class="vs">VASTAAN</div>
           <div class="team${won2 ? ' won' : ''}">${teamStrPlain(m.t2)}${tmp(m, 2)}</div><div class="score">${sc(2)}</div>
         </div>`;
+      // Valmiin kentän pelaajien seuraava paikka (vain käynnissä olevalla kierroksella)
+      const pre = r === K_rounds().length - 1 && courtDone(r, c) ? nextPreview() : null;
+      if (pre) {
+        d.insertAdjacentHTML('beforeend', nextBoxHtml(pre, m.t1.concat(m.t2)));
+        d.lastElementChild.onclick = (e) => e.stopPropagation();
+      }
       d.onclick = () => {
         if (skipped && !isOrg()) { showToast('Järjestäjä on ohittanut tämän kentän.'); return; }
         if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Edellisen kierroksen tulosta voi korjata 3 minuutin ajan kierroksen vaihdosta. Sen jälkeen vain järjestäjä voi muuttaa sitä.');
@@ -385,6 +421,8 @@
       if (me && round.sitOuts.includes(me)) m.insertAdjacentHTML('beforeend', `<div class="sitouts">Olet tauolla tällä kierroksella.</div>`);
       // Tauolla-lista ennen kenttiä (5.26.0, Samuelin pyyntö 17.12.2026)
       if (round.sitOuts.length) m.insertAdjacentHTML('beforeend', `<div class="sitouts">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>`);
+      const preSit = r === cur && round.sitOuts.length ? nextPreview() : null;
+      if (preSit) m.insertAdjacentHTML('beforeend', nextBoxHtml(preSit, round.sitOuts));
       round.matches.forEach((mt, c) => m.appendChild(matchCard(r, c, mt)));
       if (r < cur) {
         const b = document.createElement('button');
@@ -903,6 +941,8 @@
         m.insertAdjacentHTML('beforeend', `<div class="sitouts">Olet pois peleistä. Järjestäjä voi palauttaa sinut peliin.</div>`);
       } else if (round.sitOuts.includes(me)) {
         m.insertAdjacentHTML('beforeend', `<div class="sitouts">Olet tauolla tällä kierroksella.</div>`);
+        const pre = nextPreview();
+        if (pre) m.insertAdjacentHTML('beforeend', nextBoxHtml(pre, [me]));
       } else {
         m.insertAdjacentHTML('beforeend', `<div class="sitouts">${closed() ? 'Et pelannut tällä kierroksella.' : 'Pääset peliin seuraavalla kierroksella.'}</div>`);
       }
@@ -920,6 +960,7 @@
         const x = mxStandings(ev).find(row => row.name === me);
         if (x) m.insertAdjacentHTML('beforeend', `<div class="small muted center">${x.ranked ? `Sijoitus ${x.place}.` : 'Ei vielä sijoitusta'} · ${winLabel(x)} voittoa</div>`);
       }
+      if (nextPreview() && (round.sitOuts.includes(me) || (mm && courtDone(cur, mm.c)))) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Seuraava kierros alkaa, kun kaikki kentät ovat valmiit. Paikka muuttuu vain, jos järjestäjä muuttaa pelaajia.</div>`);
       if (mxRoundComplete(ev, cur) && !closed()) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Kaikki tulokset kirjattu. Seuraava kierros alkaa hetken kuluttua.</div>`);
       m.appendChild(btn('Kaikki kentät', 'ghost', () => switchTab('round'), 'grid'));
     }
@@ -1483,9 +1524,12 @@
         const sc = (x) => res ? (win ? ((x === 1 ? w1 : w2) ? 'V' : (res.a === res.b ? '=' : '')) : String(x === 1 ? res.a : res.b)) : '';
         return `<div class="tvk${res || sk ? ' done' : ''}"><div class="tvk-h">Kenttä ${c + 1}${m.series ? ' · ' + esc(pxMatchLabel(ev, m)) : ''}${sk ? ' · ohitettu' : ''}</div>
           <div class="tvk-t${w1 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t1)}</span><b>${sc(1)}</b></div>
-          <div class="tvk-t${w2 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t2)}</span><b>${sc(2)}</b></div></div>`;
+          <div class="tvk-t${w2 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t2)}</span><b>${sc(2)}</b></div>${res || sk ? tvNext(m.t1.concat(m.t2)) : ''}</div>`;
       };
-      const sit = round.sitOuts.length ? `<div class="tvk-sit">Tauolla: ${round.sitOuts.map(esc).join(', ')}</div>` : '';
+      // Seuraavaksi (5.27.0): valmiin kentän ja tauolla olevien seuraava kenttä
+      const pre = nextPreview();
+      const tvNext = (names) => pre ? nextMoveLines(pre, names, true).map(l => `<div class="tvk-n"><span class="fx">${l}</span></div>`).join('') : '';
+      const sit = round.sitOuts.length ? `<div class="tvk-sit">Tauolla: ${round.sitOuts.map(esc).join(', ')}${tvNext(round.sitOuts)}</div>` : '';
       const nM = round.matches.length;
       tvShell.pane('left', {
         title: pxNotStarted(ev) ? 'Kentät' : `Kentät · kierros ${r + 1}`,
