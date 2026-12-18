@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.27.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.28.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1325,6 +1325,29 @@
       }).sort((x, y) => pxIdNum(x.id) - pxIdNum(y.id) || (x.id < y.id ? -1 : 1));
     }
     const pxPairLabel = (p) => p ? `${p.a} + ${p.b}` : '';
+    // Parien yhteistaso (5.28.0, Samuelin pyyntö 18.12.2026, vain järjestäjän Pelaajat-näkymä): summa = pelaajien
+    // tasojen summa (null, jos jommaltakummalta puuttuu taso). Keskiarvo lasketaan listan aktiivisista pareista, joilla
+    // on taso (isActive(p), oletus kaikki); low = summa yli PX_LEVEL_LOW_SHARE alle keskiarvon.
+    // -> { byId: { id: { sum, low } }, mean, sorted } ; sorted: aktiiviset summan mukaan laskevasti (tasoton viimeisenä,
+    // tasatilanteessa alkuperäinen järjestys), lopettaneet perässä.
+    const PX_LEVEL_LOW_SHARE = 0.2;
+    function pxPairLevels(pairs, levels, isActive) {
+      const lv = levels || {}, act = isActive || (() => true), byId = {};
+      const num = (n) => { const v = lv[n]; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
+      (pairs || []).forEach(p => {
+        const a = num(p.a), b = num(p.b);
+        byId[p.id] = { sum: a != null && b != null ? Math.round((a + b) * 100) / 100 : null, low: false };
+      });
+      const known = (pairs || []).filter(p => act(p) && byId[p.id].sum != null);
+      const mean = known.length ? known.reduce((s, p) => s + byId[p.id].sum, 0) / known.length : null;
+      if (mean != null && mean > 0) known.forEach(p => { byId[p.id].low = byId[p.id].sum < mean * (1 - PX_LEVEL_LOW_SHARE); });
+      const idx = new Map((pairs || []).map((p, i) => [p.id, i]));
+      const key = (p) => byId[p.id].sum == null ? -Infinity : byId[p.id].sum;
+      const sorted = (pairs || []).slice().sort((x, y) => (act(x) ? 0 : 1) - (act(y) ? 0 : 1) || key(y) - key(x) || idx.get(x.id) - idx.get(y.id));
+      return { byId, mean, sorted };
+    }
+    // Nimet aakkosjärjestykseen (Kuka olet -valinnat, 5.28.0)
+    const namesAlpha = (list) => (list || []).slice().sort((x, y) => String(x).localeCompare(String(y), 'fi', { sensitivity: 'base' }) || (x < y ? -1 : x > y ? 1 : 0));
     // Korvaava pari (5.14.0, K4): kesken tapahtuman muodostettu pari, jonka toisella pelaajalla oli jo aiemmin pari
     // pelaajan kanssa, joka on nyt pois peleistä tai jonka kanssa pari on lopetettu viimeistään uuden parin alkaessa.
     // -> korvattujen pelaajien nimet (tyhjä lista, jos pari ei ole korvaava). pairs = pxPairs(ev) (valinnainen).

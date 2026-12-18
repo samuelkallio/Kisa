@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.27.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.28.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -35,6 +35,8 @@
   pelaajalistassa); parin tiedot ja Pelaajat-näkymä näyttävät parin kaikki yhteiset pelit (pxStandings allGames).
   5.18.0: päätetty tapahtuma näyttää kaikissa näkymissä (kierros, oma peli, historia, sijoitus, TV) viimeisen
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
+  5.28.0: Parit, Pelaajat-näkymä: parin yhteistaso (kisa-core.js pxPairLevels), parit sarjoittain yhteistason mukaan
+  laskevasti, yli 20 % alle sarjan keskiarvon korostettu oranssilla. Kuka olet -nimet aakkosjärjestyksessä.
   5.27.0: Seuraavaksi: Parit- ja Ameri-muodossa valmiin kentän pelaajille näkyy heti seuraava kenttä, pari ja
   vastustajat tai tauko (Peli, Kierros, TV), kiinteä arvonnan siemen (kisa-core.js mxNextPreview).
   5.26.0: Hallinnassa Vie tiedostoon (koko tapahtuma, pohja tai tulokset CSV, kisa-ui.js openExportSheet). Kierros-
@@ -78,7 +80,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.27.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.28.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -138,6 +140,9 @@
     .px-pair.off { opacity: .55; }
     .px-pair.sel { box-shadow: 0 0 0 2px var(--primary); }
     .px-pair.new { box-shadow: inset 3px 0 0 var(--primary); }
+    .px-pair .px-lvsum { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: .78em; font-weight: 700; background: var(--surface-3, rgba(255,255,255,.08)); color: var(--muted, #9aa3b2); vertical-align: 1px; }
+    .px-pair.low { box-shadow: inset 3px 0 0 #f59e0b; }
+    .px-pair.low .px-lvsum { background: rgba(245,158,11,.18); color: #fbbf24; }
     .px-new { color: var(--primary); font-weight: 700; }
     .pm-gcols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
     .pm-gcol { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -174,14 +179,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.27.0"></script>
-  <script src="kisa-core.js?v=5.27.0"></script>
-  <script src="americano.js?v=5.27.0"></script>
-  <script src="kisa-ui.js?v=5.27.0"></script>
-  <script src="ranking-core.js?v=5.27.0"></script>
+  <script src="qrcode.js?v=5.28.0"></script>
+  <script src="kisa-core.js?v=5.28.0"></script>
+  <script src="americano.js?v=5.28.0"></script>
+  <script src="kisa-ui.js?v=5.28.0"></script>
+  <script src="ranking-core.js?v=5.28.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.27.0';
+    const PELI_VERSION = '5.28.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -916,7 +921,7 @@
       const card = document.createElement('div'); card.className = 'card col';
       card.innerHTML = `<h2>Kuka olet?</h2><div class="small muted">${esc(text)}</div>`;
       const g = document.createElement('div'); g.className = 'name-grid';
-      (ev.playerNames || []).forEach(n => {
+      namesAlpha(ev.playerNames).forEach(n => {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'name-btn'; b.textContent = n;
         b.onclick = () => { me = n; saveRecent({ myPlayerName: n }); render(); };
         g.appendChild(b);
@@ -1142,16 +1147,20 @@
         if (!list.length) return;
         const box = document.createElement('div'); box.className = 'pm-court';
         const act = list.filter(p => p.to == null || p.to > next).length;
-        box.innerHTML = `<div class="pm-h"><span>${sxTag(sr)}</span><span class="tiny muted">${act} paria</span></div>`;
+        const meanLv = pxPairLevels(list, lvx, (p) => p.to == null || p.to > next).mean;
+        box.innerHTML = `<div class="pm-h"><span>${sxTag(sr)}</span><span class="tiny muted">${act} paria${meanLv != null ? ` · ka ${esc(levelLabel(Math.round(meanLv * 100) / 100))}` : ''}</span></div>`;
         const lst = document.createElement('div'); lst.className = 'px-pairs';
-        list.forEach(p => {
-          const off = p.to != null && p.to <= next, x = stRow[p.id];
+        const isAct = (p) => p.to == null || p.to > next;
+        const plv = pxPairLevels(list, lvx, isAct);
+        plv.sorted.forEach(p => {
+          const off = p.to != null && p.to <= next, x = stRow[p.id], pl = plv.byId[p.id];
           const offPlayer = ina[p.a] || ina[p.b];
           const b = document.createElement('button'); b.type = 'button';
-          b.className = 'px-pair' + (off || offPlayer ? ' off' : '') + (pmSel && (p.a === pmSel || p.b === pmSel) ? ' sel' : '');
+          b.className = 'px-pair' + (off || offPlayer ? ' off' : '') + (pmSel && (p.a === pmSel || p.b === pmSel) ? ' sel' : '') + (pl.low ? ' low' : '');
           const state = off ? 'lopettanut' : offPlayer ? 'pelaaja pois' : p.from >= next ? (next === 0 ? 'valmis' : 'alkaa seuraavalla') : inRound[p.id] ? 'pelaa nyt' : 'ei pelaa nyt';
           const repl = pxReplaces(ev, p, all);
-          b.innerHTML = `<b>${esc(pxPairLabel(p))}</b><span class="tiny muted">${x ? `${x.played} peliä · ` : ''}${state}${repl.length ? ' · korvaa: ' + esc(repl.join(', ')) : ''}</span>`;
+          const lvTag = plv.mean == null ? '' : `<span class="px-lvsum" title="${pl.low ? 'Yhteistaso yli 20 % alle sarjan keskiarvon' : 'Parin yhteistaso'}">${pl.sum == null ? 'taso ?' : esc(levelLabel(pl.sum))}</span>`;
+          b.innerHTML = `<b>${esc(pxPairLabel(p))}${lvTag}</b><span class="tiny muted">${x ? `${x.played} peliä · ` : ''}${state}${repl.length ? ' · korvaa: ' + esc(repl.join(', ')) : ''}</span>`;
           b.onclick = () => openPairSheet(p.id);
           lst.appendChild(b);
         });
@@ -1460,7 +1469,7 @@
       openSheetT('Kuka olet?', (sh, close) => {
         sh.innerHTML = `<div class="small muted">${isOrg() ? 'Valitse nimesi, jos pelaat itse. Saat silloin Peli-välilehden, jossa on oma ottelusi.' : 'Valitse nimesi, niin näet oman ottelusi ja sijoituksesi.'}</div>`;
         const g = document.createElement('div'); g.className = 'name-grid';
-        (ev.playerNames || []).forEach(n => {
+        namesAlpha(ev.playerNames).forEach(n => {
           const b = document.createElement('button'); b.type = 'button'; b.className = 'name-btn' + (n === me ? ' on' : ''); b.textContent = n;
           b.onclick = () => { me = n; saveRecent({ myPlayerName: n }); close(); render(); };
           g.appendChild(b);
