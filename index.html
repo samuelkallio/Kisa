@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.28.0
+  Versio: 5.29.0
+  v5.29.0: Parit + yksilöt -tila luonnissa (Vastustajat-valinta), kiinteän parin yhteispeliosuus ja kemiabonus, sukupuolet vapaaehtoisia
   v5.28.0: Parit, Pelaajat-näkymä (vain järjestäjä): parin yhteistaso näkyy, parit sarjoittain yhteistason mukaan
            laskevasti, yli 20 % alle sarjan keskiarvon oleva pari korostettu. Kuka olet -valinnoissa nimet aakkosjärjestyksessä.
   v5.27.0: Parit ja Ameri (peli.html): valmiin kentän pelaajille näkyy heti seuraava kenttä, pari ja vastustajat
@@ -209,7 +210,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.28.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.29.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -379,12 +380,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.28.0"></script>
+  <script src="qrcode.js?v=5.29.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.28.0"></script>
-  <script src="americano.js?v=5.28.0"></script>
-  <script src="kisa-ui.js?v=5.28.0"></script>
+  <script src="kisa-core.js?v=5.29.0"></script>
+  <script src="americano.js?v=5.29.0"></script>
+  <script src="kisa-ui.js?v=5.29.0"></script>
 
   <script type="module">
     // ============================================================
@@ -392,7 +393,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.28.0';
+    const APP_VERSION = '5.29.0';
 
 
 
@@ -1014,10 +1015,16 @@
         ${cs.scoring === 'points' ? `<div class="seg" id="cPoints">${createPointModes(cs.type).map(([v, l]) => `<button type="button" data-v="${v}" class="${createPointsMode(cs) === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${createPointsMode(cs) !== 'free' ? `<label class="small" style="display:flex;align-items:center;gap:8px;">${createPointsMode(cs) === 'total' ? 'Pisteitä yhteensä' : 'Pisteeseen'} <input id="cTarget" class="field" type="number" inputmode="numeric" min="1" max="99" value="${createTarget(cs)}" style="min-height:40px;padding:4px 10px;width:5.5em;"><span class="muted">${createPointsMode(cs) === 'total' ? 'esim. 24 tai 32, toinen tulos täyttyy itse' : 'esim. 11 tai 21'}</span></label>` : '<div class="small muted">Vapaa pistemäärä (esim. aikaan pelattu). 0–0 ei kelpaa tulokseksi.</div>'}` : ''}
         ${cs.type === 'mexicano' ? `<div class="seg" id="cPairing"><button type="button" data-v="1+4" class="${cs.pairingMode === '1+4' ? 'on' : ''}">1+4 vs 2+3</button><button type="button" data-v="1+3" class="${cs.pairingMode === '1+3' ? 'on' : ''}">1+3 vs 2+4</button></div>` : ''}
-        ${cs.type === 'parisarja' ? `<div class="label" style="margin-top:2px;">Vastustajat</div><div class="seg" id="cPxMode"><button type="button" data-v="series" class="${cs.pxMode !== 'all' ? 'on' : ''}">Saman sarjan parit</button><button type="button" data-v="all" class="${cs.pxMode === 'all' ? 'on' : ''}">Kaikki parit</button></div>
-        <div class="small muted">${cs.pxMode === 'all' ? 'Mikä tahansa pari voi pelata mitä tahansa paria vastaan (esim. miespari sekaparia vastaan). Parisijoitus on yksi yhteinen lista.' : 'Miehet, seka ja naiset pelaavat omissa sarjoissaan, ja jokaisella sarjalla on oma sijoitus.'}</div>` : ''}
+        ${cs.type === 'parisarja' ? `<div class="label" style="margin-top:2px;">Vastustajat</div><div class="seg wrap" id="cPxMode"><button type="button" data-v="series" class="${cs.pxMode !== 'all' && cs.pxMode !== 'mix' ? 'on' : ''}">Saman sarjan parit</button><button type="button" data-v="all" class="${cs.pxMode === 'all' ? 'on' : ''}">Kaikki parit</button><button type="button" data-v="mix" class="${cs.pxMode === 'mix' ? 'on' : ''}">Parit + yksilöt</button></div>
+        <div class="small muted">${cs.pxMode === 'mix' ? 'Kiinteät parit (1–2 per pelaaja) pelaavat yhdessä valitun osuuden eristään, muut pelaavat yksilöinä lähellä omaa tasoaan olevan parin kanssa. Kaikki pelaavat kaikkia vastaan tasoikkunan sisällä. Aloitus rankingin tasoilla, sijoitus suoritustason mukaan. Sukupuolia ei tarvita.' : cs.pxMode === 'all' ? 'Mikä tahansa pari voi pelata mitä tahansa paria vastaan (esim. miespari sekaparia vastaan). Parisijoitus on yksi yhteinen lista.' : 'Miehet, seka ja naiset pelaavat omissa sarjoissaan, ja jokaisella sarjalla on oma sijoitus.'}</div>
+        ${cs.pxMode === 'mix' ? `<div class="label" style="margin-top:2px;">Kiinteä pari yhdessä</div><div class="seg" id="cPxTarget">${PX_TARGETS.map(t => `<button type="button" data-v="${t}" class="${createPxTarget(cs) === t ? 'on' : ''}">${Math.round(t * 100)} %</button>`).join('')}</div>
+        <div class="small muted">Osuus eristä, jotka yhden parin pelaaja pelaa kiinteän parinsa kanssa. Kahden parin pelaaja pelaa kaikki eränsä jommankumman parinsa kanssa.</div>
+        <div class="label" style="margin-top:2px;">Kemiabonus</div><div class="seg" id="cPxChem">${[['off', 'Pois'], ['low', 'Pieni'], ['high', 'Iso']].map(([v, l]) => `<button type="button" data-v="${v}" class="${createPxChem(cs) === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="small muted">Yksilöt, jotka ovat pärjänneet yhdessä odotettua paremmin, pelaavat useammin yhdessä.</div>` : ''}` : ''}
       </div>`;
     }
+    const createPxTarget = (cs) => PX_TARGETS.includes(Number(cs.pxTarget)) ? Number(cs.pxTarget) : 0.75;
+    const createPxChem = (cs) => cs.pxChem in PX_CHEM ? cs.pxChem : 'low';
     // Pisteytystapa luonnissa: americano ja mexicano oletuksena yhteensä 24, kunkku voittoon 21 (kunkussa ei tasapeliä)
     function createPointModes(type) {
       return type === 'kunkku' ? [['to', 'Voittoon'], ['free', 'Vapaa']] : [['total', 'Yhteensä'], ['to', 'Voittoon'], ['free', 'Vapaa']];
@@ -1036,9 +1043,9 @@
       if (tg) tg.oninput = () => { cs.target = Object.assign({}, cs.target, { [createPointsMode(cs)]: tg.value }); };
       const sel = $('cCourts');
       if (sel) sel.onchange = () => { cs.courts = Number(sel.value); renderCreate(); };
-      [['cScoring', 'scoring'], ['cPairing', 'pairingMode'], ['cPoints', 'pointsMode'], ['cPxMode', 'pxMode']].forEach(([id, key]) => {
+      [['cScoring', 'scoring'], ['cPairing', 'pairingMode'], ['cPoints', 'pointsMode'], ['cPxMode', 'pxMode'], ['cPxTarget', 'pxTarget'], ['cPxChem', 'pxChem']].forEach(([id, key]) => {
         const g = $(id);
-        if (g) g.querySelectorAll('button').forEach(b => { b.onclick = () => { cs[key] = b.dataset.v; renderCreate(); }; });
+        if (g) g.querySelectorAll('button').forEach(b => { b.onclick = () => { cs[key] = key === 'pxTarget' ? Number(b.dataset.v) : b.dataset.v; renderCreate(); }; });
       });
     }
 
@@ -1182,7 +1189,7 @@
           g.appendChild(none);
           namesAlpha(names).forEach(n => {
             const b = el('button', 'name-btn' + (cs.self === n ? ' on' : ''));
-            b.type = 'button'; b.textContent = n + (px ? ` (${pxr.genders[n]}${pe.levels[n] != null ? ', ' + levelLabel(pe.levels[n]) : ''})` : pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : '');
+            b.type = 'button'; b.textContent = n + (px ? ((x) => x.length ? ` (${x.join(', ')})` : '')([pxr.genders[n], pe.levels[n] != null ? levelLabel(pe.levels[n]) : null].filter(Boolean)) : pe.levels[n] != null ? ` (${levelLabel(pe.levels[n])})` : '');
             b.onclick = () => { cs.self = n; draw(); };
             g.appendChild(b);
           });
@@ -1200,7 +1207,7 @@
             resetEventState();
             backend.useDevice(!!cs.device);
             const pm = createPointsMode(cs);
-            const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode, pxCross: cs.type === 'parisarja' && cs.pxMode === 'all', pointsMode: pm, winningScore: cs.scoring === 'points' && pm !== 'free' ? createTarget(cs) : 0 } };
+            const mxOpts = cs.type === 'kisa' ? {} : { type: cs.type, settings: { courts: createCourts(cs, names.length), scoring: cs.scoring, pairingMode: cs.pairingMode, pxCross: cs.type === 'parisarja' && (cs.pxMode === 'all' || cs.pxMode === 'mix'), ...(cs.type === 'parisarja' && cs.pxMode === 'mix' ? { pxMix: true, pxTarget: createPxTarget(cs), pxChem: createPxChem(cs) } : {}), pointsMode: pm, winningScore: cs.scoring === 'points' && pm !== 'free' ? createTarget(cs) : 0 } };
             if (px) Object.assign(mxOpts, { genders: pxr.genders, pairs: pxr.pairs });
             await createAndEnter(name, cs.type === 'kisa' ? names : pe.entries.map(e => e.name), cs.self || null, { useSeedPrior: cs.seed, startLevels: pe.levels, ...mxOpts });
             hideLoading();
@@ -1215,19 +1222,20 @@
       const names = r.names, g = cs.genders = pxMergeGenders(names, cs.genders, null);
       v.innerHTML = `
         <div class="steps"><i class="on"></i><i class="on"></i><i></i></div>
-        <div style="flex:0 0 auto;"><h2>Sukupuolet</h2><div class="muted small">Napauta jokaiselle M (mies) tai N (nainen). Sukupuoli ratkaisee parin sarjan: miehet, seka tai naiset.</div></div>
+        <div style="flex:0 0 auto;"><h2>Sukupuolet</h2><div class="muted small">Napauta jokaiselle M (mies) tai N (nainen). Sukupuoli ratkaisee parin sarjan: miehet, seka tai naiset.${cs.pxMode === 'mix' ? ' <b>Parit + yksilöt -tilassa sukupuolet ovat vapaaehtoisia.</b>' : ' Parit + yksilöt -tilassa sukupuolia ei tarvita.'}</div></div>
         <div class="gender-head"><span id="cgSum" class="count-badge"></span><span id="cgFill" class="gender-fill"><button id="cgAllM" class="btn sm ghost" type="button">Loput M</button><button id="cgAllN" class="btn sm ghost" type="button">Loput N</button></span></div>
         <div class="grow scroll-y"><div class="gender-list" id="cgList"></div></div>
         <p id="cgErr" class="hint err create-err"></p>
-        <div class="btn-row" style="flex:0 0 auto;"><button id="cgBack" class="btn ghost" type="button">${icon('left')}<span>Takaisin</span></button><button id="cgNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
+        <div class="btn-row" style="flex:0 0 auto;"><button id="cgBack" class="btn ghost" type="button">${icon('left')}<span>Takaisin</span></button>${cs.pxMode !== 'mix' ? '<button id="cgMix" class="btn ghost" type="button"><span>Parit + yksilöt</span></button>' : ''}<button id="cgNext" class="btn" type="button"><span>Seuraava</span>${icon('right')}</button></div>`;
       const list = $('cgList');
+      const mixMode = () => cs.pxMode === 'mix';
       const sum = () => {
         const m = names.filter(n => g[n] === 'M').length, w = names.filter(n => g[n] === 'N').length, miss = names.length - m - w;
         const ser = { M: 0, S: 0, N: 0 };
         r.pairs.forEach(([a, b]) => { if (g[a] && g[b]) ser[pxSeriesOf(g[a], g[b])]++; });
         const b = $('cgSum');
         b.textContent = `${m} M · ${w} N` + (miss ? ` · ${miss} puuttuu` : (r.pairs.length ? ` · parit ${PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr].toLowerCase()} ${ser[sr]}`).join(', ')}` : ''));
-        b.className = 'count-badge' + (miss ? '' : (pxBuildError(names, g, r.pairs) ? ' bad' : ' ok'));
+        b.className = 'count-badge' + (miss && !mixMode() ? '' : (pxBuildError(names, g, r.pairs, { mix: mixMode() }) ? ' bad' : ' ok'));
         $('cgFill').hidden = !miss;
       };
       const draw = () => {
@@ -1245,9 +1253,11 @@
       $('cgAllN').onclick = () => fill('N');
       draw();
       $('cgBack').onclick = () => { cs.step = 1; renderCreate(); };
+      // Parit + yksilöt (5.29.0): sukupuolet vapaaehtoisia, tila valitaan myös tästä
+      if ($('cgMix')) $('cgMix').onclick = () => { cs.pxMode = 'mix'; renderCreate(); };
       $('cgNext').onclick = () => {
-        const miss = names.filter(n => !g[n]);
-        const e = miss.length ? `Valitse sukupuoli: ${miss.slice(0, 3).join(', ')}${miss.length > 3 ? ` ja ${miss.length - 3} muuta` : ''}.` : pxBuildError(names, g, r.pairs);
+        const miss = mixMode() ? [] : names.filter(n => !g[n]);
+        const e = miss.length ? `Valitse sukupuoli: ${miss.slice(0, 3).join(', ')}${miss.length > 3 ? ` ja ${miss.length - 3} muuta` : ''}. Parit + yksilöt -tilassa sukupuolia ei tarvita.` : pxBuildError(names, g, r.pairs, { mix: mixMode() });
         if (e) { $('cgErr').textContent = e; $('cgErr').className = 'hint err'; return; }
         cs.step = 3; renderCreate();
       };

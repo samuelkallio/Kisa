@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.28.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.29.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -934,7 +934,11 @@
         winningScore,
         pointsMode: winningScore ? pm : 'free',
         pairingMode: s.pairingMode === '1+3' ? '1+3' : '1+4',
-        pxCross: s.pxCross === true
+        pxCross: s.pxCross === true || s.pxMix === true,
+        // Parit + yksilöt (5.29.0): kiinteiden parien yhteispelien tavoiteosuus ja kemiabonus
+        pxMix: s.pxMix === true,
+        pxTarget: PX_TARGETS.includes(Number(s.pxTarget)) ? Number(s.pxTarget) : 0.75,
+        pxChem: s.pxChem in PX_CHEM ? s.pxChem : 'low'
       };
     }
     // Pisteytystavan kuvaus pelaajille, esim. "Pelataan yhteensä 24 pistettä". Tyhjä = ei tavoitetta.
@@ -956,6 +960,7 @@
     }
     function mxFormatLabel(ev) {
       const t = eventType(ev);
+      if (t === 'parisarja' && mxSettings(ev).pxMix) return EVENT_TYPE_LABELS[t] + ' + yksilöt';
       return mxEngineType(ev) !== t ? `${EVENT_TYPE_LABELS[t]} → ${EVENT_TYPE_LABELS[mxEngineType(ev)]}` : EVENT_TYPE_LABELS[t];
     }
     // Firebase palauttaa taulukon olioksi, jos siinä on aukkoja, ja jättää tyhjät taulukot pois
@@ -1365,6 +1370,7 @@
     }
     // Kierroksella r pelaamaan kelpaavat parit: voimassa, molemmat pelaajat mukana eikä pois peleistä, sarja tiedossa
     function pxActivePairs(ev, r) {
+      if (pxMix(ev)) return pxMixPairs(ev, r);
       const names = new Set((ev && ev.playerNames) || []), ina = decodeMap(ev && ev.inactive);
       return pxPairs(ev).filter(p => p.series && p.from <= r && (p.to == null || p.to > r)
         && names.has(p.a) && names.has(p.b) && !ina[p.a] && !ina[p.b]);
@@ -1446,9 +1452,16 @@
       if (!a || !b || a === b) return { error: 'Valitse kaksi eri pelaajaa.' };
       const miss = [a, b].find(p => !names.includes(p));
       if (miss) return { error: `${miss} ei ole tapahtumassa.` };
+      if (pxFindPair(ev, a, b)) return { error: `${a} ja ${b} ovat jo pari.` };
+      if (pxMix(ev)) {
+        // Parit + yksilöt: sukupuolta ei tarvita, enintään kaksi kiinteää paria pelaajaa kohden
+        const act = pxMixPairs(ev, mxRounds(ev).length);
+        const full = [a, b].find(p => act.filter(q => q.a === p || q.b === p).length >= PX_MIX_MAX_PAIRS);
+        if (full) return { error: `Pelaajalla ${full} on jo ${PX_MIX_MAX_PAIRS} kiinteää paria.` };
+        return { series: pxSeriesOf(g[a], g[b]) };
+      }
       const ng = [a, b].find(p => !g[p]);
       if (ng) return { error: `Pelaajalta ${ng} puuttuu sukupuoli.` };
-      if (pxFindPair(ev, a, b)) return { error: `${a} ja ${b} ovat jo pari.` };
       return { series: pxSeriesOf(g[a], g[b]) };
     }
     // Uusi pari (tai aiemmin poistettu pari takaisin, jolloin sen tulokset jatkuvat): { update, id, series } tai { error }.
@@ -1525,6 +1538,7 @@
       return { courts: C, sitOuts: order.filter(p => sitSet.has(p)), playing: order.filter(p => !sitSet.has(p)), tiebreakOrder };
     }
     function pxRound(ev, rounds, rng) {
+      if (mxSettings(ev).pxMix) return pxMixRound(ev, rounds, rng);
       const r = rounds.length, g = pxGenders(ev), cross = mxSettings(ev).pxCross;
       const plan = pxPlan(ev, rounds, rng);
       if (plan.error) return plan;
@@ -1671,12 +1685,300 @@
         engine: { tiebreakOrder: plan.tiebreakOrder }
       };
     }
+    // ---------- Parit + yksilöt (5.29.0, Samuelin pyyntö 19.12.2026) ----------
+    // Parit-muodon kolmas tila (settings.pxMix, aina myös pxCross): osalla pelaajista on 1–2 kiinteää paria, loput
+    // pelaavat yksilöinä. Kiinteä pari pelaa yhdessä tavoiteosuuden eristään (settings.pxTarget, oletus 75 %; kahden
+    // parin pelaajalla 100 %, jaettuna parien kesken). Yksilöt saavat lähellä omaa tasoaan olevan parin, ja hyvin yhdessä
+    // pärjänneet yksilöt pelaavat useammin yhdessä (kemiabonus, settings.pxChem). Kaikki joukkueet kohtaavat toisiaan
+    // tasoikkunan sisällä (kaikki vastaan kaikki, mutta kärki ei pelaa häntää vastaan). Sijoitus = suoritustaso
+    // (pxPerfFit): vain tapahtuman eristä laskettu taso, jossa voitto vahvoja vastaan on arvokkaampi.
+    // Seuraava kierros r+1 käyttää tasoja, jotka on laskettu kierrokseen r−1 asti (taso kierroksen viiveellä), joten
+    // kierros on tiedossa jo kierroksen r aikana (mxNextPreview). Kierrokset 1 ja 2: aloitustasot.
+    const PX_TARGETS = [0.5, 0.75, 1];
+    const PX_CHEM = { off: 0, low: 30, high: 80 };
+    const PX_MIX_W = { level: 1, rep: 4, consec: 3, band: 1, wBand: 4, wDiff: 0.3, opp: 1, met: 4, bal: 1, liveLambda: 1, perfLambda: 0.5 };
+    function pxMix(ev) { return isPxEvent(ev) && mxSettings(ev).pxMix; }
+    // Aloitustasot luokituksen yksiköiksi (ranking-asteikko 1000 + 100 × taso). Muulla asteikolla (esim. 1–10) annetut
+    // tasot standardoidaan rankingin tyypilliseen hajontaan. Tasoton = annettujen keskiarvo, ei tasoja = 0.
+    function pxMixStartMu(ev, names) {
+      const raw = decodeMap(ev && ev.startLevels), out = {};
+      const given = names.filter(n => typeof raw[n] === 'number' && Number.isFinite(raw[n]));
+      if (!given.length) { names.forEach(n => { out[n] = 0; }); return out; }
+      const vals = given.map(n => raw[n]).sort((a, b) => a - b), med = vals[Math.floor(vals.length / 2)];
+      let mu;
+      if (med >= 100) mu = (v) => (v - 1000) / 100;
+      else {
+        const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+        const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
+        mu = (v) => sd > 1e-9 ? 1.5 * (v - mean) / sd : 0;
+      }
+      const m = given.reduce((a, n) => a + mu(raw[n]), 0) / given.length;
+      names.forEach(n => { out[n] = given.includes(n) ? mu(raw[n]) : m; });
+      return out;
+    }
+    // Tasojen sovitus (MAP, logistinen pistesuhdemalli kuten luokituksessa ja rankingissa). games: [{ t1, t2, a, b, wo? }],
+    // prior {nimi: taso}, lam = lähtötason paino (pieni = tulokset ratkaisevat). -> {nimi: taso}
+    function pxPerfFit(names, prior, lam, games) {
+      const r = {}, byP = {};
+      names.forEach(p => { r[p] = prior[p] || 0; byP[p] = []; });
+      const gs = games.filter(g => g.t1.concat(g.t2).every(p => p in r)).map(g => {
+        const tot = g.a + g.b;
+        return { t1: g.t1, t2: g.t2, y: g.wo ? (g.a > g.b ? WIN_ONLY_Y : g.a < g.b ? 1 - WIN_ONLY_Y : 0.5) : (tot > 0 ? g.a / tot : 0.5) };
+      });
+      gs.forEach((g, gi) => { g.t1.forEach(p => byP[p].push([gi, 1])); g.t2.forEach(p => byP[p].push([gi, -1])); });
+      const diff = (g) => g.t1.reduce((s, p) => s + r[p], 0) - g.t2.reduce((s, p) => s + r[p], 0);
+      for (let it = 0; it < 200; it++) {
+        let mx = 0;
+        names.forEach(p => {
+          let grad = -lam * (r[p] - (prior[p] || 0)), h = lam;
+          byP[p].forEach(([gi, s]) => { const g = gs[gi], e = 1 / (1 + Math.exp(-RATING_K * diff(g))); grad += s * (g.y - e); h += RATING_K * e * (1 - e); });
+          const st = h > 0 ? grad / h : 0;
+          r[p] += st; mx = Math.max(mx, Math.abs(st));
+        });
+        if (mx < 1e-7) break;
+      }
+      return r;
+    }
+    // Kiinteät parit tässä tilassa: voimassa olevat, molemmat mukana eikä pois peleistä (sukupuolta ei tarvita)
+    function pxMixPairs(ev, r) {
+      const names = new Set((ev && ev.playerNames) || []), ina = decodeMap(ev && ev.inactive);
+      return pxPairs(ev).filter(p => p.from <= r && (p.to == null || p.to > r) && names.has(p.a) && names.has(p.b) && !ina[p.a] && !ina[p.b]);
+    }
+    const PX_MIX_MAX_PAIRS = 2;
+    // Pienimmän hinnan paritus (lista järjestyksessä, kumppani enintään win:n päästä). cost(x, y) -> luku.
+    function pxMinMatching(list, cost, win, cap) {
+      // ahne alku: vierekkäiset, jotta karsinnalla on raja heti
+      let best = null, nodes = 0;
+      if (list.length % 2 === 0) {
+        let c = 0; const t = [];
+        for (let i = 0; i < list.length; i += 2) { c += cost(list[i], list[i + 1]); t.push([list[i], list[i + 1]]); }
+        best = { c, t };
+      }
+      const acc = [];
+      const rec = (left, c) => {
+        if (++nodes > cap) return;
+        if (best && c >= best.c - 1e-12) return;
+        if (!left.length) { best = { c, t: acc.slice() }; return; }
+        const [x, ...rest] = left;
+        for (let i = 0; i < rest.length && i < win; i++) {
+          acc.push([x, rest[i]]);
+          rec(rest.filter((_, j) => j !== i), c + cost(x, rest[i]));
+          acc.pop();
+          if (nodes > cap) break;
+        }
+      };
+      rec(list, 0);
+      return best ? best.t : [];
+    }
+    function pxMixRound(ev, rounds, rng) {
+      const r = rounds.length, s = mxSettings(ev), W = PX_MIX_W;
+      const active = mxActiveNames(ev);
+      const C = Math.min(s.courts, Math.floor(active.length / 4));
+      if (C < 1) return { error: 'Pelaajia ei saa jaettua otteluihin: tarvitaan vähintään 4 pelaajaa.' };
+      const k = active.length - 4 * C;
+      const e = (ev && ev.engine) || {};
+      const lastSit = r ? rounds[r - 1].sitOuts : [];
+      const tiebreakOrder = mxTiebreak(e.tiebreakOrder, active, lastSit, rng);
+      const order = mxPickSitOuts(active, rounds, 0, tiebreakOrder).playing; // ensimmäinen = ensimmäisenä tauolle
+      const pairs = pxMixPairs(ev, r);
+      const matesOf = {}, pairsOf = {};
+      pairs.forEach(p => { [[p.a, p.b], [p.b, p.a]].forEach(([x, y]) => { (matesOf[x] = matesOf[x] || []).push(y); (pairsOf[x] = pairsOf[x] || []).push(p); }); });
+      // Historia (vain kokoonpanot, ei tuloksia): taukomäärät, pelit, kiinteät pelit, parien pelit, kumppanit, vastustajat
+      const cnt = {}, played = {}, G = {}, F = {}, pg = {}, pc = {}, opp = {}, met = {}, last = {};
+      rounds.forEach((rd, ri) => {
+        rd.sitOuts.forEach(p => { cnt[p] = (cnt[p] || 0) + 1; });
+        rd.matches.forEach(m => {
+          [[m.t1, m.p1], [m.t2, m.p2]].forEach(([t, id]) => {
+            t.forEach(p => { played[p] = true; G[p] = (G[p] || 0) + 1; if (id) F[p] = (F[p] || 0) + 1; });
+            if (id) pg[id] = (pg[id] || 0) + 1;
+            if (t.length === 2) { const kk = mxPairKey(t[0], t[1]); pc[kk] = (pc[kk] || 0) + 1; if (ri === r - 1) { last[t[0]] = t[1]; last[t[1]] = t[0]; } }
+          });
+          m.t1.forEach(a => m.t2.forEach(b => { const kk = mxPairKey(a, b); opp[kk] = (opp[kk] || 0) + 1; }));
+          const k1 = mxPairKey(m.t1[0], m.t1[1]), k2 = mxPairKey(m.t2[0], m.t2[1]), kk = k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1;
+          met[kk] = (met[kk] || 0) + 1;
+        });
+      });
+      // 1. Tauot: vähiten taukoja pitäneet; kiinteän parin jäsenet tauolle yhdessä, kun taukomäärät ovat samat
+      // (parillinen määrä paikkoja jäljellä). Parittomalla taukomäärällä ainakin yksi pari hajoaa tauon ajaksi.
+      const restKey = (p) => played[p] || !r ? (cnt[p] || 0) : 1e9;
+      const sit = new Set();
+      for (const p of order) {
+        if (sit.size >= k) break;
+        if (sit.has(p)) continue;
+        const mate = (matesOf[p] || []).find(q => !sit.has(q) && restKey(q) === restKey(p) && order.includes(q));
+        if (mate && sit.size + 2 <= k) { sit.add(p); sit.add(mate); } else sit.add(p);
+      }
+      const playing = order.filter(p => !sit.has(p));
+      const inPlay = new Set(playing);
+      // 2. Pelaavat kiinteät parit: jäsenten vaje tavoitteesta d = tavoite × (pelit + 1) − kiinteät pelit. Pari pelaa, kun
+      // vaje ylittää porrastetun kynnyksen (parit eri kierroksilla erillään). Kahden parin pelaajan pelit jaetaan pareille
+      // (vähemmän pelannut pari ensin). Pelaaja voi olla vain yhdessä pelaavassa parissa.
+      const tgt = (p) => (pairsOf[p] || []).length >= 2 ? 1 : s.pxTarget;
+      const d = (p) => tgt(p) * ((G[p] || 0) + 1) - (F[p] || 0);
+      const cand = [];
+      pairs.forEach((p, i) => {
+        if (!inPlay.has(p.a) || !inPlay.has(p.b)) return;
+        const off = (i / pairs.length) * 0.9;
+        const need = (x) => d(x) - (1 - off * (1 - tgt(x)));
+        const na = need(p.a), nb = need(p.b);
+        const ok = (na >= -1e-9 && nb >= -1e-9) || (na >= -1e-9 && d(p.b) >= -1e-9) || (nb >= -1e-9 && d(p.a) >= -1e-9);
+        if (!ok) return;
+        const bal = [p.a, p.b].reduce((t, x) => t + (pg[p.id] || 0) - Math.min(...pairsOf[x].map(q => pg[q.id] || 0)), 0);
+        cand.push({ p, w: 10 + na + nb - W.bal * bal });
+      });
+      let sel = [], selW = 0, sn = 0;
+      const recS = (j, used, cur, w) => {
+        if (++sn > 200000) return;
+        if (j === cand.length) { if (w > selW + 1e-9) { selW = w; sel = cur.slice(); } return; }
+        const c = cand[j];
+        if (!used.has(c.p.a) && !used.has(c.p.b)) {
+          used.add(c.p.a); used.add(c.p.b); cur.push(c.p);
+          recS(j + 1, used, cur, w + c.w);
+          cur.pop(); used.delete(c.p.a); used.delete(c.p.b);
+        }
+        recS(j + 1, used, cur, w);
+      };
+      recS(0, new Set(), [], 0);
+      // 3. Tasot viiveellä (tulokset kierrokseen r−2 asti) ja kemia samoista eristä
+      const start = pxMixStartMu(ev, active);
+      const lagGames = [];
+      rounds.forEach((rd, ri) => {
+        if (ri >= r - 1) return;
+        rd.matches.forEach((m, c) => { const res = mxResult(ev, ri, c); if (res) lagGames.push({ t1: m.t1, t2: m.t2, a: res.a, b: res.b, wo: s.scoring === 'win' }); });
+      });
+      const mu = pxPerfFit(active, start, W.liveLambda, lagGames);
+      const lv = (p) => mu[p] || 0;
+      const chemS = {}, chemN = {};
+      lagGames.forEach(g => {
+        const tot = g.a + g.b, y = g.wo ? (g.a > g.b ? WIN_ONLY_Y : g.a < g.b ? 1 - WIN_ONLY_Y : 0.5) : (tot > 0 ? g.a / tot : 0.5);
+        const ex = 1 / (1 + Math.exp(-RATING_K * (lv(g.t1[0]) + lv(g.t1[1]) - lv(g.t2[0]) - lv(g.t2[1]))));
+        [[g.t1, y - ex], [g.t2, ex - y]].forEach(([t, res]) => { const kk = mxPairKey(t[0], t[1]); chemS[kk] = (chemS[kk] || 0) + res; chemN[kk] = (chemN[kk] || 0) + 1; });
+      });
+      const wChem = PX_CHEM[s.pxChem];
+      // 4. Muut parit: pienin hinta (tasoero, toistot, peräkkäisyys, kemiabonus). Kiinteä pari ei pelaa yhdessä kierroksella,
+      // jolla se on erillään.
+      const fixedSet = new Set(sel.flatMap(p => [p.a, p.b]));
+      const pool = playing.filter(p => !fixedSet.has(p)).sort((a, b) => lv(b) - lv(a) || order.indexOf(a) - order.indexOf(b));
+      const pcost = (a, b) => {
+        const kk = mxPairKey(a, b), n = chemN[kk] || 0, chem = n ? chemS[kk] / (n + 1) : 0;
+        return W.level * (lv(a) - lv(b)) ** 2 + W.rep * (pc[kk] || 0) ** 2 + (last[a] === b ? W.consec : 0)
+          - wChem * Math.max(0, chem) + ((matesOf[a] || []).includes(b) ? 1000 : 0);
+      };
+      const loose = pxMinMatching(pool, pcost, 4, 150000);
+      // 5. Ottelut tasoikkunassa: joukkueiden tasoero yli ikkunan maksaa paljon, aiemmin kohdatut vastustajat ja samat ottelut
+      // maksavat, jotta vastustajat vaihtelevat.
+      const teams = sel.map(p => ({ t: [p.a, p.b], id: p.id })).concat(loose.map(t => ({ t, id: null })));
+      teams.forEach(x => { x.s = lv(x.t[0]) + lv(x.t[1]); x.k = mxPairKey(x.t[0], x.t[1]); });
+      teams.sort((x, y) => y.s - x.s || order.indexOf(x.t[0]) - order.indexOf(y.t[0]));
+      const mcost = (x, y) => {
+        const df = Math.abs(x.s - y.s);
+        let rep = 0; x.t.forEach(a => y.t.forEach(b => { rep += opp[mxPairKey(a, b)] || 0; }));
+        const kk = x.k < y.k ? x.k + '|' + y.k : y.k + '|' + x.k;
+        return W.wBand * Math.max(0, df - W.band) ** 2 + W.wDiff * df * df + W.opp * rep + W.met * (met[kk] || 0);
+      };
+      const games = pxMinMatching(teams, mcost, 6, 150000);
+      return {
+        round: {
+          sitOuts: order.filter(p => sit.has(p)),
+          matches: games.map(([x, y]) => Object.assign({ t1: x.t.slice(), t2: y.t.slice(), series: PX_CROSS }, x.id ? { p1: x.id } : {}, y.id ? { p2: y.id } : {}))
+        },
+        engine: { tiebreakOrder }
+      };
+    }
+    // Suoritustaso (sijoitus): kaikki aloittavat samalta tasolta, aloitustasot eivät vaikuta. -> {nimi: taso}
+    function pxMixPerf(ev, opts = {}) {
+      const games = mxGames(ev, opts);
+      const names = Array.from(new Set(((ev && ev.playerNames) || []).concat(games.flatMap(g => g.t1.concat(g.t2)))));
+      return pxPerfFit(names, {}, PX_MIX_W.perfLambda, games);
+    }
+    // Pelaajalista: kaikki erät, järjestys suoritustason mukaan. Rivi kuten mxStandings + perf ja level (näyttöluku).
+    function pxMixStandings(ev, opts = {}) {
+      const games = mxGames(ev, opts);
+      const names = Array.from(new Set(((ev && ev.playerNames) || []).concat(games.flatMap(g => g.t1.concat(g.t2)))));
+      const st = gameStats(games, names), perf = pxPerfFit(names, {}, PX_MIX_W.perfLambda, games);
+      const ina = decodeMap(ev && ev.inactive), sit = {};
+      mxRounds(ev).forEach((rd, i) => { if (opts.maxRound === undefined || i <= opts.maxRound) rd.sitOuts.forEach(p => { sit[p] = (sit[p] || 0) + 1; }); });
+      const idx = {}; ((ev && ev.playerNames) || []).forEach((p, i) => { idx[p] = i; });
+      const rows = names.map(p => {
+        const row = statsRow(p, st[p] || { wins: 0, ties: 0, losses: 0, played: 0, pf: 0, pa: 0 }, 0);
+        delete row.rating;
+        return Object.assign(row, { sitOuts: sit[p] || 0, inactive: !!ina[p], perf: perf[p] || 0, level: pxPerfLabel(perf[p]) });
+      });
+      return pxPerfRank(rows, (x) => idx[x.name] ?? 1e9);
+    }
+    // Suoritustaso näytettäväksi ranking-asteikolla (1000 = tapahtuman keskitaso)
+    function pxPerfLabel(v) { return Math.round(1000 + 100 * (v || 0)); }
+    // Kiinteiden parien lista: parin suoritustaso vain yhdessä pelatuista eristä, vastustajien suoritustasot pelaajalistasta.
+    // Rivi kuten pxStandingsCore + perf (parin taso pelaajan asteikolla, keskiarvo kahdesta) ja level (näyttöluku).
+    function pxMixPairRows(ev, opts = {}) {
+      const rounds = mxRounds(ev), cur = rounds.length - 1, wo = mxSettings(ev).scoring === 'win';
+      const perf = pxMixPerf(ev, opts);
+      const all = pxPairs(ev), playedIn = {}, games = [], byPair = {};
+      rounds.forEach((rd, r) => {
+        if (opts.maxRound !== undefined && r > opts.maxRound) return;
+        rd.matches.forEach((m, c) => {
+          [m.p1, m.p2].forEach(id => { if (id) (playedIn[id] = playedIn[id] || new Set()).add(r); });
+          const res = mxResult(ev, r, c);
+          if (!res || (!m.p1 && !m.p2)) return;
+          games.push({ t1: [m.p1 || '\u0000t'], t2: [m.p2 || '\u0000t'], a: res.a, b: res.b });
+          const tot = res.a + res.b;
+          const y = wo ? (res.a > res.b ? WIN_ONLY_Y : res.a < res.b ? 1 - WIN_ONLY_Y : 0.5) : (tot > 0 ? res.a / tot : 0.5);
+          const sumOf = (t) => t.reduce((q, p) => q + (perf[p] || 0), 0);
+          if (m.p1) (byPair[m.p1] = byPair[m.p1] || []).push({ y, opp: sumOf(m.t2) });
+          if (m.p2) (byPair[m.p2] = byPair[m.p2] || []).push({ y: 1 - y, opp: sumOf(m.t1) });
+        });
+      });
+      const st = gameStats(games, all.map(p => p.id));
+      const ina = decodeMap(ev && ev.inactive), lastR = opts.maxRound !== undefined ? Math.min(opts.maxRound, cur) : cur;
+      // parin taso (kahden pelaajan summa) Newtonilla, lähtöarvo 0 (keskitaso), paino kuten pelaajilla
+      const pairPerf = (list) => {
+        let x = 0;
+        for (let it = 0; it < 100; it++) {
+          let grad = -PX_MIX_W.perfLambda * x, h = PX_MIX_W.perfLambda;
+          list.forEach(g => { const e = 1 / (1 + Math.exp(-RATING_K * (x - g.opp))); grad += g.y - e; h += RATING_K * e * (1 - e); });
+          const step = grad / h; x += step;
+          if (Math.abs(step) < 1e-7) break;
+        }
+        return x;
+      };
+      const rows = all.filter(p => playedIn[p.id] || p.to == null).map(p => {
+        const row = statsRow(p.id, st[p.id], 0);
+        delete row.rating;
+        let so = 0;
+        for (let r = p.from; r <= lastR && (p.to == null || r < p.to); r++) if (!(playedIn[p.id] && playedIn[p.id].has(r))) so++;
+        const pf = (byPair[p.id] || []).length ? pairPerf(byPair[p.id]) / 2 : 0;
+        return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: null,
+          perf: pf, level: pxPerfLabel(pf), replaces: pxReplaces(ev, p, all), inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
+      });
+      return pxPerfRank(rows, pxIdNum);
+    }
+    // Järjestys suoritustason mukaan (tasatilanteessa voitto-%, piste-ero, pelit). Sijan saa, kun on pelannut vähintään
+    // puolet kärjen pelimäärästä (kuten muissa pelaajalistoissa).
+    function pxPerfRank(rows, tieKey) {
+      const maxPlayed = rows.reduce((mx, x) => Math.max(mx, x.played), 0);
+      const minGames = Math.max(1, Math.ceil(maxPlayed * MX_MIN_GAMES_SHARE));
+      rows.forEach(x => { x.ranked = x.played >= minGames; });
+      const same = (x, y) => Math.abs(x.perf - y.perf) < 1e-9 && Math.abs(x.winRate - y.winRate) < 1e-9;
+      rows.sort((x, y) => {
+        if (x.ranked !== y.ranked) return x.ranked ? -1 : 1;
+        if (Math.abs(y.perf - x.perf) > 1e-9) return y.perf - x.perf;
+        if (Math.abs(y.winRate - x.winRate) > 1e-9) return y.winRate - x.winRate;
+        if (Math.abs(y.avgPointDiff - x.avgPointDiff) > 1e-9) return y.avgPointDiff - x.avgPointDiff;
+        if (y.played !== x.played) return y.played - x.played;
+        return tieKey(x) - tieKey(y);
+      });
+      rows.forEach((x, i) => { x.place = !x.ranked ? null : (i > 0 && rows[i - 1].ranked && same(rows[i - 1], x) ? rows[i - 1].place : i + 1); });
+      rows.minGames = minGames;
+      return rows;
+    }
     // Sijoitus sarjoittain pareittain, sama järjestys kuin muissa muodoissa (voitto-%, piste-eron keskiarvo, pelit).
     // Sijan saa jokainen pari, jolla on pelejä (5.11.0, pxRankRows).
     // -> { M: rows, S: rows, N: rows } (Kaikki parit -tilassa { A: rows }, opts.bySeries -> { M, S, N } vain sarjan sisäisistä eristä), rivi { id, name, a, b, series, wins, ties, losses, played, winRate,
     // pointDiffSum, avgPointDiff, sitOuts, oppWinRate, replaces, inactive, ranked, place }, rows.minGames. opts.maxRound kuten mxStandings.
     function pxStandings(ev, opts = {}) {
       const cross = pxCross(ev);
+      // Parit + yksilöt (5.29.0): yksi lista suoritustason mukaan, ei sarjoittaisia listoja
+      if (pxMix(ev)) return opts.bySeries ? { M: [], S: [], N: [] } : { [PX_CROSS]: pxMixPairRows(ev, opts) };
       // Sarjan sisäinen erä: molemmat joukkueet kuuluvat sarjaan (kiinteä pari sarjansa mukaan, tilapäispari sukupuolten
       // mukaan). Sarjoittaiset listat lasketaan vain niistä (Kaikki parit -tilassa 5.16.0, saman sarjan tilassa 5.17.0,
       // Samuelin pyynnöt 15.12.2026); myös vastusten taso. Sarjojen väliset erät näkyvät vain pelaajan omissa
@@ -1763,7 +2065,17 @@
     }
     // Luonnin tarkistus: kaikilla sukupuoli ja parit kelpaavat. Kiinteitä pareja ei tarvita: pelaajat ilman paria
     // pelaavat tilapäispareina (5.8.0).
-    function pxBuildError(names, genders, pairs) {
+    function pxBuildError(names, genders, pairs, opts = {}) {
+      if (opts.mix) {
+        // Parit + yksilöt: sukupuolet valinnaisia, enintään kaksi kiinteää paria pelaajaa kohden
+        for (const [a, b] of pairs) {
+          if (!names.includes(a) || !names.includes(b) || a === b) return `Pari ${a} + ${b} ei kelpaa.`;
+        }
+        const over = names.find(n => pairs.filter(([a, b]) => a === n || b === n).length > PX_MIX_MAX_PAIRS);
+        if (over) return `Pelaajalla ${over} on yli ${PX_MIX_MAX_PAIRS} kiinteää paria.`;
+        if (names.length < 4) return 'Tarvitaan vähintään 4 pelaajaa.';
+        return null;
+      }
       const miss = names.find(n => genders[n] !== 'M' && genders[n] !== 'N');
       if (miss) return `Anna pelaajan ${miss} sukupuoli: ${miss};M tai ${miss};N.`;
       for (const [a, b] of pairs) {
@@ -1880,7 +2192,7 @@
     // muuten järjestäjän antama aloitustaso (startLevels), muuten puuttuu (järjestäjältä kysytään).
     // -> { names (aktiiviset, sukupuoli tiedossa), levels {nimi: taso}, source {nimi: 'ranking' | 'event'}, missing: [nimi] }
     function pxSuggestLevels(ev, rankLevels) {
-      const g = pxGenders(ev), names = mxActiveNames(ev).filter(n => g[n]);
+      const g = pxGenders(ev), mix = pxMix(ev), names = mxActiveNames(ev).filter(n => mix || g[n]);
       const own = decodeMap(ev && ev.startLevels), rk = rankLevels || {};
       const out = { names, levels: {}, source: {}, missing: [] };
       names.forEach(n => {
@@ -2118,13 +2430,14 @@
       if (type === 'americano') settings.courts = schedules[names.length][0].length;
       if (type === 'mexicano') settings.pairingMode = s.pairingMode;
       if (type === 'parisarja' && s.pxCross) settings.pxCross = true;
+      if (type === 'parisarja' && s.pxMix) Object.assign(settings, { pxMix: true, pxTarget: s.pxTarget, pxChem: s.pxChem });
       const px = type === 'parisarja';
       const genders = {}, pairs = {};
       if (px) {
         const g = opts.genders || {}, pl = opts.pairs || [];
-        const perr = pxBuildError(names, g, pl);
+        const perr = pxBuildError(names, g, pl, { mix: s.pxMix });
         if (perr) throw new Error(perr);
-        names.forEach(n => { genders[n] = g[n]; });
+        names.forEach(n => { if (g[n] === 'M' || g[n] === 'N') genders[n] = g[n]; });
         pl.forEach(([a, b], i) => { pairs['p' + (i + 1)] = { a, b, from: 0 }; });
       }
       const levels = {};
@@ -2184,6 +2497,7 @@
     // opts.maxRound: tilanne tämän kierroksen jälkeen.
     const MX_MIN_GAMES_SHARE = 0.5;
     function mxStandings(ev, opts = {}) {
+      if (pxMix(ev)) return pxMixStandings(ev, opts);
       const games = mxGames(ev, opts);
       const names = Array.from(new Set(((ev && ev.playerNames) || []).concat(games.flatMap(g => g.t1.concat(g.t2)))));
       const st = gameStats(games, names);
@@ -2308,7 +2622,8 @@
       const type = eventType(ev);
       if (type === 'kisa') return { seed: !!(ev && ev.useSeedPrior) };
       const s = mxSettings(ev);
-      const out = { scoring: s.scoring, pointsMode: s.pointsMode, pairingMode: s.pairingMode, pxMode: s.pxCross ? 'all' : 'series' };
+      const out = { scoring: s.scoring, pointsMode: s.pointsMode, pairingMode: s.pairingMode, pxMode: s.pxMix ? 'mix' : s.pxCross ? 'all' : 'series' };
+      if (s.pxMix) Object.assign(out, { pxTarget: s.pxTarget, pxChem: s.pxChem });
       if (type === 'mexicano' || type === 'kunkku') out.seed = !!(ev && ev.useSeedPrior);
       if (s.winningScore) out.target = { [s.pointsMode]: s.winningScore };
       if (type !== 'americano') out.courts = s.courts;
@@ -2348,7 +2663,9 @@
       if (s.scoring === 'win' || s.scoring === 'points') settings.scoring = s.scoring;
       if (MX_POINTS_MODES.includes(s.pointsMode)) settings.pointsMode = s.pointsMode;
       if (s.pairingMode === '1+3' || s.pairingMode === '1+4') settings.pairingMode = s.pairingMode;
-      if (s.pxMode === 'all' || s.pxMode === 'series') settings.pxMode = s.pxMode;
+      if (s.pxMode === 'all' || s.pxMode === 'series' || s.pxMode === 'mix') settings.pxMode = s.pxMode;
+      if (PX_TARGETS.includes(Number(s.pxTarget))) settings.pxTarget = Number(s.pxTarget);
+      if (s.pxChem in PX_CHEM) settings.pxChem = s.pxChem;
       const c = Math.floor(Number(s.courts));
       if (c >= 1 && c <= 50) settings.courts = c;
       if (s.target && typeof s.target === 'object') {
@@ -2582,7 +2899,7 @@
         if ('total' in b) o.total = int(v.total, 1, MX_MAX_SCORE, b.total);
         o.to = int(v.to, 1, MX_MAX_SCORE, b.to);
         if ('pairingMode' in b) o.pairingMode = v.pairingMode === '1+3' || v.pairingMode === '1+4' ? v.pairingMode : b.pairingMode;
-        if ('pxMode' in b) o.pxMode = v.pxMode === 'all' || v.pxMode === 'series' ? v.pxMode : b.pxMode;
+        if ('pxMode' in b) o.pxMode = v.pxMode === 'all' || v.pxMode === 'series' || v.pxMode === 'mix' ? v.pxMode : b.pxMode;
         if ('courts' in b) o.courts = int(v.courts, 0, CREATE_MAX_COURTS, b.courts);
         out[t] = o;
       });
