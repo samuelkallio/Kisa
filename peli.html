@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.28.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.29.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -37,6 +37,8 @@
   pelatun kierroksen; jo arvottu pelaamaton kierros näkyy vasta, kun järjestäjä avaa tapahtuman uudelleen.
   5.28.0: Parit, Pelaajat-näkymä: parin yhteistaso (kisa-core.js pxPairLevels), parit sarjoittain yhteistason mukaan
   laskevasti, yli 20 % alle sarjan keskiarvon korostettu oranssilla. Kuka olet -nimet aakkosjärjestyksessä.
+  5.29.0: Parit + yksilöt (settings.pxMix): 1–2 kiinteää paria pelaajalle, yksilöt tasonsa mukaan, ottelut tasoikkunassa,
+  taso kierroksen viiveellä (seuraava kenttä etukäteen), sijoitus suoritustason mukaan (kisa-core.js pxMixRound, pxPerfFit).
   5.27.0: Seuraavaksi: Parit- ja Ameri-muodossa valmiin kentän pelaajille näkyy heti seuraava kenttä, pari ja
   vastustajat tai tauko (Peli, Kierros, TV), kiinteä arvonnan siemen (kisa-core.js mxNextPreview).
   5.26.0: Hallinnassa Vie tiedostoon (koko tapahtuma, pohja tai tulokset CSV, kisa-ui.js openExportSheet). Kierros-
@@ -80,7 +82,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.28.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.29.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -179,14 +181,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.28.0"></script>
-  <script src="kisa-core.js?v=5.28.0"></script>
-  <script src="americano.js?v=5.28.0"></script>
-  <script src="kisa-ui.js?v=5.28.0"></script>
-  <script src="ranking-core.js?v=5.28.0"></script>
+  <script src="qrcode.js?v=5.29.0"></script>
+  <script src="kisa-core.js?v=5.29.0"></script>
+  <script src="americano.js?v=5.29.0"></script>
+  <script src="kisa-ui.js?v=5.29.0"></script>
+  <script src="ranking-core.js?v=5.29.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.28.0';
+    const PELI_VERSION = '5.29.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -249,7 +251,7 @@
     const tmp = (m, i) => m.series && !(i === 1 ? m.p1 : m.p2) ? ' <span class="tiny muted">tilapäinen</span>' : '';
     const sxTag = (sr) => sr ? `<span class="sx sx-${sr}">${esc(PX_SERIES_LABELS[sr])}</span>` : '';
     // Ottelun sarjamerkintä (Kaikki parit -tilassa esim. "Miehet – Seka")
-    const mxTag = (m) => m && m.series ? `<span class="sx sx-${pxMatchClass(ev, m)}">${esc(pxMatchLabel(ev, m))}</span>` : '';
+    const mxTag = (m) => m && m.series && !pxMix(ev) ? `<span class="sx sx-${pxMatchClass(ev, m)}">${esc(pxMatchLabel(ev, m))}</span>` : '';
 
     // ---------- Yhteys ja päivitys (kuten index.html) ----------
     let connState = 'ok', pendingShown = 0, pendingTimer = null;
@@ -575,16 +577,21 @@
     // ---------- Parisarjan aloitus (5.12.0): ensimmäinen kierros vasta, kun järjestäjä on muodostanut parit ----------
     function startSummaryHtml() {
       const sm = pxStartSummary(ev);
+      if (pxMix(ev)) return `<div class="small">Kiinteitä pareja ${sm.pairs}</div>`
+        + (sm.unpaired.length ? `<div class="small muted">Yksilöt (${sm.unpaired.length}): ${sm.unpaired.map(esc).join(', ')}</div>` : '<div class="small muted">Kaikilla pelaajilla on kiinteä pari.</div>');
       return `<div class="small">Parit: ${PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${sm.counts[sr]}`).join(' · ')}</div>`
         + (sm.unpaired.length ? `<div class="small muted">Ilman paria (pelaavat tilapäisparina): ${sm.unpaired.map(esc).join(', ')}</div>` : '<div class="small muted">Kaikilla pelaajilla on pari.</div>');
     }
     function startCard(withPlayersLink) {
       const card = document.createElement('div'); card.className = 'card col start-card';
-      card.innerHTML = `<h2>Peli ei ole vielä alkanut</h2><div class="small muted">Tee haluamasi parit ensin käsin: valitse pelaaja ja napauta toista. Ehdota parit säilyttää ne ja täydentää loput tasojen mukaan (jokaiselle 2–3 paria). Ensimmäinen kierros arvotaan, kun painat Aloita.</div>${startSummaryHtml()}`;
+      const mix = pxMix(ev);
+      card.innerHTML = `<h2>Peli ei ole vielä alkanut</h2><div class="small muted">${mix
+        ? 'Merkitse kiinteät parit: valitse pelaaja ja napauta toista (enintään 2 paria pelaajalle). Muut pelaavat yksilöinä. Aloitustasot haetaan rankingista, kun painat Aloita, ja puuttuvat voit antaa itse.'
+        : 'Tee haluamasi parit ensin käsin: valitse pelaaja ja napauta toista. Ehdota parit säilyttää ne ja täydentää loput tasojen mukaan (jokaiselle 2–3 paria). Ensimmäinen kierros arvotaan, kun painat Aloita.'}</div>${startSummaryHtml()}`;
       const row = document.createElement('div'); row.className = 'btn-row wrap';
-      if (withPlayersLink) row.appendChild(btn('Muodosta parit', 'ghost', () => switchTab('players'), 'users'));
-      if (!closed()) row.appendChild(btn('Ehdota parit', pxPairs(ev).length ? 'ghost' : '', () => openSuggestSheet(), 'users'));
-      const go = btn('Aloita 1. kierros', pxPairs(ev).length ? '' : 'ghost', () => startFirstRound(), 'check');
+      if (withPlayersLink) row.appendChild(btn(mix ? 'Kiinteät parit' : 'Muodosta parit', 'ghost', () => switchTab('players'), 'users'));
+      if (!closed() && !mix) row.appendChild(btn('Ehdota parit', pxPairs(ev).length ? 'ghost' : '', () => openSuggestSheet(), 'users'));
+      const go = btn('Aloita 1. kierros', pxPairs(ev).length || mix ? '' : 'ghost', () => startFirstRound(), 'check');
       go.disabled = closed();
       row.appendChild(go);
       card.appendChild(row);
@@ -692,7 +699,52 @@
       if (isOrg()) { m.appendChild(startCard(true)); return; }
       m.insertAdjacentHTML('beforeend', `<div class="card col"><h2>Peli alkaa pian</h2><div class="small muted">Järjestäjä muodostaa parit. Ensimmäinen kierros näkyy tässä, kun järjestäjä aloittaa pelin.</div></div>`);
     }
+    // Parit + yksilöt (5.29.0): aloitustasot rankingista (nimimerkillä) tai järjestäjältä ennen ensimmäistä kierrosta,
+    // jotta jo ensimmäiset erät ovat tasaisia. Löytyneet ja annetut tasot tallentuvat aloitustasoiksi.
+    function openMixStartSheet() {
+      let rk = null, typed = {};
+      openSheetT('Aloitetaanko peli?', (sh, close) => {
+        const draw = () => {
+          sh.innerHTML = '';
+          if (!rk) { sh.insertAdjacentHTML('beforeend', '<p class="small muted">Haetaan aloitustasoja rankingista…</p>'); return; }
+          const st = pxSuggestLevels(ev, rk.levels);
+          const sm = pxStartSummary(ev);
+          const fromRk = Object.keys(st.source).filter(n => st.source[n] === 'ranking').length;
+          const rkNote = !rk.error ? `Rankingista (${esc(rk.rankingName)}) löytyi ${fromRk}/${st.names.length} pelaajaa.` : `${esc(rk.error)} Tasot otetaan tapahtumasta.`;
+          sh.insertAdjacentHTML('beforeend', `<p class="small" style="margin:0;">Kiinteitä pareja ${sm.pairs}, yksilöitä ${sm.unpaired.length}. Kiinteä pari pelaa yhdessä ${Math.round(mxSettings(ev).pxTarget * 100)} % eristään (kahden parin pelaaja kaikki eränsä jommankumman kanssa).</p>
+            <p class="small muted" style="margin:0;">${rkNote}${st.missing.length ? ` Anna aloitustaso puuttuville${rk.range ? ` (rankingin tasot ${rk.range[0]}–${rk.range[2]}, keskimmäinen ${rk.range[1]})` : ''}. Tyhjä = muiden keskiarvo.` : ''}</p>`);
+          const box = document.createElement('div'); box.className = 'col'; box.style.gap = '6px';
+          st.missing.forEach(n => {
+            const row = document.createElement('label'); row.className = 'row between';
+            row.innerHTML = `<span><b>${esc(n)}</b></span><input class="field" type="text" inputmode="decimal" data-lv="${esc(n)}" value="${typed[n] != null ? esc(levelLabel(typed[n])) : ''}" placeholder="${rk.range ? rk.range[1] : 'taso'}" style="max-width:120px;min-height:42px;">`;
+            box.appendChild(row);
+          });
+          sh.appendChild(box);
+          const err = document.createElement('p'); err.className = 'hint'; sh.appendChild(err);
+          const row = document.createElement('div'); row.className = 'btn-row';
+          row.appendChild(btn('Peruuta', 'ghost', close));
+          row.appendChild(btn('Aloita 1. kierros', '', async () => {
+            for (const inp of sh.querySelectorAll('[data-lv]')) {
+              const v = parseLevel(inp.value);
+              if (Number.isNaN(v)) { err.textContent = `Pelaajan ${inp.dataset.lv} taso "${inp.value}" ei ole luku.`; err.className = 'hint err'; return; }
+              if (v == null) delete typed[inp.dataset.lv]; else typed[inp.dataset.lv] = v;
+            }
+            const own = decodeMap(ev.startLevels), merged = Object.assign({}, own);
+            Object.keys(st.levels).forEach(n => { merged[n] = st.levels[n]; });
+            Object.keys(typed).forEach(n => { merged[n] = typed[n]; });
+            const changed = Object.keys(merged).some(n => merged[n] !== own[n]);
+            if (changed && !(await write(() => backend.update('events/' + CODE, { startLevels: encodeMap(merged) }), 'Aloitustasot tallennettu'))) return;
+            close();
+            await nextRound();
+          }, 'check'));
+          sh.appendChild(row);
+        };
+        draw();
+        loadRankingLevels(pxSuggestLevels(ev).names).then(r => { rk = r; draw(); });
+      });
+    }
     async function startFirstRound() {
+      if (pxMix(ev)) { openMixStartSheet(); return; }
       const sm = pxStartSummary(ev);
       const text = `Parit: ${PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${sm.counts[sr]}`).join(', ')}.`
         + (sm.unpaired.length ? ` Ilman paria (pelaavat tilapäisparina): ${sm.unpaired.join(', ')}.` : '')
@@ -742,7 +794,37 @@
     // Korvaavan parin merkintä (5.14.0): kenen tilalle pari tuli kesken tapahtuman (pxReplaces, kisa-core.js)
     const pxReplTag = (x) => x && x.replaces && x.replaces.length ? ` <span class="tag">korvaa: ${esc(x.replaces.join(', '))}</span>` : '';
     // Parisarja: sijoitus pareittain, jokaiselle sarjalle oma taulukko (pxStandings, kisa-core.js)
+    // Parit + yksilöt (5.29.0): pelaajalista ja kiinteiden parien lista suoritustason mukaan (Taso-sarake)
+    function renderMixStandings(m) {
+      const win = mxSettings(ev).scoring === 'win';
+      m.innerHTML = '';
+      m.appendChild(standingsHead([
+        '<b>Järjestys: suoritustaso.</b> Se lasketaan vain tämän tapahtuman eristä: taso, jolla pelaajan erät olisivat odotetusti päättyneet niin kuin ne päättyivät, kun parikaverin ja vastustajien tasot otetaan huomioon. Kaikki aloittavat samalta tasolta (1000), eivätkä aloitustasot tai ranking vaikuta järjestykseen.',
+        'Voitto vahvoja vastaan nostaa tasoa enemmän kuin voitto heikkoja vastaan, ja tappio heikoille laskee enemmän kuin tappio vahvoille. Voitto vahvan parikaverin kanssa on vähemmän arvokas kuin voitto heikon kanssa.' + (win ? '' : ' Pisteet ratkaisevat, ei vain voitto: tiukka tappio kärkiparille on parempi suoritus kuin selvä tappio.'),
+        'Taso tarkentuu illan mittaan: jos voitettu vastustaja osoittautuu myöhemmin vahvaksi, aiempi voitto muuttuu arvokkaammaksi. Siksi sija voi muuttua, vaikka et itse pelaisi.',
+        '<b>Pelaajat</b>: kaikki erät. <b>Kiinteät parit</b>: vain yhdessä pelatut erät. Sijoitukseen pääsee, kun on pelannut vähintään puolet kärjen pelimäärästä.'
+      ]));
+      const table = (title, sub, rows, kind) => {
+        if (!rows.length) return;
+        const box = document.createElement('div'); box.className = 'px-series col'; box.style.gap = '6px';
+        box.innerHTML = `<h3>${esc(title)}<span class="small muted">${esc(sub)}</span></h3>`;
+        const card = document.createElement('div'); card.className = 'card'; card.style.padding = '4px 8px';
+        const ranked = rows.filter(x => x.ranked).length;
+        const isMe = (x) => !!me && (kind === 'pair' ? (x.a === me || x.b === me) : x.name === me);
+        const cols = 5 + (win ? 0 : 1) + (kind === 'pair' ? 0 : 1);
+        const tr = (x) => `<tr class="${isMe(x) ? 'me' : ''}${x.ranked && x.place <= 3 ? ' top' : ''}${x.ranked ? '' : ' unranked'}"><td>${x.ranked ? x.place : '–'}</td><td>${esc(x.name)}${kind === 'pair' ? pxReplTag(x) : ''}${x.inactive ? ' <span class="tag">pois</span>' : ''}</td><td>${x.played ? x.level : '–'}</td><td>${winsLabel(x)}</td><td>${x.played}</td>${win ? '' : `<td>${fmtSum(x.pointDiffSum)}</td>`}${kind === 'pair' ? '' : `<td>${x.sitOuts}</td>`}</tr>`;
+        card.innerHTML = `<table><thead><tr><th>#</th><th>${kind === 'pair' ? 'Pari' : 'Pelaaja'}</th><th title="Suoritustaso">Taso</th><th>Voitot</th><th>Pelit</th>${win ? '' : '<th title="Piste-ero yhteensä">Ero</th>'}${kind === 'pair' ? '' : '<th>Tauot</th>'}</tr></thead><tbody>${
+          rows.slice(0, ranked).map(tr).join('') +
+          (ranked < rows.length ? `<tr class="sep"><td colspan="${cols}">${rows.minGames > 1 ? `Alle ${rows.minGames} peliä – ei vielä sijoitusta` : 'Ei vielä pelejä'}</td></tr>` + rows.slice(ranked).map(tr).join('') : '')
+        }</tbody></table>`;
+        box.appendChild(card);
+        m.appendChild(box);
+      };
+      table('Pelaajat', 'kaikki erät', mxStandings(ev), 'player');
+      table('Kiinteät parit', 'yhdessä pelatut erät', pxStandings(ev)[PX_CROSS] || [], 'pair');
+    }
     function renderPxStandings(m) {
+      if (pxMix(ev)) { renderMixStandings(m); return; }
       const st = pxStandings(ev), win = mxSettings(ev).scoring === 'win';
       const cross = pxCross(ev), ow = (x) => x.oppWinRate == null ? '–' : Math.round(x.oppWinRate * 100) + '%';
       m.innerHTML = '';
@@ -959,7 +1041,10 @@
           m.appendChild(matchCard(cur - 1, pm.c, pm.m));
         }
       }
-      if (PX()) {
+      if (PX() && pxMix(ev)) {
+        const x = mxStandings(ev).find(row => row.name === me);
+        if (x) m.insertAdjacentHTML('beforeend', `<div class="small muted center">${x.ranked ? `Sijoitus ${x.place}.` : 'Ei vielä sijoitusta'} · taso ${x.played ? x.level : '–'} · ${winLabel(x)} voittoa</div>`);
+      } else if (PX()) {
         pxMyRows(me).forEach(({ row: x, sr }) => m.insertAdjacentHTML('beforeend', `<div class="small muted center">${sxTag(x.series)} ${esc(x.name)}: ${x.ranked ? `${x.place}.` : 'ei vielä sijaa'} · ${winLabel(x)} voittoa</div>`));
       } else {
         const x = mxStandings(ev).find(row => row.name === me);
@@ -976,6 +1061,10 @@
       const rows = mxStandings(ev), x = rows.find(row => row.name === me);
       const win = mxSettings(ev).scoring === 'win';
       m.insertAdjacentHTML('beforeend', `<div><h2>${esc(me)}</h2><div class="small muted">${esc(mxFormatLabel(ev))}${decodeMap(ev.inactive)[me] ? ' · pois peleistä' : ''}</div></div>`);
+      if (PX() && pxMix(ev) && x) {
+        const ranked = rows.filter(row => row.ranked).length;
+        m.insertAdjacentHTML('beforeend', `<div class="stats"><div><b>${x.ranked ? x.place + '.' : '–'}</b><span>${x.ranked ? '/ ' + ranked : 'sija'}</span></div><div><b>${x.played ? x.level : '–'}</b><span>taso</span></div><div><b>${winsLabel(x)}</b><span>voitot</span></div><div><b>${x.played}</b><span>pelit</span></div><div><b>${x.sitOuts}</b><span>tauot</span></div></div>`);
+      }
       if (PX()) {
         const mine = pxMyRows(me);
         if (mine.length) {
@@ -985,7 +1074,7 @@
             box.insertAdjacentHTML('beforeend', `<div class="px-pair${p.inactive ? ' off' : ''}" style="cursor:default"><span>${sxTag(p.series)} <b>${esc(p.name)}</b>${pxReplTag(p)}</span><span class="small muted">${p.ranked ? `<b>${p.place}.</b> / ${of}` : 'ei sijaa'} · ${winLabel(p)}${win ? '' : ' · ' + fmtSum(p.pointDiffSum)}</span></div>`);
           });
           m.appendChild(box);
-        } else m.insertAdjacentHTML('beforeend', '<div class="sitouts">Sinulla ei ole kiinteää paria. Pelaat tilapäisparina.</div>');
+        } else m.insertAdjacentHTML('beforeend', `<div class="sitouts">${pxMix(ev) ? 'Sinulla ei ole kiinteää paria. Pelaat yksilönä, ja parisi vaihtuu kierroksittain.' : 'Sinulla ei ole kiinteää paria. Pelaat tilapäisparina.'}</div>`);
       } else if (x) {
         const ranked = rows.filter(row => row.ranked).length;
         m.insertAdjacentHTML('beforeend', `<div class="stats"><div><b>${x.ranked ? x.place + '.' : '–'}</b><span>${x.ranked ? '/ ' + ranked : 'sija'}</span></div><div><b>${winsLabel(x)}</b><span>voitot</span></div><div><b>${x.played}</b><span>pelit</span></div>${win ? '' : `<div><b>${fmtSum(x.pointDiffSum)}</b><span>piste-ero</span></div>`}<div><b>${x.sitOuts}</b><span>tauot</span></div></div>`);
@@ -1141,14 +1230,15 @@
       if (notStarted && !pmSel) m.appendChild(startCard(false));
       if (names.length > PM_SEARCH_MIN) renderPlayerSearch(m, pmSearch, m);
 
-      // Parit sarjoittain
-      PX_SERIES.forEach(sr => {
-        const list = all.filter(p => p.series === sr && (p.to == null || p.to > next || (stRow[p.id] && stRow[p.id].played)));
+      // Parit sarjoittain (Parit + yksilöt: yksi lista, sarjoja ei käytetä)
+      const mix = pxMix(ev);
+      (mix ? [null] : PX_SERIES).forEach(sr => {
+        const list = all.filter(p => (mix || p.series === sr) && (p.to == null || p.to > next || (stRow[p.id] && stRow[p.id].played)));
         if (!list.length) return;
         const box = document.createElement('div'); box.className = 'pm-court';
         const act = list.filter(p => p.to == null || p.to > next).length;
         const meanLv = pxPairLevels(list, lvx, (p) => p.to == null || p.to > next).mean;
-        box.innerHTML = `<div class="pm-h"><span>${sxTag(sr)}</span><span class="tiny muted">${act} paria${meanLv != null ? ` · ka ${esc(levelLabel(Math.round(meanLv * 100) / 100))}` : ''}</span></div>`;
+        box.innerHTML = `<div class="pm-h"><span>${mix ? 'Kiinteät parit' : sxTag(sr)}</span><span class="tiny muted">${act} paria${meanLv != null ? ` · ka ${esc(levelLabel(Math.round(meanLv * 100) / 100))}` : ''}</span></div>`;
         const lst = document.createElement('div'); lst.className = 'px-pairs';
         const isAct = (p) => p.to == null || p.to > next;
         const plv = pxPairLevels(list, lvx, isAct);
@@ -1188,6 +1278,7 @@
         const b = document.createElement('div'); b.className = 'pm-court' + (cls ? ' ' + cls : '');
         b.innerHTML = `<div class="pm-h"><span>${esc(label)}</span><span class="tiny muted">${list.length}</span></div>`;
         const cols = document.createElement('div'); cols.className = 'pm-gcols';
+        if (!list.some(n => g[n] === 'M' || g[n] === 'N')) cols.hidden = true;
         [['M', 'Miehet'], ['N', 'Naiset']].forEach(([gx, title]) => {
           const L = pmOrder(list.filter(n => g[n] === gx));
           const col = document.createElement('div'); col.className = 'pm-gcol';
@@ -1199,12 +1290,12 @@
         const rest = pmOrder(list.filter(n => g[n] !== 'M' && g[n] !== 'N'));
         if (rest.length) {
           const chips = document.createElement('div'); chips.className = 'pm-chips';
-          rest.forEach(n => chips.appendChild(chip(n)));
+          rest.forEach(n => chips.appendChild(chip(n, mix)));
           b.appendChild(chips);
         }
         m.appendChild(b);
       };
-      group('Ilman kiinteää paria – pelaavat tilapäisparina', names.filter(n => !ina[n] && pairCount(n) === 0), 'reset');
+      group(mix ? 'Yksilöt – pari vaihtuu kierroksittain' : 'Ilman kiinteää paria – pelaavat tilapäisparina', names.filter(n => !ina[n] && pairCount(n) === 0), 'reset');
       group('Pelaajat', names.filter(n => !ina[n] && pairCount(n) > 0));
       group('Pois peleistä', names.filter(n => ina[n]));
 
@@ -1214,16 +1305,16 @@
         const row = document.createElement('div'); row.className = 'btn-row wrap';
         row.appendChild(btn(isCompact() ? 'Peru' : 'Peru valinta', 'ghost', () => { pmSel = null; render(); }));
         row.appendChild(btn(isCompact() ? 'Muokkaa' : 'Nimi ja taso', 'ghost', () => openPlayerSheet(name), 'edit'));
-        row.appendChild(btn(g[name] === 'N' ? 'Nainen → mies' : 'Mies → nainen', 'ghost', () => toggleGender(name)));
+        if (!mix || g[name]) row.appendChild(btn(g[name] === 'N' ? 'Nainen → mies' : 'Mies → nainen', 'ghost', () => toggleGender(name)));
         row.appendChild(btn(isOff ? 'Palauta peliin' : 'Pois peleistä', isOff ? '' : 'danger-ghost', () => { pmSel = null; togglePlayer(name, isOff, mxActiveNames(ev).length); }, isOff ? 'plus' : 'minus'));
         bar.appendChild(row);
       } else {
         const row = document.createElement('div'); row.className = 'row';
-        row.innerHTML = `<input id="pmNew" class="field" type="text" maxlength="40" data-draft="pmNew" placeholder="${isCompact() ? 'Nimi;M tai Nimi;N' : 'Uusi pelaaja (Nimi;M tai Nimi;N)'}" enterkeyhint="done" style="min-height:46px;">`;
+        row.innerHTML = `<input id="pmNew" class="field" type="text" maxlength="40" data-draft="pmNew" placeholder="${mix ? (isCompact() ? 'Nimi tai Nimi;1250' : 'Uusi pelaaja (Nimi tai Nimi;1250)') : isCompact() ? 'Nimi;M tai Nimi;N' : 'Uusi pelaaja (Nimi;M tai Nimi;N)'}" enterkeyhint="done" style="min-height:46px;">`;
         const add = btn('Lisää', 'sm', null, 'plus'); add.style.minHeight = '46px';
         const many = btn('', 'sm ghost icon-only', () => openBulkAddSheet({
-          taken: new Set(names), parse: pxNewEntry, format: ' muodossa Nimi;M tai Nimi;N (taso valinnainen: Nimi;M;1250)', placeholder: 'Olli;M;1250&#10;Ritva;N;1180',
-          note: 'Muodosta uusille pelaajille parit lisäyksen jälkeen.',
+          taken: new Set(names), parse: pxNewEntry, format: mix ? ' muodossa Nimi (taso valinnainen: Nimi;1250)' : ' muodossa Nimi;M tai Nimi;N (taso valinnainen: Nimi;M;1250)', placeholder: mix ? 'Olli;1250&#10;Ritva;1180' : 'Olli;M;1250&#10;Ritva;N;1180',
+          note: mix ? 'Uudet pelaajat pelaavat yksilöinä, ellei heille merkitä kiinteää paria.' : 'Muodosta uusille pelaajille parit lisäyksen jälkeen.',
           onAdd: async (entries) => { await addPlayers(entries, 0); return null; }
         }), 'list');
         many.style.minHeight = '46px'; many.title = 'Lisää useita pelaajia kerralla'; many.setAttribute('aria-label', many.title);
@@ -1246,7 +1337,7 @@
     // Uusi pelaaja parisarjaan: sukupuoli pakollinen
     function pxNewEntry(line) {
       const pe = pxParseEntry(line);
-      if (!pe.error && !pe.gender) pe.error = `Anna sukupuoli: ${pe.name};M tai ${pe.name};N.`;
+      if (!pe.error && !pe.gender && !pxMix(ev)) pe.error = `Anna sukupuoli: ${pe.name};M tai ${pe.name};N.`;
       return pe;
     }
     function pmTapPx(name) {
@@ -1255,16 +1346,16 @@
         const u = pxPairUpdate(raw, pmSel, name);
         if (!u.error) {
           const a = pmSel; pmSel = null;
-          write(() => backend.update('events/' + CODE, u.update), `${u.restored ? 'Pari palautettu' : 'Uusi pari'}: ${a} + ${name} (${PX_SERIES_LABELS[u.series]})`);
+          write(() => backend.update('events/' + CODE, u.update), `${u.restored ? 'Pari palautettu' : 'Uusi pari'}: ${a} + ${name}${u.series && !pxMix(ev) ? ` (${PX_SERIES_LABELS[u.series]})` : ''}`);
           render();
           return;
         }
-        if (/jo pari/.test(u.error)) { showToast(u.error); }
+        if (/jo pari|kiinteää paria/.test(u.error)) { showToast(u.error); }
       }
       pmSel = name; render();
     }
     async function toggleGender(name) {
-      if (pxPairs(ev).some(p => p.a === name || p.b === name)) { showToast(`Pelaajalla ${name} on pareja. Sukupuolta ei voi vaihtaa, koska se ratkaisee parien sarjan.`, 'error'); return; }
+      if (!pxMix(ev) && pxPairs(ev).some(p => p.a === name || p.b === name)) { showToast(`Pelaajalla ${name} on pareja. Sukupuolta ei voi vaihtaa, koska se ratkaisee parien sarjan.`, 'error'); return; }
       const ng = pxGenders(ev)[name] === 'N' ? 'M' : 'N';
       write(() => backend.update('events/' + CODE, { ['genders/' + encKey(name)]: ng }), `${name}: ${ng === 'N' ? 'nainen' : 'mies'}`);
     }
@@ -1278,7 +1369,7 @@
       const win = mxSettings(ev).scoring === 'win';
       openSheetT('Pari', (sh, close) => {
         sh.innerHTML = `<div class="row" style="gap:8px;align-items:center;">${sxTag(p.series)}<h2 style="margin:0">${esc(pxPairLabel(p))}</h2>${pxReplTag({ replaces: pxReplaces(ev, p) })}</div>
-          <div class="small muted">${x ? `${xs && xs.ranked ? `Sija ${xs.place}. · ` : ''}${winLabel(x)} voittoa · ${x.played} peliä yhdessä${win ? '' : ` · piste-ero ${fmtSum(x.pointDiffSum)}`}` : 'Ei vielä pelejä'}</div>
+          <div class="small muted">${x ? `${xs && xs.ranked ? `Sija ${xs.place}. · ` : ''}${pxMix(ev) && xs && xs.played ? `taso ${xs.level} · ` : ''}${winLabel(x)} voittoa · ${x.played} peliä yhdessä${win ? '' : ` · piste-ero ${fmtSum(x.pointDiffSum)}`}` : 'Ei vielä pelejä'}</div>
           <div class="small muted">${off ? 'Pari on lopettanut. Palautettuna se jatkaa seuraavalta kierrokselta, ja aiemmat tulokset säilyvät.' : 'Poistettu pari ei pelaa enää seuraavilla kierroksilla. Jo pelatut tulokset säilyvät sijoituksessa. Pari, joka ei ole vielä pelannut, poistuu kokonaan.'}</div>`;
         const row = document.createElement('div'); row.className = 'btn-row';
         row.appendChild(btn('Peruuta', 'ghost', close));
@@ -1405,7 +1496,8 @@
           const active = mxActiveNames(ev).length;
           const amInfo = mxAmericanoInfo(ev), target = mxTargetLabel(ev);
           const info = el('div', 'card small muted');
-          const pxInfo = type === 'parisarja' ? (() => { const a = pxActivePairs(ev, K_rounds().length); return '<br>Parit: ' + PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${a.filter(p => p.series === sr).length}`).join(' · ') + '. Tauot kiertävät pelaaja kerrallaan. Tauolla olevan parin toinen pelaa tilapäisparina parittoman kanssa. ' + (pxCross(ev) ? 'Vastustajat: kaikki parit, eli mikä tahansa pari voi pelata mitä tahansa paria vastaan, ja parisijoitus on yksi yhteinen lista.' : 'Vastustajat: saman sarjan parit, ja eri sarjojen pelejä pelataan samalla kierroksella mahdollisuuksien mukaan. Jos pelaavien miesten tai naisten määrä ei mene tasan, kierroksella on yksi sarjojen välinen ottelu, jotta kaikki kentät ovat käytössä.'); })() : '';
+          const pxInfo = type === 'parisarja' && pxMix(ev) ? `<br>Parit + yksilöt: kiinteitä pareja ${pxActivePairs(ev, K_rounds().length).length}. Kiinteä pari pelaa yhdessä ${Math.round(s.pxTarget * 100)} % eristään (kahden parin pelaaja kaikki eränsä jommankumman parinsa kanssa). Muut pelaavat yksilöinä lähellä omaa tasoaan olevan parin kanssa. Ottelut tasoikkunassa, seuraava kierros tasoilla kierroksen viiveellä. Sijoitus suoritustason mukaan.`
+            : type === 'parisarja' ? (() => { const a = pxActivePairs(ev, K_rounds().length); return '<br>Parit: ' + PX_SERIES.map(sr => `${PX_SERIES_LABELS[sr]} ${a.filter(p => p.series === sr).length}`).join(' · ') + '. Tauot kiertävät pelaaja kerrallaan. Tauolla olevan parin toinen pelaa tilapäisparina parittoman kanssa. ' + (pxCross(ev) ? 'Vastustajat: kaikki parit, eli mikä tahansa pari voi pelata mitä tahansa paria vastaan, ja parisijoitus on yksi yhteinen lista.' : 'Vastustajat: saman sarjan parit, ja eri sarjojen pelejä pelataan samalla kierroksella mahdollisuuksien mukaan. Jos pelaavien miesten tai naisten määrä ei mene tasan, kierroksella on yksi sarjojen välinen ottelu, jotta kaikki kentät ovat käytössä.'); })() : '';
           info.innerHTML = `<b>${esc(mxFormatLabel(ev))}</b> · ${s.scoring === 'win' ? 'vain voittaja' : 'pisteet' + (target ? ' (' + esc(target.toLowerCase()) + ')' : ', vapaa pistemäärä')}${engineType === 'mexicano' ? ' · parit ' + esc(s.pairingMode) : ''}${pxInfo}${amInfo ? `<br>Aikataulun kierros ${amInfo.round}/${amInfo.len}${amInfo.round < amInfo.len ? ` – kaikki parit ovat pelanneet, kun ${amInfo.len - amInfo.round} kierrosta on vielä pelattu` : ' – aikataulu on pelattu loppuun, seuraava kierros aloittaa uuden arvotun aikataulun'}.` : ''}<br>Pisteytys ja pelimuoto valitaan luonnissa, eikä niitä voi muuttaa kesken tapahtuman.`;
           sh.body.appendChild(info);
           if (engineType !== 'americano') {
@@ -1416,6 +1508,16 @@
               <div class="tiny muted">Muutos alkaa seuraavalta kierrokselta.</div>`;
             box.querySelector('#courtSel').onchange = (e) => write(() => backend.set(`events/${CODE}/settings/courts`, Number(e.target.value)), 'Kenttämäärä vaihdettu');
             sh.body.appendChild(box);
+            if (pxMix(ev)) {
+              // Parit + yksilöt: yhteispelien osuus ja kemiabonus, muutos seuraavalta kierrokselta
+              const mb = el('div', 'col');
+              mb.innerHTML = `<div class="label">Kiinteä pari yhdessä</div><div class="seg" id="mxTarget">${PX_TARGETS.map(t => `<button type="button" data-v="${t}" class="${s.pxTarget === t ? 'on' : ''}">${Math.round(t * 100)} %</button>`).join('')}</div>
+                <div class="label">Kemiabonus</div><div class="seg" id="mxChem">${[['off', 'Pois'], ['low', 'Pieni'], ['high', 'Iso']].map(([v, l]) => `<button type="button" data-v="${v}" class="${s.pxChem === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+                <div class="tiny muted">Muutos alkaa seuraavalta kierrokselta. Kemiabonus: yksilöt, jotka ovat pärjänneet yhdessä odotettua paremmin, pelaavat useammin yhdessä.</div>`;
+              mb.querySelectorAll('#mxTarget button').forEach(b => { b.onclick = () => write(() => backend.set(`events/${CODE}/settings/pxTarget`, Number(b.dataset.v)), 'Yhteispelien osuus vaihdettu'); });
+              mb.querySelectorAll('#mxChem button').forEach(b => { b.onclick = () => write(() => backend.set(`events/${CODE}/settings/pxChem`, b.dataset.v), 'Kemiabonus vaihdettu'); });
+              sh.body.appendChild(mb);
+            }
           } else {
             sh.body.appendChild(el('div', 'tiny muted', `Amerissa kenttämäärä tulee pelaajamäärästä. Yli ${MX_AMERICANO_MAX} pelaajalla tapahtuma jatkuu Mexi- tai 3-erää-muodossa (valinta tulee esiin, kun lisäät pelaajan).`));
           }
@@ -1531,7 +1633,7 @@
         const res = mxResult(ev, r, c), sk = mxSkipped(ev, r, c);
         const w1 = res && res.a > res.b, w2 = res && res.b > res.a;
         const sc = (x) => res ? (win ? ((x === 1 ? w1 : w2) ? 'V' : (res.a === res.b ? '=' : '')) : String(x === 1 ? res.a : res.b)) : '';
-        return `<div class="tvk${res || sk ? ' done' : ''}"><div class="tvk-h">Kenttä ${c + 1}${m.series ? ' · ' + esc(pxMatchLabel(ev, m)) : ''}${sk ? ' · ohitettu' : ''}</div>
+        return `<div class="tvk${res || sk ? ' done' : ''}"><div class="tvk-h">Kenttä ${c + 1}${m.series && !pxMix(ev) ? ' · ' + esc(pxMatchLabel(ev, m)) : ''}${sk ? ' · ohitettu' : ''}</div>
           <div class="tvk-t${w1 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t1)}</span><b>${sc(1)}</b></div>
           <div class="tvk-t${w2 ? ' w' : ''}"><span class="fx">${teamStrPlain(m.t2)}</span><b>${sc(2)}</b></div>${res || sk ? tvNext(m.t1.concat(m.t2)) : ''}</div>`;
       };
@@ -1561,7 +1663,23 @@
       });
     }
     // Parisarja TV:ssä: sarjat peräkkäin samassa sijoitussarakkeessa, sarjan nimi väliotsikkona
+    // Parit + yksilöt TV:ssä: pelaajat suoritustason mukaan, perässä kiinteät parit
+    function renderMixTVStandings(win) {
+      const rows = mxStandings(ev).slice(), pairs = pxStandings(ev)[PX_CROSS] || [];
+      if (pairs.length) { rows.push({ sep: 'Kiinteät parit' }); pairs.forEach(x => rows.push(x)); }
+      const head = `<colgroup><col style="width:2em"><col><col style="width:3.6em"><col style="width:4em"><col style="width:3.4em">${win ? '' : '<col style="width:4.6em">'}</colgroup>
+        <thead><tr><th class="n">#</th><th>Pelaaja</th><th class="n">Taso</th><th class="n">Voitot</th><th class="n">Pelit</th>${win ? '' : '<th class="n">Piste-ero</th>'}</tr></thead>`;
+      const tr = (x) => x.sep ? `<tr class="sep"><td colspan="${win ? 5 : 6}">${esc(x.sep)}</td></tr>`
+        : `<tr class="${x.ranked && x.place <= 3 ? 'top' : ''}${x.ranked ? '' : ' unranked'}"><td class="n">${x.ranked ? x.place : '–'}</td><td class="fx">${esc(x.name)}</td><td class="n">${x.played ? x.level : '–'}</td><td class="n">${winsLabel(x)}</td><td class="n">${x.played}</td>${win ? '' : `<td class="n">${fmtSum(x.pointDiffSum)}</td>`}</tr>`;
+      tvShell.pane('right', {
+        title: closed() ? 'Lopputulokset' : 'Sijoitus',
+        info: `${rows.filter(x => !x.sep).length - pairs.length} pelaajaa · ${pairs.length} paria`,
+        layouts: [1, 2, 3, 4].filter(c => c === 1 || c <= Math.ceil(rows.length / 3)),
+        build: (cols) => tvStandCols(rows, cols, head, tr, '')
+      });
+    }
     function renderPxTVStandings(win) {
+      if (pxMix(ev)) { renderMixTVStandings(win); return; }
       const st = pxStandings(ev), rows = [];
       Object.keys(st).forEach(sr => { if (st[sr].length) { rows.push({ sep: PX_SERIES_LABELS[sr] }); st[sr].forEach(x => rows.push(x)); } });
       const n = rows.filter(x => !x.sep).length;
