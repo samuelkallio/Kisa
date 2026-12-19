@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.30.0
+  Versio: 5.31.0
+  v5.31.0: Seuraavaksi-lista selkeämmäksi: kenttämerkki K1/K2 vasemmalla, joukkue ylärivillä ja vs vastustajat alarivillä,
+           rivit kenttänumeron mukaan, kiinteän parin ketjumerkki (Parit + yksilöt), oman rivin taustakorostus.
   v5.30.0: Parit + yksilöt: kemiabonus toimii (yksilöparin oma kemia sovitetaan erikseen tasoista, isompi bonus,
            kevyempi toistosakko kemiaparille, kemia otetaan huomioon vastustajien valinnassa). Kahden parin pelaajalla kiinteitä pelejä yhteensä tavoiteosuus,
            jaettuna tasan pareille; kiinteät parit pelaavat yhdessä heti ensimmäiseltä kierrokselta.
@@ -213,7 +215,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.30.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.31.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -383,12 +385,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.30.0"></script>
+  <script src="qrcode.js?v=5.31.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.30.0"></script>
-  <script src="americano.js?v=5.30.0"></script>
-  <script src="kisa-ui.js?v=5.30.0"></script>
+  <script src="kisa-core.js?v=5.31.0"></script>
+  <script src="americano.js?v=5.31.0"></script>
+  <script src="kisa-ui.js?v=5.31.0"></script>
 
   <script type="module">
     // ============================================================
@@ -396,7 +398,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.30.0';
+    const APP_VERSION = '5.31.0';
 
 
 

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.30.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.31.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -39,6 +39,8 @@
   laskevasti, yli 20 % alle sarjan keskiarvon korostettu oranssilla. Kuka olet -nimet aakkosjärjestyksessä.
   5.29.0: Parit + yksilöt (settings.pxMix): 1–2 kiinteää paria pelaajalle, yksilöt tasonsa mukaan, ottelut tasoikkunassa,
   taso kierroksen viiveellä (seuraava kenttä etukäteen), sijoitus suoritustason mukaan (kisa-core.js pxMixRound, pxPerfFit).
+  5.31.0: Seuraavaksi-lista: kenttämerkki K1/K2, joukkue ylärivillä ja "vs vastustajat" alarivillä, kenttänumeron mukaan,
+  tauko viimeisenä, kiinteän parin ketju (Parit + yksilöt), oman rivin korostus; TV:ssä samat rivit tiiviisti (kisa-core.js mxNextRows).
   5.30.0: Parit + yksilöt: kemiabonus toimii (kisa-core.js pxChemFit: parin kemia omana terminään, PX_CHEM bonus ja
   toistosakon kevennys, kemia mukana joukkueen vahvuudessa otteluissa). Kahden parin pelaajan tavoite = pxTarget yhteensä, parin
   oma tavoite = pelaajien tavoite / parien määrä (pienempi); parien listassa sija 1/3 kärjen pelimäärästä.
@@ -85,7 +87,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.30.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.31.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -101,8 +103,17 @@
     .nextbox { margin-top: 8px; background: var(--primary-soft); border-radius: 10px; padding: 6px 10px; font-size: 0.85rem; cursor: default; }
     .sitouts + .nextbox, .nextbox.solo { margin-top: 0; }
     .nextbox .nb-h { font-size: 0.7rem; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: .05em; }
-    .nextbox .nb-r { margin-top: 2px; overflow-wrap: break-word; }
-    .nextbox .nb-r .me { color: var(--primary); font-weight: 800; }
+    .nextbox .nb-h + .nb-r { margin-top: 4px; }
+    .nextbox .nb-r { display: flex; align-items: center; gap: 10px; padding: 5px 6px; margin: 2px -6px 0; border-radius: 8px; }
+    .nextbox .nb-r.me { background: color-mix(in srgb, var(--primary) 20%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
+    .nextbox .nb-c { flex: 0 0 auto; min-width: 2.3em; height: 2.3em; padding: 0 4px; display: grid; place-items: center; border-radius: 8px; background: var(--primary); color: var(--on-primary); font-weight: 800; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+    .nextbox .nb-c.sit { background: var(--rest-soft); color: var(--rest); box-shadow: inset 0 0 0 1px var(--rest); }
+    .nextbox .nb-x { min-width: 0; line-height: 1.25; }
+    .nextbox .nb-t { font-weight: 700; font-size: 0.95rem; color: var(--text); overflow-wrap: break-word; }
+    .nextbox .nb-o { font-size: 0.82rem; color: var(--text-muted); overflow-wrap: break-word; }
+    .nextbox .nb-r.sit .nb-o { color: var(--rest); font-weight: 600; }
+    .nextbox .nb-vs { font-size: 0.72rem; font-weight: 800; color: var(--text-faint); text-transform: uppercase; letter-spacing: .06em; }
+    .nb-fx { width: 0.95em; height: 0.95em; vertical-align: -0.12em; color: var(--text-muted); }
     .sitouts { background: var(--rest-soft); color: var(--rest); border-radius: 12px; padding: 8px 12px; font-weight: 700; font-size: 0.88rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
     th { text-align: right; font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; padding: 6px 4px; border-bottom: 1px solid var(--border); }
@@ -184,14 +195,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.30.0"></script>
-  <script src="kisa-core.js?v=5.30.0"></script>
-  <script src="americano.js?v=5.30.0"></script>
-  <script src="kisa-ui.js?v=5.30.0"></script>
-  <script src="ranking-core.js?v=5.30.0"></script>
+  <script src="qrcode.js?v=5.31.0"></script>
+  <script src="kisa-core.js?v=5.31.0"></script>
+  <script src="americano.js?v=5.31.0"></script>
+  <script src="kisa-ui.js?v=5.31.0"></script>
+  <script src="ranking-core.js?v=5.31.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.30.0';
+    const PELI_VERSION = '5.31.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -352,21 +363,24 @@
     // pelaajat saavat tiedon kentän laidalla (tuloksen kirjanneen puhelimesta, Kierros-välilehdeltä tai TV:stä).
     function nextPreview() { return closed() || !K_rounds().length ? null : mxNextPreview(ev); }
     function courtDone(r, c) { return !!(mxResult(ev, r, c) || mxSkipped(ev, r, c)); }
-    // Pelaajat siirtymineen, oma nimi ensin. tv = lyhyt muoto ilman vastustajia.
-    function nextMoveLines(pre, names, tv) {
-      const ord = me && names.includes(me) ? [me].concat(names.filter(p => p !== me)) : names;
-      const nm = (p) => p === me && !tv ? `<span class="me">${esc(p)}</span>` : esc(p);
-      return (mxNextMoves(pre, ord) || []).filter(x => !x.out).map(x => {
-        if (x.sit) return `${nm(x.name)} → tauko`;
-        const who = x.team.map(nm).join(' + ');
-        const partner = x.partner.length ? `, parina ${x.partner.map(esc).join(' + ')}` : '';
-        return `${who} → Kenttä ${x.c + 1}${partner}${tv ? '' : ` · vastaan ${x.opp.map(esc).join(' + ')}`}`;
+    // Seuraavaksi-lista (5.31.0, Samuelin pyyntö 19.12.2026): rivit kenttänumeron mukaan, vasemmalla kenttämerkki
+    // K1/K2, ylärivillä seuraava joukkue ja alarivillä "vs vastustajat", tauko viimeisenä. Kiinteä pari merkitään
+    // ketjulla (Parit + yksilöt), oman rivin tausta korostetaan. tv = TV-kortin tiivis muoto (yksi rivi, vastustajat himmeinä).
+    const NB_LINK = '<svg class="nb-fx" viewBox="0 0 24 24" aria-label="Kiinteä pari" role="img"><title>Kiinteä pari</title><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+    function nextRowsHtml(pre, names, tv) {
+      return mxNextRows(pre, names, ev).map(x => {
+        const mine = !tv && me && (x.sit ? x.name === me : x.team.includes(me));
+        const badge = x.sit ? '<span class="nb-c sit">–</span>' : `<span class="nb-c">K${x.c + 1}</span>`;
+        const team = x.sit ? esc(x.name) : x.team.map(esc).join(' + ') + (x.fixed ? ' ' + NB_LINK : '');
+        const opp = x.sit ? 'tauko' : `<span class="nb-vs">vs</span> ${x.opp.map(esc).join(' + ')}`;
+        if (tv) return `<div class="tvk-n${x.sit ? ' sit' : ''}">${badge}<span class="fx">${team} <span class="nb-o">${opp}</span></span></div>`;
+        return `<div class="nb-r${mine ? ' me' : ''}${x.sit ? ' sit' : ''}">${badge}<div class="nb-x"><div class="nb-t">${team}</div><div class="nb-o">${opp}</div></div></div>`;
       });
     }
     function nextBoxHtml(pre, names, cls = '') {
-      const lines = nextMoveLines(pre, names, false);
-      if (!lines.length) return '';
-      return `<div class="nextbox${cls ? ' ' + cls : ''}"><div class="nb-h">Seuraavaksi · kierros ${K_rounds().length + 1}</div>${lines.map(l => `<div class="nb-r">${l}</div>`).join('')}</div>`;
+      const rows = nextRowsHtml(pre, names, false);
+      if (!rows.length) return '';
+      return `<div class="nextbox${cls ? ' ' + cls : ''}"><div class="nb-h">Seuraavaksi · kierros ${K_rounds().length + 1}</div>${rows.join('')}</div>`;
     }
 
     function matchCard(r, c, m) {
@@ -1642,7 +1656,7 @@
       };
       // Seuraavaksi (5.27.0): valmiin kentän ja tauolla olevien seuraava kenttä
       const pre = nextPreview();
-      const tvNext = (names) => pre ? nextMoveLines(pre, names, true).map(l => `<div class="tvk-n"><span class="fx">${l}</span></div>`).join('') : '';
+      const tvNext = (names) => pre ? nextRowsHtml(pre, names, true).join('') : '';
       const sit = round.sitOuts.length ? `<div class="tvk-sit">Tauolla: ${round.sitOuts.map(esc).join(', ')}${tvNext(round.sitOuts)}</div>` : '';
       const nM = round.matches.length;
       tvShell.pane('left', {
