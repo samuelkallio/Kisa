@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.30.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.31.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -2372,6 +2372,21 @@
       });
       return out;
     }
+    // Seuraavaksi-listan rivit (5.31.0, Samuelin pyyntö 19.12.2026): kenttänumeron mukaan (K1, K2 …), tauolle menevät
+    // viimeisenä. Rivi = koko seuraava joukkue (tämän kentän pelaajat ensin, sitten pari muualta) ja vastustajat.
+    // fixed = joukkue on kiinteä pari (merkitään vain Parit + yksilöt -tilassa, jossa tilapäinen pari on yleinen).
+    // -> [{ c, team, opp, fixed } | { sit: true, name }]
+    function mxNextRows(preview, names, ev) {
+      const mv = (mxNextMoves(preview, names) || []).filter(x => !x.out);
+      const mix = !!(ev && pxMix(ev));
+      const rows = mv.map(x => {
+        if (x.sit) return { sit: true, name: x.name };
+        const team = x.team.concat(x.partner);
+        return { c: x.c, team, opp: x.opp.slice(), fixed: mix && team.length === 2 && !!pxFindPair(ev, team[0], team[1]) };
+      });
+      const idx = new Map(rows.map((r, i) => [r, i]));
+      return rows.sort((a, b) => (a.sit ? 1e6 : a.c) - (b.sit ? 1e6 : b.c) || idx.get(a) - idx.get(b));
+    }
     // Seuraava kierros backend.update-muodossa tapahtuman polkuun (events/{koodi}).
     // startedAt ja roundStartedAt (ms): kierroksen alkamisaika. Säännöt sallivat pelaajan laitteen luoda kierroksen vain,
     // jos roundStartedAt kasvaa samassa päivityksessä ja kierrosta ei vielä ole (automaattinen vaihto, 5.3.0).
@@ -3262,9 +3277,15 @@ function tvInjectStyle() {
     .tvk-r .tvk-t { font-weight: 600; }
     .tvk-r .tvk-t.w { font-weight: 800; }
     .tvk-rl { font-size: 0.66em; color: #aab1c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tvk-n { font-size: 0.72em; font-weight: 700; color: #9aa6ff; margin-top: 0.1em; }
-    .tvk-n .fx { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .tvk-sit .tvk-n { color: #ffc864; font-weight: 600; }
+    .tvk-n { display: flex; align-items: center; gap: 0.45em; font-size: 0.72em; font-weight: 700; color: #e6e9f5; margin-top: 0.25em; }
+    .tvk-n .fx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tvk-n .nb-c { flex: 0 0 auto; min-width: 1.9em; padding: 0.05em 0.25em; border-radius: 0.3em; background: #7d8bff; color: #0d0f15; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+    .tvk-n .nb-c.sit { background: transparent; color: #ffc864; box-shadow: inset 0 0 0 0.1em #ffc864; }
+    .tvk-n .nb-o { color: #8e96ab; font-weight: 600; }
+    .tvk-n .nb-vs { font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.05em; }
+    .tvk-n .nb-fx { width: 0.9em; height: 0.9em; vertical-align: -0.1em; color: #9aa6ff; }
+    .tvk-n.sit .nb-o { color: #ffc864; }
+    .tvk-sit .tvk-n { color: #ffe2a8; }
     .tvk-sit { grid-column: 1 / -1; background: #33270e; color: #ffc864; border-radius: 0.45em; padding: 0.3em 0.6em; font-weight: 700; }
     .tvs-col { background: #171a22; border-radius: 0.4em; padding: 0.15em 0.4em; min-width: 0; }
     .tvx-t { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 1em; }

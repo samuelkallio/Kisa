@@ -106,3 +106,14 @@ test('mxNextMoves: kentän pelaajat seuraavalle kierrokselle, yhdessä jatkava p
     { sit: 'E' }
   ]);
 });
+
+test('mxNextRows (5.31.0): rivit kenttänumeron mukaan, koko joukkue, tauko viimeisenä', () => {
+  const pre = { round: { sitOuts: ['E'], matches: [{ t1: ['C', 'H'], t2: ['I', 'J'] }, { t1: ['A', 'B'], t2: ['F', 'G'] }, { t1: ['K', 'L'], t2: ['D', 'M'] }] } };
+  const rows = K.mxNextRows(pre, ['E', 'D', 'A', 'B', 'C'], null);
+  assert.deepEqual(plain(rows), [
+    { c: 0, team: ['C', 'H'], opp: ['I', 'J'], fixed: false },
+    { c: 1, team: ['A', 'B'], opp: ['F', 'G'], fixed: false },
+    { c: 2, team: ['D', 'M'], opp: ['K', 'L'], fixed: false },
+    { sit: true, name: 'E' }
+  ]);
+});
