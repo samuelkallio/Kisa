@@ -25,6 +25,7 @@ function mixEvent(opts = {}) {
   return ev;
 }
 function advance(ev) {
+  ev.results = ev.results || {};
   const res = K.mxNextRound(ev, { force: true });
   assert.ok(!res.error, res.error);
   ev.games = K.mxRounds(ev).concat([res.round]);
@@ -85,20 +86,20 @@ test('kierros: kaikki pelaavat 5 kentällä, kiinteät parit ja yksilöt sekaisi
   const all = rd.matches.flatMap(m => m.t1.concat(m.t2));
   assert.equal(new Set(all).size, 20);
   rd.matches.forEach(m => assert.equal(m.series, 'A'));
-  // ensimmäisellä kierroksella kaikki kiinteät parit, joissa pelaaja ei ole kahdessa: vähintään 4 paria pelaa
+  // ensimmäisellä kierroksella kiinteät parit pelaavat yhdessä: vähintään 4 paria
   assert.ok(rd.matches.reduce((s, m) => s + (m.p1 ? 1 : 0) + (m.p2 ? 1 : 0), 0) >= 4);
 });
 
-test('16 kierrosta: yhden parin pelaajat ~75 %, kahden parin pelaajat kaikki erät kiinteällä parilla', () => {
+test('16 kierrosta: kiinteitä pelejä tavoiteosuus, kahden parin pelaajalla jaettuna tasan pareille (5.30.0)', () => {
   const ev = runEvent(mixEvent(), 16);
   const { G, F, pg } = counts(ev);
-  ['P2', 'P3', 'P4', 'P5', 'P6', 'P9'].forEach(p => {
-    assert.equal(G[p], 16);
-    assert.ok(F[p] / G[p] >= 0.68 && F[p] / G[p] <= 0.76, `${p} ${F[p]}/${G[p]}`);
-  });
-  ['P0', 'P1', 'P7', 'P8'].forEach(p => assert.ok(F[p] / G[p] >= 0.95, `${p} ${F[p]}/${G[p]}`));
-  // myös saman sukupuolen parit pelaavat (p6 = P0+P1, p7 = P7+P8)
-  assert.ok(pg.p6 >= 3 && pg.p7 >= 3, JSON.stringify(pg));
+  Object.keys(G).forEach(p => assert.equal(G[p], 16));
+  // yhden parin pelaajat, joiden kumppanilla on yksi pari: ~75 %
+  ['P4', 'P9'].forEach(p => assert.ok(F[p] / G[p] >= 0.68 && F[p] / G[p] <= 0.8, `${p} ${F[p]}/${G[p]}`));
+  // kahden parin pelaajat: yhteensä ~75 %, ei enää kaikkia eriä
+  ['P0', 'P1', 'P7', 'P8'].forEach(p => assert.ok(F[p] / G[p] >= 0.68 && F[p] / G[p] <= 0.82, `${p} ${F[p]}/${G[p]}`));
+  // jokainen kahden parin pelaajan pari saa noin puolet (myös saman sukupuolen parit p6 = P0+P1, p7 = P7+P8)
+  ['p1', 'p2', 'p3', 'p6', 'p7'].forEach(id => assert.ok(pg[id] >= 5 && pg[id] <= 8, `${id} ${pg[id]}`));
 });
 
 test('yksilöt: sama pari enintään 4 kertaa, vastustajia paljon', () => {
@@ -244,4 +245,40 @@ test('vienti ja pohja: Parit + yksilöt säilyy', () => {
   const t = K.parseTemplateImport({ kind: K.TEMPLATE_KIND, type: 'parisarja', settings: cs, text: 'A\nB\nC\nD' });
   assert.equal(t.settings.pxMode, 'mix');
   assert.equal(t.settings.pxTarget, 1);
+});
+
+// 5.30.0 (Samuelin pyyntö 19.12.2026): kemia sovitetaan omana terminään, jotta se ei valu pelaajien tasoihin
+test('pxChemFit: yhdessä onnistunut yksilöpari saa positiivisen kemian, kiinteä pari ei kemiatermiä', () => {
+  const names = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const g = (t1, t2, a, b) => ({ t1, t2, a, b });
+  const games = [g(['A', 'B'], ['C', 'D'], 11, 4), g(['A', 'B'], ['E', 'F'], 11, 5), g(['A', 'C'], ['B', 'E'], 8, 11),
+    g(['A', 'D'], ['B', 'F'], 9, 11), g(['C', 'E'], ['D', 'F'], 11, 9), g(['A', 'E'], ['C', 'F'], 10, 11), g(['B', 'D'], ['C', 'E'], 9, 11)];
+  const fit = K.pxChemFit(names, {}, 1, games, 0.2, new Set([K.mxPairKey('C', 'D')]));
+  assert.ok(fit.c[K.mxPairKey('A', 'B')] > 0.2, 'A+B kemia ' + fit.c[K.mxPairKey('A', 'B')]);
+  assert.equal(fit.c[K.mxPairKey('C', 'D')], undefined);
+});
+
+test('kemia Iso: oikean kemian yksilöpari pelaa yhdessä useammin kuin kemia pois', () => {
+  const together = (chem) => {
+    let sum = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const ev = mixEvent({ code: 'CHEM' + seed, settings: { pxChem: chem } });
+      const R = rng(seed);
+      for (let r = 0; r < 16; r++) {
+        advance(ev);
+        ev.results[r] = {};
+        K.mxRounds(ev)[r].matches.forEach((m, c) => {
+          // P12+P13 ovat yhdessä 150 pistettä vahvempia, muuten tasot nimen mukaan
+          const str = (t) => t.reduce((s, p) => s - 20 * Number(p.slice(1)), 0) / 100 + (K.mxPairKey(t[0], t[1]) === K.mxPairKey('P12', 'P13') ? 1.5 : 0);
+          const p = 1 / (1 + Math.exp(-0.35 * (str(m.t1) - str(m.t2))));
+          let a = 0, b = 0; while (!((a >= 11 || b >= 11) && Math.abs(a - b) >= 2)) { if (R() < p) a++; else b++; }
+          ev.results[r][c] = { team1Score: a, team2Score: b, timestamp: 'x' };
+        });
+        sum += K.mxRounds(ev)[r].matches.filter(m => [m.t1, m.t2].some(t => K.mxPairKey(t[0], t[1]) === K.mxPairKey('P12', 'P13'))).length;
+      }
+    }
+    return sum / 6;
+  };
+  const off = together('off'), high = together('high');
+  assert.ok(high > off + 0.5, `pois ${off}, iso ${high}`);
 });

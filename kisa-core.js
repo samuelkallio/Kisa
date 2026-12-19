@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.29.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.30.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -1688,14 +1688,17 @@
     // ---------- Parit + yksilöt (5.29.0, Samuelin pyyntö 19.12.2026) ----------
     // Parit-muodon kolmas tila (settings.pxMix, aina myös pxCross): osalla pelaajista on 1–2 kiinteää paria, loput
     // pelaavat yksilöinä. Kiinteä pari pelaa yhdessä tavoiteosuuden eristään (settings.pxTarget, oletus 75 %; kahden
-    // parin pelaajalla 100 %, jaettuna parien kesken). Yksilöt saavat lähellä omaa tasoaan olevan parin, ja hyvin yhdessä
+    // parin pelaajalla parien pelit yhteensä saman tavoiteosuuden verran, 5.30.0). Yksilöt saavat lähellä omaa tasoaan olevan parin, ja hyvin yhdessä
     // pärjänneet yksilöt pelaavat useammin yhdessä (kemiabonus, settings.pxChem). Kaikki joukkueet kohtaavat toisiaan
     // tasoikkunan sisällä (kaikki vastaan kaikki, mutta kärki ei pelaa häntää vastaan). Sijoitus = suoritustaso
     // (pxPerfFit): vain tapahtuman eristä laskettu taso, jossa voitto vahvoja vastaan on arvokkaampi.
     // Seuraava kierros r+1 käyttää tasoja, jotka on laskettu kierrokseen r−1 asti (taso kierroksen viiveellä), joten
     // kierros on tiedossa jo kierroksen r aikana (mxNextPreview). Kierrokset 1 ja 2: aloitustasot.
     const PX_TARGETS = [0.5, 0.75, 1];
-    const PX_CHEM = { off: 0, low: 30, high: 80 };
+    // Kemia (5.30.0): bonus = paino × parin oma kemiavaikutus (tasoyksiköissä, 1 = 100 pistettä), relief = kuinka paljon
+    // toistosakkoa kevennetään, kun kemia on vähintään PX_CHEM_FULL.
+    const PX_CHEM = { off: null, low: { bonus: 10, relief: 0.6 }, high: { bonus: 16, relief: 0.8 } };
+    const PX_CHEM_FULL = 0.3, PX_CHEM_LAMBDA = 0.2;
     const PX_MIX_W = { level: 1, rep: 4, consec: 3, band: 1, wBand: 4, wDiff: 0.3, opp: 1, met: 4, bal: 1, liveLambda: 1, perfLambda: 0.5 };
     function pxMix(ev) { return isPxEvent(ev) && mxSettings(ev).pxMix; }
     // Aloitustasot luokituksen yksiköiksi (ranking-asteikko 1000 + 100 × taso). Muulla asteikolla (esim. 1–10) annetut
@@ -1738,6 +1741,35 @@
         if (mx < 1e-7) break;
       }
       return r;
+    }
+    // Tasot ja yksilöparien kemia yhdessä (5.30.0): joukkueen vahvuus = pelaajien tasot + parin oma kemiavaikutus.
+    // Kemia saa oman, tiukemmin nollaan sidotun termin (lamC), jotta yhdessä onnistuminen ei valu kokonaan pelaajien
+    // omiin tasoihin. Kiinteillä pareilla (fixedKeys) ei ole kemiatermiä. -> { r: {nimi: taso}, c: {pariavain: kemia} }
+    function pxChemFit(names, prior, lam, games, lamC, fixedKeys) {
+      const r = {}, c = {}, byP = {}, byC = {};
+      names.forEach(p => { r[p] = prior[p] || 0; byP[p] = []; });
+      const gs = games.filter(g => g.t1.concat(g.t2).every(p => p in r)).map(g => {
+        const tot = g.a + g.b;
+        const k = (t) => { const kk = mxPairKey(t[0], t[1]); return fixedKeys && fixedKeys.has(kk) ? null : kk; };
+        return { t1: g.t1, t2: g.t2, k1: k(g.t1), k2: k(g.t2), y: g.wo ? (g.a > g.b ? WIN_ONLY_Y : g.a < g.b ? 1 - WIN_ONLY_Y : 0.5) : (tot > 0 ? g.a / tot : 0.5) };
+      });
+      gs.forEach((g, gi) => {
+        g.t1.forEach(p => byP[p].push([gi, 1])); g.t2.forEach(p => byP[p].push([gi, -1]));
+        [[g.k1, 1], [g.k2, -1]].forEach(([kk, sg]) => { if (kk) { c[kk] = 0; (byC[kk] = byC[kk] || []).push([gi, sg]); } });
+      });
+      const diff = (g) => g.t1.reduce((q, p) => q + r[p], 0) - g.t2.reduce((q, p) => q + r[p], 0) + (g.k1 ? c[g.k1] : 0) - (g.k2 ? c[g.k2] : 0);
+      const step = (list, x, l, x0) => {
+        let grad = -l * (x - x0), h = l;
+        list.forEach(([gi, sg]) => { const g = gs[gi], e = 1 / (1 + Math.exp(-RATING_K * diff(g))); grad += sg * (g.y - e); h += RATING_K * e * (1 - e); });
+        return h > 0 ? grad / h : 0;
+      };
+      for (let it = 0; it < 200; it++) {
+        let mx = 0;
+        names.forEach(p => { const st = step(byP[p], r[p], lam, prior[p] || 0); r[p] += st; mx = Math.max(mx, Math.abs(st)); });
+        Object.keys(byC).forEach(kk => { const st = step(byC[kk], c[kk], lamC, 0); c[kk] += st; mx = Math.max(mx, Math.abs(st)); });
+        if (mx < 1e-7) break;
+      }
+      return { r, c };
     }
     // Kiinteät parit tässä tilassa: voimassa olevat, molemmat mukana eikä pois peleistä (sukupuolta ei tarvita)
     function pxMixPairs(ev, r) {
@@ -1813,16 +1845,21 @@
       // 2. Pelaavat kiinteät parit: jäsenten vaje tavoitteesta d = tavoite × (pelit + 1) − kiinteät pelit. Pari pelaa, kun
       // vaje ylittää porrastetun kynnyksen (parit eri kierroksilla erillään). Kahden parin pelaajan pelit jaetaan pareille
       // (vähemmän pelannut pari ensin). Pelaaja voi olla vain yhdessä pelaavassa parissa.
-      const tgt = (p) => (pairsOf[p] || []).length >= 2 ? 1 : s.pxTarget;
+      // Tavoite sama kaikille (5.30.0, Samuelin pyyntö 19.12.2026): myös kahden parin pelaajalla kiinteiden parien
+      // pelejä yhteensä tavoiteosuus, jaettuna parien kesken, loput muiden kanssa
+      const tgt = () => s.pxTarget;
       const d = (p) => tgt(p) * ((G[p] || 0) + 1) - (F[p] || 0);
       const cand = [];
       pairs.forEach((p, i) => {
         if (!inPlay.has(p.a) || !inPlay.has(p.b)) return;
         const off = (i / pairs.length) * 0.9;
-        const need = (x) => d(x) - (1 - off * (1 - tgt(x)));
+        const need = (x) => d(x) - off * (1 - tgt(x));
         const na = need(p.a), nb = need(p.b);
         const ok = (na >= -1e-9 && nb >= -1e-9) || (na >= -1e-9 && d(p.b) >= -1e-9) || (nb >= -1e-9 && d(p.a) >= -1e-9);
-        if (!ok) return;
+        // parin oma tavoite (5.30.0): kahden parin pelaajan tavoiteosuus jaetaan tasan hänen pareilleen
+        const tp = Math.min(...[p.a, p.b].map(x => tgt(x) / pairsOf[x].length));
+        const dp = tp * (r + 1) - (pg[p.id] || 0) - off * (1 - tp);
+        if (!ok || dp < -1e-9) return;
         const bal = [p.a, p.b].reduce((t, x) => t + (pg[p.id] || 0) - Math.min(...pairsOf[x].map(q => pg[q.id] || 0)), 0);
         cand.push({ p, w: 10 + na + nb - W.bal * bal });
       });
@@ -1846,29 +1883,30 @@
         if (ri >= r - 1) return;
         rd.matches.forEach((m, c) => { const res = mxResult(ev, ri, c); if (res) lagGames.push({ t1: m.t1, t2: m.t2, a: res.a, b: res.b, wo: s.scoring === 'win' }); });
       });
-      const mu = pxPerfFit(active, start, W.liveLambda, lagGames);
+      // Kemia päällä: tasot ja yksilöparien kemia sovitetaan yhdessä (pxChemFit), muuten pelkät tasot
+      const ch = PX_CHEM[s.pxChem];
+      const fixedKeys = new Set(pairs.map(p => mxPairKey(p.a, p.b)));
+      const fit = ch ? pxChemFit(active, start, W.liveLambda, lagGames, PX_CHEM_LAMBDA, fixedKeys) : { r: pxPerfFit(active, start, W.liveLambda, lagGames), c: {} };
+      const mu = fit.r;
       const lv = (p) => mu[p] || 0;
-      const chemS = {}, chemN = {};
-      lagGames.forEach(g => {
-        const tot = g.a + g.b, y = g.wo ? (g.a > g.b ? WIN_ONLY_Y : g.a < g.b ? 1 - WIN_ONLY_Y : 0.5) : (tot > 0 ? g.a / tot : 0.5);
-        const ex = 1 / (1 + Math.exp(-RATING_K * (lv(g.t1[0]) + lv(g.t1[1]) - lv(g.t2[0]) - lv(g.t2[1]))));
-        [[g.t1, y - ex], [g.t2, ex - y]].forEach(([t, res]) => { const kk = mxPairKey(t[0], t[1]); chemS[kk] = (chemS[kk] || 0) + res; chemN[kk] = (chemN[kk] || 0) + 1; });
-      });
-      const wChem = PX_CHEM[s.pxChem];
+      const chemOf = (a, b) => fit.c[mxPairKey(a, b)] || 0;
       // 4. Muut parit: pienin hinta (tasoero, toistot, peräkkäisyys, kemiabonus). Kiinteä pari ei pelaa yhdessä kierroksella,
-      // jolla se on erillään.
+      // jolla se on erillään. Positiivinen kemia antaa bonuksen ja keventää toistosakkoa, mutta peräkkäisten kierrosten
+      // sakko pysyy, joten kemiaparista ei tule kiinteää paria.
       const fixedSet = new Set(sel.flatMap(p => [p.a, p.b]));
       const pool = playing.filter(p => !fixedSet.has(p)).sort((a, b) => lv(b) - lv(a) || order.indexOf(a) - order.indexOf(b));
       const pcost = (a, b) => {
-        const kk = mxPairKey(a, b), n = chemN[kk] || 0, chem = n ? chemS[kk] / (n + 1) : 0;
-        return W.level * (lv(a) - lv(b)) ** 2 + W.rep * (pc[kk] || 0) ** 2 + (last[a] === b ? W.consec : 0)
-          - wChem * Math.max(0, chem) + ((matesOf[a] || []).includes(b) ? 1000 : 0);
+        const kk = mxPairKey(a, b), chem = ch ? Math.max(0, chemOf(a, b)) : 0;
+        const relief = ch ? ch.relief * Math.min(1, chem / PX_CHEM_FULL) : 0;
+        return W.level * (lv(a) - lv(b)) ** 2 + W.rep * (1 - relief) * (pc[kk] || 0) ** 2 + (last[a] === b ? W.consec : 0)
+          - (ch ? ch.bonus * chem : 0) + ((matesOf[a] || []).includes(b) ? 1000 : 0);
       };
       const loose = pxMinMatching(pool, pcost, 4, 150000);
       // 5. Ottelut tasoikkunassa: joukkueiden tasoero yli ikkunan maksaa paljon, aiemmin kohdatut vastustajat ja samat ottelut
       // maksavat, jotta vastustajat vaihtelevat.
       const teams = sel.map(p => ({ t: [p.a, p.b], id: p.id })).concat(loose.map(t => ({ t, id: null })));
-      teams.forEach(x => { x.s = lv(x.t[0]) + lv(x.t[1]); x.k = mxPairKey(x.t[0], x.t[1]); });
+      // joukkueen vahvuus otteluihin: tasot + yksilöparin kemia (kemiapari ei saa liian helppoja vastustajia)
+      teams.forEach(x => { x.s = lv(x.t[0]) + lv(x.t[1]) + (x.id ? 0 : chemOf(x.t[0], x.t[1])); x.k = mxPairKey(x.t[0], x.t[1]); });
       teams.sort((x, y) => y.s - x.s || order.indexOf(x.t[0]) - order.indexOf(y.t[0]));
       const mcost = (x, y) => {
         const df = Math.abs(x.s - y.s);
@@ -1950,13 +1988,16 @@
         return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: null,
           perf: pf, level: pxPerfLabel(pf), replaces: pxReplaces(ev, p, all), inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
       });
-      return pxPerfRank(rows, pxIdNum);
+      return pxPerfRank(rows, pxIdNum, PX_MIX_PAIR_MIN_SHARE);
     }
     // Järjestys suoritustason mukaan (tasatilanteessa voitto-%, piste-ero, pelit). Sijan saa, kun on pelannut vähintään
     // puolet kärjen pelimäärästä (kuten muissa pelaajalistoissa).
-    function pxPerfRank(rows, tieKey) {
+    // Kiinteiden parien listassa sijan saa kolmanneksella kärjen pelimäärästä (5.30.0): kahden parin pelaajan parit
+    // pelaavat vähemmän kuin yhden parin pelaajien parit.
+    const PX_MIX_PAIR_MIN_SHARE = 1 / 3;
+    function pxPerfRank(rows, tieKey, share = MX_MIN_GAMES_SHARE) {
       const maxPlayed = rows.reduce((mx, x) => Math.max(mx, x.played), 0);
-      const minGames = Math.max(1, Math.ceil(maxPlayed * MX_MIN_GAMES_SHARE));
+      const minGames = Math.max(1, Math.ceil(maxPlayed * share));
       rows.forEach(x => { x.ranked = x.played >= minGames; });
       const same = (x, y) => Math.abs(x.perf - y.perf) < 1e-9 && Math.abs(x.winRate - y.winRate) < 1e-9;
       rows.sort((x, y) => {
