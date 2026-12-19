@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.31.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.32.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -39,6 +39,7 @@
   laskevasti, yli 20 % alle sarjan keskiarvon korostettu oranssilla. Kuka olet -nimet aakkosjärjestyksessä.
   5.29.0: Parit + yksilöt (settings.pxMix): 1–2 kiinteää paria pelaajalle, yksilöt tasonsa mukaan, ottelut tasoikkunassa,
   taso kierroksen viiveellä (seuraava kenttä etukäteen), sijoitus suoritustason mukaan (kisa-core.js pxMixRound, pxPerfFit).
+  5.32.0: TV-näkymän QR-koodin napautus avaa sen koko ruudulle mustalla pohjalla.
   5.31.0: Seuraavaksi-lista: kenttämerkki K1/K2, joukkue ylärivillä ja "vs vastustajat" alarivillä, kenttänumeron mukaan,
   tauko viimeisenä, kiinteän parin ketju (Parit + yksilöt), oman rivin korostus; TV:ssä samat rivit tiiviisti (kisa-core.js mxNextRows).
   5.30.0: Parit + yksilöt: kemiabonus toimii (kisa-core.js pxChemFit: parin kemia omana terminään, PX_CHEM bonus ja
@@ -87,7 +88,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.31.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.32.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -195,14 +196,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.31.0"></script>
-  <script src="kisa-core.js?v=5.31.0"></script>
-  <script src="americano.js?v=5.31.0"></script>
-  <script src="kisa-ui.js?v=5.31.0"></script>
-  <script src="ranking-core.js?v=5.31.0"></script>
+  <script src="qrcode.js?v=5.32.0"></script>
+  <script src="kisa-core.js?v=5.32.0"></script>
+  <script src="americano.js?v=5.32.0"></script>
+  <script src="kisa-ui.js?v=5.32.0"></script>
+  <script src="ranking-core.js?v=5.32.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.31.0';
+    const PELI_VERSION = '5.32.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 

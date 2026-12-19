@@ -1,4 +1,4 @@
-// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.31.0).
+// kisa-core.js – Amexi-sovelluksen yhteinen ydin (versio 5.32.0).
 // Tavallinen skripti ilman build-vaihetta: ladataan index.html:ssä ennen sovelluksen moduulia, ja kaikki täällä
 // määritellyt funktiot ja vakiot ovat globaaleja. Myöhemmin peli.html (americano, mexicano, kunkku) ja ranking.html
 // käyttävät samaa tiedostoa, jotta tason laskenta, tietokantayhteys ja koodit ovat yhdessä paikassa.
@@ -3234,6 +3234,13 @@ function tvInjectStyle() {
     .tvx-qr { flex: 0 0 auto; display: flex; align-items: center; gap: 0.8vw; }
     .tvx-qr:empty { display: none; }
     .tvx-qr img { display: block; width: var(--qr); height: var(--qr); background: #fff; padding: calc(var(--qr) * 0.04); border-radius: 6px; object-fit: contain; image-rendering: pixelated; box-sizing: border-box; }
+    .tvx-qr:not(:empty) { cursor: zoom-in; }
+    .tvx-qrbig { position: absolute; inset: 0; z-index: 50; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.5vh; cursor: zoom-out; }
+    .tvx-qrbig.show { display: flex; }
+    .tvx-qrbig img { display: block; width: min(78vh, 92vw); height: min(78vh, 92vw); background: #fff; padding: min(3.5vh, 4vw); border-radius: 1.2vh; box-sizing: border-box; object-fit: contain; image-rendering: pixelated; }
+    .tvx-qrbig .tvx-join { font-size: min(3.4vh, 4vw); text-align: center; }
+    .tvx-qrbig .tvx-join b { font-size: 2em; letter-spacing: 0.2em; }
+    .tvx-qrbig .hint { font-size: min(1.8vh, 3vw); color: #6b7280; }
     .tvx-join { font-size: calc(var(--qr) * 0.15); color: #aab1c2; line-height: 1.25; white-space: nowrap; }
     .tvx-join b { display: block; color: #fff; font-size: 1.45em; letter-spacing: 0.08em; }
     .tvx-info { flex: 1; min-width: 0; }
@@ -3349,6 +3356,7 @@ function createTVShell(host, opts = {}) {
       <section class="tvx-pane right"><div class="tvx-ph"><span class="pt"></span><span class="pi"></span></div><div class="tvx-pc"></div></section>
     </div>
     <div class="tvx-flash" role="status"></div>
+    <div class="tvx-qrbig" role="dialog" aria-label="QR-koodi isona"></div>
   </div>`;
   const q = (s) => host.querySelector(s);
   const body = q('.tvx-body'), split = q('.tvx-split');
@@ -3385,6 +3393,12 @@ function createTVShell(host, opts = {}) {
     else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   };
   q('[data-a="close"]').onclick = () => { if (opts.onClose) opts.onClose(); };
+  // QR-koodin napautus avaa sen koko ruudun kokoisena mustalla pohjalla; napautus tai Esc sulkee.
+  const qrBig = q('.tvx-qrbig');
+  const fillQrBig = () => { qrBig.innerHTML = q('.tvx-qr').innerHTML + '<div class="hint">Napauta sulkeaksesi</div>'; };
+  const closeQrBig = () => { qrBig.classList.remove('show'); qrBig.innerHTML = ''; };
+  q('.tvx-qr').onclick = () => { if (!q('.tvx-qr').innerHTML) return; fillQrBig(); qrBig.classList.add('show'); };
+  qrBig.onclick = closeQrBig;
   // Jaon vetäminen (hiiri ja kosketus)
   let drag = null, raf = 0;
   split.addEventListener('pointerdown', (e) => {
@@ -3404,6 +3418,7 @@ function createTVShell(host, opts = {}) {
   split.addEventListener('pointerup', end);
   split.addEventListener('pointercancel', end);
   split.addEventListener('dblclick', () => { cfg.split = TV_SPLIT_DEFAULT; applyLayout(); save(); fitAll(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && qrBig.classList.contains('show')) closeQrBig(); });
   document.addEventListener('keydown', (e) => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) q('[data-a="fs"]').click(); });
   let rt = null;
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(fitAll, 120); });
@@ -3413,7 +3428,10 @@ function createTVShell(host, opts = {}) {
     header({ title, status, qr }) {
       q('.tvx-title').textContent = title || '';
       q('.tvx-status').innerHTML = status || '';
-      if (qr !== undefined && q('.tvx-qr').innerHTML !== qr) q('.tvx-qr').innerHTML = qr;
+      if (qr !== undefined && q('.tvx-qr').innerHTML !== qr) {
+        q('.tvx-qr').innerHTML = qr;
+        if (qrBig.classList.contains('show')) { if (qr) fillQrBig(); else closeQrBig(); }
+      }
     },
     // spec: { title, info, build(cols) => html, layouts: [1, 2, ...], max?: px }
     pane(side, spec) {
