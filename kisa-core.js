@@ -1688,7 +1688,7 @@
     // ---------- Parit + yksilöt (5.29.0, Samuelin pyyntö 19.12.2026) ----------
     // Parit-muodon kolmas tila (settings.pxMix, aina myös pxCross): osalla pelaajista on 1–2 kiinteää paria, loput
     // pelaavat yksilöinä. Kiinteä pari pelaa yhdessä tavoiteosuuden eristään (settings.pxTarget, oletus 75 %; kahden
-    // parin pelaajalla 100 %, jaettuna parien kesken). Yksilöt saavat lähellä omaa tasoaan olevan parin, ja hyvin yhdessä
+    // parin pelaajalla parien pelit yhteensä saman tavoiteosuuden verran, 5.30.0). Yksilöt saavat lähellä omaa tasoaan olevan parin, ja hyvin yhdessä
     // pärjänneet yksilöt pelaavat useammin yhdessä (kemiabonus, settings.pxChem). Kaikki joukkueet kohtaavat toisiaan
     // tasoikkunan sisällä (kaikki vastaan kaikki, mutta kärki ei pelaa häntää vastaan). Sijoitus = suoritustaso
     // (pxPerfFit): vain tapahtuman eristä laskettu taso, jossa voitto vahvoja vastaan on arvokkaampi.
@@ -1845,16 +1845,21 @@
       // 2. Pelaavat kiinteät parit: jäsenten vaje tavoitteesta d = tavoite × (pelit + 1) − kiinteät pelit. Pari pelaa, kun
       // vaje ylittää porrastetun kynnyksen (parit eri kierroksilla erillään). Kahden parin pelaajan pelit jaetaan pareille
       // (vähemmän pelannut pari ensin). Pelaaja voi olla vain yhdessä pelaavassa parissa.
-      const tgt = (p) => (pairsOf[p] || []).length >= 2 ? 1 : s.pxTarget;
+      // Tavoite sama kaikille (5.30.0, Samuelin pyyntö 19.12.2026): myös kahden parin pelaajalla kiinteiden parien
+      // pelejä yhteensä tavoiteosuus, jaettuna parien kesken, loput muiden kanssa
+      const tgt = () => s.pxTarget;
       const d = (p) => tgt(p) * ((G[p] || 0) + 1) - (F[p] || 0);
       const cand = [];
       pairs.forEach((p, i) => {
         if (!inPlay.has(p.a) || !inPlay.has(p.b)) return;
         const off = (i / pairs.length) * 0.9;
-        const need = (x) => d(x) - (1 - off * (1 - tgt(x)));
+        const need = (x) => d(x) - off * (1 - tgt(x));
         const na = need(p.a), nb = need(p.b);
         const ok = (na >= -1e-9 && nb >= -1e-9) || (na >= -1e-9 && d(p.b) >= -1e-9) || (nb >= -1e-9 && d(p.a) >= -1e-9);
-        if (!ok) return;
+        // parin oma tavoite (5.30.0): kahden parin pelaajan tavoiteosuus jaetaan tasan hänen pareilleen
+        const tp = Math.min(...[p.a, p.b].map(x => tgt(x) / pairsOf[x].length));
+        const dp = tp * (r + 1) - (pg[p.id] || 0) - off * (1 - tp);
+        if (!ok || dp < -1e-9) return;
         const bal = [p.a, p.b].reduce((t, x) => t + (pg[p.id] || 0) - Math.min(...pairsOf[x].map(q => pg[q.id] || 0)), 0);
         cand.push({ p, w: 10 + na + nb - W.bal * bal });
       });
@@ -1983,13 +1988,16 @@
         return Object.assign(row, { id: p.id, name: pxPairLabel(p), a: p.a, b: p.b, series: p.series, sitOuts: so, oppWinRate: null,
           perf: pf, level: pxPerfLabel(pf), replaces: pxReplaces(ev, p, all), inactive: p.to != null || !!ina[p.a] || !!ina[p.b] });
       });
-      return pxPerfRank(rows, pxIdNum);
+      return pxPerfRank(rows, pxIdNum, PX_MIX_PAIR_MIN_SHARE);
     }
     // Järjestys suoritustason mukaan (tasatilanteessa voitto-%, piste-ero, pelit). Sijan saa, kun on pelannut vähintään
     // puolet kärjen pelimäärästä (kuten muissa pelaajalistoissa).
-    function pxPerfRank(rows, tieKey) {
+    // Kiinteiden parien listassa sijan saa kolmanneksella kärjen pelimäärästä (5.30.0): kahden parin pelaajan parit
+    // pelaavat vähemmän kuin yhden parin pelaajien parit.
+    const PX_MIX_PAIR_MIN_SHARE = 1 / 3;
+    function pxPerfRank(rows, tieKey, share = MX_MIN_GAMES_SHARE) {
       const maxPlayed = rows.reduce((mx, x) => Math.max(mx, x.played), 0);
-      const minGames = Math.max(1, Math.ceil(maxPlayed * MX_MIN_GAMES_SHARE));
+      const minGames = Math.max(1, Math.ceil(maxPlayed * share));
       rows.forEach(x => { x.ranked = x.played >= minGames; });
       const same = (x, y) => Math.abs(x.perf - y.perf) < 1e-9 && Math.abs(x.winRate - y.winRate) < 1e-9;
       rows.sort((x, y) => {

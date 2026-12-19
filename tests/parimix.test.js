@@ -86,20 +86,20 @@ test('kierros: kaikki pelaavat 5 kentällä, kiinteät parit ja yksilöt sekaisi
   const all = rd.matches.flatMap(m => m.t1.concat(m.t2));
   assert.equal(new Set(all).size, 20);
   rd.matches.forEach(m => assert.equal(m.series, 'A'));
-  // ensimmäisellä kierroksella kaikki kiinteät parit, joissa pelaaja ei ole kahdessa: vähintään 4 paria pelaa
+  // ensimmäisellä kierroksella kiinteät parit pelaavat yhdessä: vähintään 4 paria
   assert.ok(rd.matches.reduce((s, m) => s + (m.p1 ? 1 : 0) + (m.p2 ? 1 : 0), 0) >= 4);
 });
 
-test('16 kierrosta: yhden parin pelaajat ~75 %, kahden parin pelaajat kaikki erät kiinteällä parilla', () => {
+test('16 kierrosta: kiinteitä pelejä tavoiteosuus, kahden parin pelaajalla jaettuna tasan pareille (5.30.0)', () => {
   const ev = runEvent(mixEvent(), 16);
   const { G, F, pg } = counts(ev);
-  ['P2', 'P3', 'P4', 'P5', 'P6', 'P9'].forEach(p => {
-    assert.equal(G[p], 16);
-    assert.ok(F[p] / G[p] >= 0.68 && F[p] / G[p] <= 0.76, `${p} ${F[p]}/${G[p]}`);
-  });
-  ['P0', 'P1', 'P7', 'P8'].forEach(p => assert.ok(F[p] / G[p] >= 0.95, `${p} ${F[p]}/${G[p]}`));
-  // myös saman sukupuolen parit pelaavat (p6 = P0+P1, p7 = P7+P8)
-  assert.ok(pg.p6 >= 3 && pg.p7 >= 3, JSON.stringify(pg));
+  Object.keys(G).forEach(p => assert.equal(G[p], 16));
+  // yhden parin pelaajat, joiden kumppanilla on yksi pari: ~75 %
+  ['P4', 'P9'].forEach(p => assert.ok(F[p] / G[p] >= 0.68 && F[p] / G[p] <= 0.8, `${p} ${F[p]}/${G[p]}`));
+  // kahden parin pelaajat: yhteensä ~75 %, ei enää kaikkia eriä
+  ['P0', 'P1', 'P7', 'P8'].forEach(p => assert.ok(F[p] / G[p] >= 0.68 && F[p] / G[p] <= 0.82, `${p} ${F[p]}/${G[p]}`));
+  // jokainen kahden parin pelaajan pari saa noin puolet (myös saman sukupuolen parit p6 = P0+P1, p7 = P7+P8)
+  ['p1', 'p2', 'p3', 'p6', 'p7'].forEach(id => assert.ok(pg[id] >= 5 && pg[id] <= 8, `${id} ${pg[id]}`));
 });
 
 test('yksilöt: sama pari enintään 4 kertaa, vastustajia paljon', () => {
