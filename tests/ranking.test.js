@@ -13,7 +13,7 @@ function block(file, start, end) {
   return src.slice(a, b);
 }
 const R = vm.runInNewContext(block('ranking-core.js', '// ==== RANKING-LOGIC-START', '// ==== RANKING-LOGIC-END') +
-  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces, rkSourceLabel, rkLevelsForNames })', {});
+  ';({ rkCompute, rkApply, rkParams, rkLabel, rkSuggest, rkAliasKey, rkParseGames, rkParseLevels, rkParsePlacement, rkFromKisaEvent, rkFromMexiEvent, rkTableRows, rkMergeImports, rkImportPids, rkDuprMap, rkMuToDupr, rkParseDupr, rkCopyList, rkEventPlaces, rkSourceLabel, rkLevelsForNames, rkMatchNames })', {});
 const K = vm.runInNewContext('const LOCAL_LATENCY = 0;' + block('kisa-core.js', '// ==== PURE-LOGIC-START', '// ==== PURE-LOGIC-END') +
   ';({ computeRatings, computeInitialCourts, computeOverallStandings, buildMxEvent, mxNextRoundUpdate, mxResultValue, mxStandings, encodeMap })', {});
 const { AMERICANO_SCHEDULES } = require('../americano.js');
@@ -412,4 +412,25 @@ test('rkLevelsForNames: nimimerkki, sama nimi ja yksiselitteinen lyhyt nimi; muu
   assert.equal(r.found['Tiina Talo'].how, 'exact');
   assert.equal(r.found.Tiina.how, 'short');
   assert.ok(r.levels.jukkah > r.levels['Mäkkäri']);
+});
+
+test('rkMatchNames: ehdokkaat ja peruste, useampi etunimiosuma ei valitse ketään', () => {
+  const ranking = {
+    players: { p1: { name: 'Jukka Holopainen', nick: 'JukkaH', nicks: { [R.rkAliasKey('JukkaH')]: 'JukkaH' } }, p2: { name: 'Jukka Virtanen' }, p3: { name: 'Maija Mäki' }, p4: { name: 'Tiina Talo' }, p5: { name: 'Ei Tasoa' } },
+    aliases: { [R.rkAliasKey('JukkaH')]: 'p1', [R.rkAliasKey('Mäkkäri')]: 'p3' },
+    imports: { i1: { name: 'T', date: '2026-11-01', source: 'games', games: [{ t1: ['p1', 'p2'], t2: ['p3', 'p4'], a: 21, b: 15 }] } }
+  };
+  const m = R.rkMatchNames(ranking, ['jukkah', 'Jukka H', 'Jukka', 'Mäkkäri', 'Tiina', 'Tiina Talo', 'Ei Tasoa', 'Kalle']);
+  same(m.players.map(p => p.name), ['Jukka Holopainen', 'Jukka Virtanen', 'Maija Mäki', 'Tiina Talo']); // vain tasolliset
+  same(m.players[0].nicks, ['JukkaH']);
+  assert.equal(m.byName.jukkah.pick, 'p1'); assert.equal(m.byName.jukkah.how, 'alias');
+  assert.equal(m.byName['Jukka H'].pick, 'p1'); // välilyönti ei estä nimimerkin osumaa
+  assert.equal(m.byName.Jukka.pick, null); assert.equal(m.byName.Jukka.how, 'many');
+  same(m.byName.Jukka.cands.map(c => c.pid).sort(), ['p1', 'p2']);
+  assert.equal(m.byName['Mäkkäri'].pick, 'p3');
+  assert.equal(m.byName.Tiina.pick, 'p4'); assert.equal(m.byName.Tiina.how, 'short');
+  assert.equal(m.byName['Tiina Talo'].how, 'exact');
+  assert.equal(m.byName['Ei Tasoa'].how, 'none');
+  assert.equal(m.byName.Kalle.pick, null); same(m.byName.Kalle.cands, []);
+  assert.equal(m.players.find(p => p.pid === 'p1').level, R.rkLevelsForNames(ranking, ['jukkah']).levels.jukkah);
 });
