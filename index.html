@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.33.0
+  Versio: 5.34.0
+  v5.34.0: Ylätunnisteen napit (päivitä, jaa, asetukset) hampurilaisvalikossa, jossa kuvake + nimi; valikossa Ohje, joka
+           selostaa pelimuodon toiminnan pelaajalle (kisa-ui.js openTopMenu, modeHelp, openModeHelp).
   v5.33.0: Parit + yksilöt: Hae tasot rankingista -toiminto aloitukseen (vain pelaajille ilman tasoa), nimimerkin ja
            nimen tarkistus ennen tallennusta (ranking-core.js rkMatchNames); tapahtumassa asetettu taso säilyy.
   v5.32.0: TV-näkymän QR-koodin napautus avaa sen koko ruudun kokoisena mustalla pohjalla (napautus tai Esc sulkee).
@@ -219,7 +221,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.33.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.34.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -367,9 +369,7 @@
         <div class="tb-sub hidden" id="tbSub"></div>
       </div>
       <span id="connBadge" class="conn" role="status" aria-label="Yhteys kunnossa" title="Yhteys kunnossa"></span>
-      <button class="icon-btn hidden" id="btnRefreshTop" aria-label="Päivitä tapahtuman tilanne" title="Päivitä tapahtuman tilanne" type="button"></button>
-      <button class="icon-btn hidden" id="btnShareTop" aria-label="Jaa tapahtuma (QR-koodi)" type="button"></button>
-      <button class="icon-btn" id="btnSettingsTop" aria-label="Asetukset" type="button"></button>
+      <button class="icon-btn" id="btnMenu" aria-label="Valikko" title="Valikko" aria-haspopup="menu" aria-expanded="false" type="button"></button>
       <div class="tb-progress"><span id="tbProgress" style="width:0%"></span></div>
     </header>
     <div id="localBanner" class="local-banner hidden">Paikallinen testitila – data vain tässä selaimessa</div>
@@ -389,12 +389,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.33.0"></script>
+  <script src="qrcode.js?v=5.34.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.33.0"></script>
-  <script src="americano.js?v=5.33.0"></script>
-  <script src="kisa-ui.js?v=5.33.0"></script>
+  <script src="kisa-core.js?v=5.34.0"></script>
+  <script src="americano.js?v=5.34.0"></script>
+  <script src="kisa-ui.js?v=5.34.0"></script>
 
   <script type="module">
     // ============================================================
@@ -402,7 +402,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.33.0';
+    const APP_VERSION = '5.34.0';
 
 
 
@@ -451,8 +451,8 @@
     let refreshing = false;
     async function refreshEvent() {
       if (!currentEventId || refreshing) return;
-      const id = currentEventId, b = $('btnRefreshTop');
-      refreshing = true; b.classList.add('spin'); b.disabled = true;
+      const id = currentEventId, b = $('btnMenu');
+      refreshing = true; setMenuBusy(b, true);
       try {
         const d = await withAuthRetry(() => backend.refresh('events/' + id));
         if (currentEventId !== id) return;
@@ -462,7 +462,7 @@
       } catch (e) {
         showToast('Päivitys ei onnistunut: ' + ((e && e.message) || e), { type: 'error' });
       } finally {
-        refreshing = false; b.classList.remove('spin'); b.disabled = false;
+        refreshing = false; setMenuBusy(b, false);
       }
     }
 
@@ -640,8 +640,6 @@
       currentView = viewId;
       // Tapahtumassa ei paluunuolta (poistuminen: Minä/Hallinta → Poistu); vain alinäkymistä palataan.
       $('btnBack').classList.toggle('hidden', viewId === 'view-home' || (viewId === 'view-event' && eventMode === 'tabs'));
-      $('btnShareTop').classList.toggle('hidden', viewId !== 'view-event' || backend.isDevice());
-      $('btnRefreshTop').classList.toggle('hidden', viewId !== 'view-event');
       if (viewId !== 'view-event') setTopbar(viewId === 'view-create' ? 'Uusi tapahtuma' : 'Amexi', null, 0);
       lastRenderSig = null;
       renderNav();
@@ -1435,7 +1433,6 @@
         ? `Kierros ${cycleCount + 1} valmis · ${st.totalEntered}/${st.total}`
         : (isCompact() ? `Kierros ${cycleCount + 1} · E${st.currentRound}/3 · ${st.totalEntered}/${st.total}` : `Kierros ${cycleCount + 1} · Erä ${st.currentRound}/3 · ${st.totalEntered}/${st.total} tulosta`);
       setTopbar(d.name || d.playerCode || 'Tapahtuma', sub, st.total ? Math.round(100 * st.totalEntered / st.total) : 0);
-      $('btnShareTop').classList.toggle('hidden', backend.isDevice());
       $('btnBack').classList.toggle('hidden', eventMode === 'tabs');
 
       const ids = tabsForRole().map(t => t[0]);
@@ -3009,9 +3006,7 @@
     // ============================================================
     function attachShellHandlers() {
       $('btnBack').innerHTML = icon('back');
-      $('btnSettingsTop').innerHTML = icon('settings');
-      $('btnShareTop').innerHTML = icon('qr');
-      $('btnRefreshTop').innerHTML = icon('refresh');
+      $('btnMenu').innerHTML = icon('menu');
       $('btnBack').onclick = () => {
         if (currentView === 'view-event') {
           if (eventMode !== 'tabs') { eventMode = 'tabs'; renderEventView(); return; }
@@ -3021,9 +3016,16 @@
           else { showView('view-home'); renderHome(); }
         }
       };
-      $('btnSettingsTop').onclick = () => openSettings();
-      $('btnShareTop').onclick = () => openShare();
-      $('btnRefreshTop').onclick = () => refreshEvent();
+      // 5.34.0: ylätunnisteen napit hampurilaisvalikossa (kuvake + nimi), lisäksi pelimuodon ohje
+      $('btnMenu').onclick = () => {
+        const inEvent = currentView === 'view-event' && !!currentEventData;
+        openTopMenu($('btnMenu'), [
+          { icon: 'refresh', label: 'Päivitä tilanne', onClick: () => refreshEvent(), hidden: !inEvent },
+          { icon: 'qr', label: 'Jaa tapahtuma (QR)', onClick: () => openShare(), hidden: !inEvent || backend.isDevice() },
+          { icon: 'help', label: 'Ohje', onClick: () => openModeHelp(inEvent ? 'kisa' : (currentView === 'view-create' && createState ? createState.type : null), inEvent ? currentEventData : null) },
+          { icon: 'settings', label: 'Asetukset', onClick: () => openSettings() }
+        ]);
+      };
     }
 
     function initFromUrl() {

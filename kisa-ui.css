@@ -77,6 +77,12 @@ input, select, textarea { font: inherit; color: var(--text); }
   align-items: center; justify-content: center; cursor: pointer; color: var(--text); flex: 0 0 auto; padding: 0;
 }
 .icon-btn:active { background: var(--surface-2); }
+/* Ylätunnisteen valikko (5.34.0) */
+.top-menu-wrap { position: fixed; inset: 0; z-index: 40; }
+.top-menu { position: absolute; min-width: 220px; max-width: calc(100vw - 12px); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; display: flex; flex-direction: column; }
+.top-menu-item { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border: 0; background: transparent; border-radius: 10px; text-align: left; cursor: pointer; font-weight: 650; color: var(--text); }
+.top-menu-item:active, .top-menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.top-menu-item .ic { width: 22px; height: 22px; color: var(--text-muted); }
 .icon-btn .ic { width: 24px; height: 24px; }
 .icon-btn.spin .ic { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
