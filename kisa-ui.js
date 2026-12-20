@@ -56,7 +56,9 @@ const ICONS = {
   home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
-  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.01"/>'
 };
 function icon(name, cls) {
   return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
@@ -275,6 +277,112 @@ function initUiPrefs() {
     if (!isNaN(num)) applyUiScale(num);
   } catch (e) {}
   updateThemeColorMeta();
+}
+
+// ---------- Ylätunnisteen valikko (5.34.0) ----------
+// Hampurilaisnappi avaa oikeasta yläkulmasta valikon, jossa jokaisella toiminnolla on kuvake ja nimi.
+// items: [{ icon, label, onClick, hidden }]. Napautus taustaan, Esc tai valinta sulkee.
+function openTopMenu(anchor, items) {
+  const old = document.querySelector('.top-menu-wrap');
+  if (old) { old.remove(); return; }
+  const wrap = el('div', 'top-menu-wrap');
+  const menu = el('div', 'top-menu');
+  menu.setAttribute('role', 'menu');
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = Math.round(r.bottom + 4) + 'px';
+  menu.style.right = Math.max(6, Math.round(window.innerWidth - r.right)) + 'px';
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey); anchor.setAttribute('aria-expanded', 'false'); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  items.filter(it => it && !it.hidden).forEach(it => {
+    const b = el('button', 'top-menu-item', icon(it.icon) + `<span>${esc(it.label)}</span>`);
+    b.type = 'button'; b.setAttribute('role', 'menuitem');
+    b.onclick = () => { close(); it.onClick(); };
+    menu.appendChild(b);
+  });
+  wrap.appendChild(menu);
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(wrap);
+  anchor.setAttribute('aria-expanded', 'true');
+  const first = menu.querySelector('button');
+  if (first) first.focus({ preventScroll: true });
+}
+// Hampurilaisnapin pyörivä päivitystila: kuvake vaihtuu päivitysnuoleksi, kunnes haku on valmis
+function setMenuBusy(b, busy) {
+  if (!b) return;
+  b.innerHTML = icon(busy ? 'refresh' : 'menu');
+  b.classList.toggle('spin', !!busy);
+  b.disabled = !!busy;
+}
+
+// ---------- Pelimuodon ohje pelaajalle (5.34.0) ----------
+// Lyhyt selostus siitä, miten valittu pelimuoto toimii. type = tapahtuman tyyppi (kisa, americano, mexicano, kunkku,
+// parisarja); ev = tapahtuma, jos sellainen on auki (asetukset tarkentavat tekstiä). Ilman tyyppiä näytetään kaikki muodot.
+const MODE_HELP_COMMON_MX = 'Kuka tahansa kentän pelaajista kirjaa tuloksen puhelimella heti pelin jälkeen. Kun kierroksen viimeinen tulos on tallennettu, seuraava kierros alkaa automaattisesti ja näet uuden kenttäsi Peli-välilehdellä.';
+const MODE_HELP_STANDINGS = 'Sijoitus: voittoprosentti (tasapeli = puoli voittoa), tasatilanteessa piste-eron keskiarvo per peli.';
+function modeHelp(type, ev) {
+  const set = ev && typeof mxSettings === 'function' && type !== 'kisa' ? mxSettings(ev) : null;
+  const target = ev && set && typeof mxTargetLabel === 'function' ? mxTargetLabel(ev) : '';
+  const tgt = target ? `<b>Pisteet:</b> ${esc(target)}.` : '';
+  const label = (t) => (typeof EVENT_TYPE_LABELS !== 'undefined' && EVENT_TYPE_LABELS[t]) || t;
+  if (type === 'kisa') return { title: label('kisa'), short: 'Kentät tason mukaan, kolme erää vaihtuvin parein, paras nousee ja heikoin putoaa.', paras: [
+    'Pelaajat jaetaan kentille tason mukaan, vahvimmat kentälle 1.',
+    'Kierroksella kentällä pelataan <b>kolme erää</b>, ja joka erässä on eri parikaveri, joten pelaat jokaisen kenttäsi pelaajan kanssa. Viiden pelaajan kentällä yksi on vuorollaan tauolla.',
+    'Kirjaa erän tulos puhelimella heti erän jälkeen. Kun kaikki kentät ovat valmiit, <b>kentän paras nousee</b> ylemmälle kentälle ja <b>heikoin putoaa</b> alemmalle, ja uusi kierros alkaa.',
+    'Sijoitus: taso, joka lasketaan kaikista peleistäsi. Se huomioi parikaverit, vastustajat ja pistesuhteen.'
+  ] };
+  if (type === 'americano' && !(ev && typeof mxEngineType === 'function' && mxEngineType(ev) === 'mexicano')) return { title: label('americano'), short: 'Valmis aikataulu: pelaat jokaisen kanssa, pari vaihtuu joka kierros.', paras: [
+    'Kierrokset tulevat <b>valmiista aikataulusta</b>: pari ja vastustajat vaihtuvat joka kierros, ja pelaat tapahtuman aikana jokaisen kanssa. Tulokset eivät vaikuta pareihin, joten näet seuraavan kenttäsi heti, kun kenttäsi tulos on kirjattu.',
+    'Jos pelaajia on enemmän kuin kentille mahtuu, tauot kiertävät tasaisesti.',
+    tgt, MODE_HELP_COMMON_MX, MODE_HELP_STANDINGS
+  ] };
+  if (type === 'mexicano' || type === 'americano') {
+    const p13 = set && set.pairingMode === '1+3';
+    return { title: label('mexicano'), short: 'Kentät ja parit sijoituksen mukaan, joten vastus on tasainen.', paras: [
+      (type === 'americano' ? 'Tapahtuma aloitettiin Amerina ja jatkuu Mexinä. Nyt' : 'Ensimmäinen kierros muodostetaan aloitustasojen mukaan. Sen jälkeen') + ' pelaajat jaetaan joka kierros kentille <b>sijoituksen mukaan</b>: neljä parasta kentälle 1, seuraavat neljä kentälle 2 ja niin edelleen.',
+      `Kentällä ${p13 ? 'sijat 1 ja 3 pelaavat sijoja 2 ja 4' : 'sijat 1 ja 4 pelaavat sijoja 2 ja 3'} vastaan, ja samaa parikaveria vältetään. Ylimääräiset pelaajat ovat vuorotellen tauolla.`,
+      tgt, MODE_HELP_COMMON_MX, MODE_HELP_STANDINGS
+    ] };
+  }
+  if (type === 'kunkku') return { title: label('kunkku'), short: 'Voittajat nousevat kentän ylöspäin, häviäjät putoavat. Kenttä 1 on kuninkaiden kenttä.', paras: [
+    'Kenttä 1 on ylin. Pelin jälkeen <b>voittajat nousevat</b> yhden kentän ylöspäin ja <b>häviäjät putoavat</b> yhden alaspäin. Kentän 1 voittajat jäävät kentälle 1, ja alimman kentän häviäjät jäävät alimmalle. Tasapeli ei siirrä ketään.',
+    'Parit vaihtuvat joka kierros: samalta kentältä tulleet eivät pelaa yhdessä. Kentän 1 viimeisimmät voittajat ovat Kingit.',
+    tgt, MODE_HELP_COMMON_MX, MODE_HELP_STANDINGS
+  ] };
+  if (type === 'parisarja' && set && set.pxMix) {
+    const pct = Math.round((set.pxTarget || 0.75) * 100);
+    return { title: label('parisarja') + ' + yksilöt', short: 'Kiinteät parit ja yksittäiset pelaajat, pelit tasoitetaan tasojen mukaan.', paras: [
+      `Osa pelaajista pelaa <b>kiinteissä pareissa</b>, jotka ovat yhdessä noin ${pct} % kierroksista. Muuten parit ja vastustajat muodostetaan tasojen mukaan niin, että pelit ovat mahdollisimman tasaisia.`,
+      'Tauot kiertävät tasaisesti. Näet seuraavan kenttäsi heti, kun kenttäsi tulos on kirjattu.',
+      tgt, MODE_HELP_COMMON_MX,
+      'Sijoitus: suoritustaso, joka lasketaan vain tämän tapahtuman peleistä. Voitto vahvoja vastaan tai heikomman parikaverin kanssa nostaa enemmän.'
+    ] };
+  }
+  if (type === 'parisarja') {
+    const cross = !set || set.pxCross;
+    return { title: label('parisarja'), short: 'Kiinteät parit, sarjat miehet, seka ja naiset.', paras: [
+      'Pelaat <b>kiinteän parisi</b> kanssa. Sarja tulee parista: miehet, seka tai naiset. Voit olla useammassa parissa.',
+      cross ? 'Vastustajana voi olla pari mistä tahansa sarjasta, ja vastustajat jaetaan tasaisesti eri sarjoista.' : 'Parit pelaavat oman sarjansa pareja vastaan.',
+      'Tauot kiertävät pelaaja kerrallaan: kun parikaverisi on tauolla, pelaat tilapäisparina jonkun muun kanssa. Näet seuraavan kenttäsi heti, kun kenttäsi tulos on kirjattu.',
+      tgt, MODE_HELP_COMMON_MX,
+      'Sijoitus pareittain: voittoprosentti, tasatilanteessa piste-eron keskiarvo. Tilapäisparina pelatut pelit näkyvät vain pelaajalistassa.'
+    ] };
+  }
+  return null;
+}
+function openModeHelp(type, ev) {
+  const h = type ? modeHelp(type, ev) : null;
+  openSheet({ title: h ? 'Ohje: ' + h.title : 'Ohje', render(s) {
+    if (h) {
+      s.body.innerHTML = h.paras.filter(Boolean).map(t => `<p class="info-text">${t}</p>`).join('') +
+        '<p class="info-text muted small">Sijoituksen tarkka laskutapa: Sijoitus-välilehden (i)-nappi.</p>';
+      return;
+    }
+    const types = typeof EVENT_TYPES !== 'undefined' ? EVENT_TYPES : ['americano', 'mexicano', 'kunkku', 'parisarja', 'kisa'];
+    s.body.innerHTML = '<p class="info-text">Järjestäjä luo tapahtuman ja jakaa koodin. Pelaajat liittyvät koodilla, valitsevat nimensä ja kirjaavat tulokset puhelimella heti pelin jälkeen.</p>' +
+      types.map(t => { const x = modeHelp(t, null); return x ? `<p class="info-text"><b>${esc(x.title)}</b>: ${x.short}</p>` : ''; }).join('') +
+      '<p class="info-text muted small">Kun tapahtuma on auki, Ohje kertoo sen pelimuodon tarkemmin.</p>';
+  } });
 }
 
 // ---------- Jakaminen: QR-koodi, pelaajakoodi ja linkki ----------

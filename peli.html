@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.33.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.34.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -42,6 +42,7 @@
   5.33.0: Parit + yksilöt: aloitukseen Hae tasot rankingista pelaajille, joilla ei ole tasoa tapahtumassa. Jokaisen osuman
   ranking-pelaaja (koko nimi, nimimerkit, peruste) näytetään ja voidaan vaihtaa; useampi ehdokas = valitaan käsin.
   Aloita-vaihe käyttää samaa tarkistusta eikä enää korvaa tapahtumassa asetettuja tasoja rankingilla.
+  5.34.0: ylätunnisteen napit hampurilaisvalikossa (kuvake + nimi) ja Ohje-nappi, joka selostaa pelimuodon pelaajalle.
   5.32.0: TV-näkymän QR-koodin napautus avaa sen koko ruudulle mustalla pohjalla.
   5.31.0: Seuraavaksi-lista: kenttämerkki K1/K2, joukkue ylärivillä ja "vs vastustajat" alarivillä, kenttänumeron mukaan,
   tauko viimeisenä, kiinteän parin ketju (Parit + yksilöt), oman rivin korostus; TV:ssä samat rivit tiiviisti (kisa-core.js mxNextRows).
@@ -91,7 +92,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.33.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.34.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -191,9 +192,7 @@
     <header class="topbar">
       <div class="tb-title"><div class="tb-name" id="tbName">Amexi</div><div class="tb-sub" id="tbSub"></div></div>
       <span id="connBadge" class="conn" role="status" aria-label="Yhteys kunnossa" title="Yhteys kunnossa"></span>
-      <button class="icon-btn" id="btnRefresh" type="button" aria-label="Päivitä tapahtuman tilanne" title="Päivitä tapahtuman tilanne"></button>
-      <button class="icon-btn hidden" id="btnShare" type="button" aria-label="Jaa tapahtuma (QR-koodi)" title="Jaa tapahtuma (QR-koodi)"></button>
-      <button class="icon-btn" id="btnSettings" type="button" aria-label="Asetukset" title="Asetukset"></button>
+      <button class="icon-btn" id="btnMenu" type="button" aria-label="Valikko" title="Valikko" aria-haspopup="menu" aria-expanded="false"></button>
       <div class="tb-progress"><span id="tbProgress" style="width:0%"></span></div>
     </header>
     <div id="localBanner" class="local-banner hidden">Paikallinen testitila – data vain tässä selaimessa</div>
@@ -205,14 +204,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.33.0"></script>
-  <script src="kisa-core.js?v=5.33.0"></script>
-  <script src="americano.js?v=5.33.0"></script>
-  <script src="kisa-ui.js?v=5.33.0"></script>
-  <script src="ranking-core.js?v=5.33.0"></script>
+  <script src="qrcode.js?v=5.34.0"></script>
+  <script src="kisa-core.js?v=5.34.0"></script>
+  <script src="americano.js?v=5.34.0"></script>
+  <script src="kisa-ui.js?v=5.34.0"></script>
+  <script src="ranking-core.js?v=5.34.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.33.0';
+    const PELI_VERSION = '5.34.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -306,15 +305,15 @@
     let refreshing = false;
     async function refreshEvent() {
       if (refreshing) return;
-      const b = $('btnRefresh');
-      refreshing = true; b.classList.add('spin'); b.disabled = true;
+      const b = $('btnMenu');
+      refreshing = true; setMenuBusy(b, true);
       try {
         const d = await withAuthRetry(() => backend.refresh('events/' + CODE));
         onData(d);
         const n = backend.pendingWrites();
         showToast(n > 0 ? `Päivitetty. ${n} tallennus${n > 1 ? 'ta' : ''} odottaa yhteyttä ja lähtee, kun yhteys palaa.` : 'Tilanne päivitetty');
       } catch (e) { showToast('Päivitys ei onnistunut: ' + ((e && e.message) || e), 'error'); }
-      finally { refreshing = false; b.classList.remove('spin'); b.disabled = false; }
+      finally { refreshing = false; setMenuBusy(b, false); }
     }
 
     // ---------- Piirto ----------
@@ -348,7 +347,6 @@
       $('tbName').textContent = ev.name || CODE;
       $('tbSub').textContent = pxNotStarted(ev) ? `${mxFormatLabel(ev)} · ${closed() ? 'Päätetty · ' : ''}Ei vielä alkanut` : `${mxFormatLabel(ev)} · ${closed() ? 'Päätetty · ' : ''}Kierros ${cur + 1} · ${done}/${total} tulosta`;
       $('tbProgress').style.width = (total ? Math.round(100 * done / total) : 0) + '%';
-      $('btnShare').classList.toggle('hidden', backend.isDevice());
       $('closedBanner').classList.toggle('hidden', !closed());
       if (!tab || !tabs().some(t => t[0] === tab)) tab = defaultTab();
       renderNav();
@@ -1831,10 +1829,14 @@
     // ---------- Käynnistys ----------
     async function main() {
       initUiPrefs();
-      $('btnRefresh').innerHTML = icon('refresh'); $('btnShare').innerHTML = icon('qr'); $('btnSettings').innerHTML = icon('settings');
-      $('btnRefresh').onclick = refreshEvent;
-      $('btnShare').onclick = () => ev && openShare();
-      $('btnSettings').onclick = () => openSettingsSheet({ version: PELI_VERSION, onZoom: render, resetUrl: homeUrl() });
+      // 5.34.0: ylätunnisteen napit hampurilaisvalikossa (kuvake + nimi), lisäksi pelimuodon ohje
+      $('btnMenu').innerHTML = icon('menu');
+      $('btnMenu').onclick = () => openTopMenu($('btnMenu'), [
+        { icon: 'refresh', label: 'Päivitä tilanne', onClick: refreshEvent },
+        { icon: 'qr', label: 'Jaa tapahtuma (QR)', onClick: () => ev && openShare(), hidden: !ev || backend.isDevice() },
+        { icon: 'help', label: 'Ohje', onClick: () => openModeHelp(ev ? eventType(ev) : null, ev) },
+        { icon: 'settings', label: 'Asetukset', onClick: () => openSettingsSheet({ version: PELI_VERSION, onZoom: render, resetUrl: homeUrl() }) }
+      ]);
       if (LOCAL_MODE) $('localBanner').classList.remove('hidden');
       if (!CODE) { window.location.href = homeUrl(); return; }
       if (TV) initTV();
