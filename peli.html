@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.32.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.33.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -39,6 +39,9 @@
   laskevasti, yli 20 % alle sarjan keskiarvon korostettu oranssilla. Kuka olet -nimet aakkosjärjestyksessä.
   5.29.0: Parit + yksilöt (settings.pxMix): 1–2 kiinteää paria pelaajalle, yksilöt tasonsa mukaan, ottelut tasoikkunassa,
   taso kierroksen viiveellä (seuraava kenttä etukäteen), sijoitus suoritustason mukaan (kisa-core.js pxMixRound, pxPerfFit).
+  5.33.0: Parit + yksilöt: aloitukseen Hae tasot rankingista pelaajille, joilla ei ole tasoa tapahtumassa. Jokaisen osuman
+  ranking-pelaaja (koko nimi, nimimerkit, peruste) näytetään ja voidaan vaihtaa; useampi ehdokas = valitaan käsin.
+  Aloita-vaihe käyttää samaa tarkistusta eikä enää korvaa tapahtumassa asetettuja tasoja rankingilla.
   5.32.0: TV-näkymän QR-koodin napautus avaa sen koko ruudulle mustalla pohjalla.
   5.31.0: Seuraavaksi-lista: kenttämerkki K1/K2, joukkue ylärivillä ja "vs vastustajat" alarivillä, kenttänumeron mukaan,
   tauko viimeisenä, kiinteän parin ketju (Parit + yksilöt), oman rivin korostus; TV:ssä samat rivit tiiviisti (kisa-core.js mxNextRows).
@@ -88,7 +91,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.32.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.33.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -155,6 +158,12 @@
     .px-pair { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; background: var(--surface-2); border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .px-pair b { font-weight: 750; overflow-wrap: anywhere; }
     .px-pair.off { opacity: .55; }
+    .rk-rows { gap: 8px; }
+    .rk-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1.5px solid transparent; }
+    .rk-row.ok { border-color: var(--primary); }
+    .rk-row.warn { border-color: var(--warn-border); background: var(--warn-soft); }
+    .rk-row select { min-height: 42px; width: 100%; }
+    .rk-row .warn-text { color: var(--warn); }
     .px-pair.sel { box-shadow: 0 0 0 2px var(--primary); }
     .px-pair.new { box-shadow: inset 3px 0 0 var(--primary); }
     .px-pair .px-lvsum { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: .78em; font-weight: 700; background: var(--surface-3, rgba(255,255,255,.08)); color: var(--muted, #9aa3b2); vertical-align: 1px; }
@@ -196,14 +205,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.32.0"></script>
-  <script src="kisa-core.js?v=5.32.0"></script>
-  <script src="americano.js?v=5.32.0"></script>
-  <script src="kisa-ui.js?v=5.32.0"></script>
-  <script src="ranking-core.js?v=5.32.0"></script>
+  <script src="qrcode.js?v=5.33.0"></script>
+  <script src="kisa-core.js?v=5.33.0"></script>
+  <script src="americano.js?v=5.33.0"></script>
+  <script src="kisa-ui.js?v=5.33.0"></script>
+  <script src="ranking-core.js?v=5.33.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.32.0';
+    const PELI_VERSION = '5.33.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -604,11 +613,12 @@
       const card = document.createElement('div'); card.className = 'card col start-card';
       const mix = pxMix(ev);
       card.innerHTML = `<h2>Peli ei ole vielä alkanut</h2><div class="small muted">${mix
-        ? 'Merkitse kiinteät parit: valitse pelaaja ja napauta toista (enintään 2 paria pelaajalle). Muut pelaavat yksilöinä. Aloitustasot haetaan rankingista, kun painat Aloita, ja puuttuvat voit antaa itse.'
+        ? 'Merkitse kiinteät parit: valitse pelaaja ja napauta toista (enintään 2 paria pelaajalle). Muut pelaavat yksilöinä. Hae tasot rankingista täydentää tasot pelaajille, joilla sitä ei ole tapahtumassa: tarkista, että nimimerkki osuu oikeaan pelaajaan. Puuttuvat voit antaa itse myös Aloita-vaiheessa.'
         : 'Tee haluamasi parit ensin käsin: valitse pelaaja ja napauta toista. Ehdota parit säilyttää ne ja täydentää loput tasojen mukaan (jokaiselle 2–3 paria). Ensimmäinen kierros arvotaan, kun painat Aloita.'}</div>${startSummaryHtml()}`;
       const row = document.createElement('div'); row.className = 'btn-row wrap';
       if (withPlayersLink) row.appendChild(btn(mix ? 'Kiinteät parit' : 'Muodosta parit', 'ghost', () => switchTab('players'), 'users'));
       if (!closed() && !mix) row.appendChild(btn('Ehdota parit', pxPairs(ev).length ? 'ghost' : '', () => openSuggestSheet(), 'users'));
+      if (!closed() && mix) row.appendChild(btn(mixMissingLevels().length ? `Hae tasot rankingista (${mixMissingLevels().length})` : 'Hae tasot rankingista', 'ghost', () => openMixRankSheet(), 'download'));
       const go = btn('Aloita 1. kierros', pxPairs(ev).length || mix ? '' : 'ghost', () => startFirstRound(), 'check');
       go.disabled = closed();
       row.appendChild(go);
@@ -626,9 +636,10 @@
         if (typeof rid !== 'string' || !rid) return { error: 'Rankingia ei ole asetettu (pääkäyttäjän ranking puuttuu).' };
         const rk = await withTimeout(withAuthRetry(() => backend.get('rankings/' + rid)), 12000);
         if (!rk) return { error: 'Rankingia ei löytynyt.' };
-        const res = RankingCore.rkLevelsForNames(rk, names);
-        const all = Object.values(RankingCore.rkCompute(rk).players).map(x => RankingCore.rkLabel(x.mu)).sort((x, y) => x - y);
-        return Object.assign(res, { rankingName: rk.name || rid, range: all.length ? [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]] : null });
+        const comp = RankingCore.rkCompute(rk);
+        const res = RankingCore.rkLevelsForNames(rk, names, comp);
+        const all = Object.values(comp.players).map(x => RankingCore.rkLabel(x.mu)).sort((x, y) => x - y);
+        return Object.assign(res, { match: RankingCore.rkMatchNames(rk, names, comp), rankingName: rk.name || rid, range: all.length ? [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]] : null });
       } catch (e) { return { error: 'Rankingin haku epäonnistui: ' + ((e && e.message) || e) }; }
     }
     async function openSuggestSheet() {
@@ -717,49 +728,138 @@
       if (isOrg()) { m.appendChild(startCard(true)); return; }
       m.insertAdjacentHTML('beforeend', `<div class="card col"><h2>Peli alkaa pian</h2><div class="small muted">Järjestäjä muodostaa parit. Ensimmäinen kierros näkyy tässä, kun järjestäjä aloittaa pelin.</div></div>`);
     }
-    // Parit + yksilöt (5.29.0): aloitustasot rankingista (nimimerkillä) tai järjestäjältä ennen ensimmäistä kierrosta,
-    // jotta jo ensimmäiset erät ovat tasaisia. Löytyneet ja annetut tasot tallentuvat aloitustasoiksi.
+    // Parit + yksilöt (5.29.0; 5.33.0 tarkistettava haku): aloitustasot ennen ensimmäistä kierrosta, jotta jo ensimmäiset
+    // erät ovat tasaisia. Tapahtumassa asetettu taso säilyy aina. Pelaajille, joilla tasoa ei ole, haetaan ehdotus
+    // rankingista (RankingCore.rkMatchNames): järjestäjä näkee, mihin ranking-pelaajaan (koko nimi, nimimerkit) tapahtuman
+    // nimi osui ja millä perusteella, ja voi vaihtaa pelaajan, jättää rankingin pois tai kirjoittaa tason itse.
+    // Useampi ehdokas (esim. kaksi Jukkaa) = ei oletusvalintaa. Vahvistetut tasot tallentuvat aloitustasoiksi.
+    function mixMissingLevels() {
+      const own = decodeMap(ev.startLevels);
+      return namesAlpha(pxSuggestLevels(ev).names.filter(n => !Number.isFinite(own[n])));
+    }
+    const RK_HOW = { alias: 'nimimerkki', exact: 'koko nimi', short: 'etunimi', many: 'useita vaihtoehtoja', none: 'ei löytynyt' };
+    // Rivit puuttuville: valinta (ranking-pelaaja / ei rankingista) + taso. state[n] = { pid, value } säilyy uudelleenpiirrossa.
+    function rankPickRows(names, rk, state) {
+      const box = el('div', 'col rk-rows');
+      const m = rk && !rk.error && rk.match;
+      const byPid = {};
+      if (m) m.players.forEach(p => { byPid[p.pid] = p; });
+      const who = (p) => esc(p.name) + (p.nicks.length ? ` <span class="muted">(${p.nicks.map(esc).join(', ')})</span>` : '');
+      names.forEach(n => {
+        const pid = m && m.byName[n] && m.byName[n].pick;
+        if (!state[n]) state[n] = { pid: pid || '', value: pid ? byPid[pid].level : null };
+      });
+      names.forEach(n => {
+        const info = m ? m.byName[n] : null;
+        const st = state[n];
+        const row = el('div', 'rk-row' + (st.pid && !names.some(x => x !== n && state[x] && state[x].pid === st.pid) ? ' ok' : (info && info.how === 'many' && !st.pid) || st.pid ? ' warn' : ''));
+        const candIds = info ? info.cands.map(c => c.pid) : [];
+        const opt = (p, how) => `<option value="${esc(p.pid)}"${st.pid === p.pid ? ' selected' : ''}>${esc(p.name)} · ${esc(levelLabel(p.level))}${how ? ` (${RK_HOW[how]})` : ''}</option>`;
+        const sel = m ? `<select class="field" data-pick="${esc(n)}" aria-label="Ranking-pelaaja: ${esc(n)}">
+            <option value=""${!st.pid ? ' selected' : ''}>${info && info.how === 'many' ? 'Valitse oikea pelaaja…' : 'Ei rankingista (anna taso itse)'}</option>
+            ${info && info.cands.length ? `<optgroup label="Osumat">${info.cands.map(c => opt(byPid[c.pid], c.how)).join('')}</optgroup>` : ''}
+            <optgroup label="Muut rankingin pelaajat">${m.players.filter(p => !candIds.includes(p.pid)).map(p => opt(p)).join('')}</optgroup>
+          </select>` : '';
+        const chosen = st.pid && byPid[st.pid];
+        const how = chosen ? (info.cands.find(c => c.pid === st.pid) || {}).how : null;
+        const dup = chosen ? names.filter(x => x !== n && state[x] && state[x].pid === st.pid) : [];
+        const note = chosen
+          ? `Rankingissa: <b>${who(chosen)}</b> · ${how ? `osui: ${RK_HOW[how]}` : 'valittu käsin'}${chosen.events ? ` · ${chosen.events} ${chosen.events === 1 ? 'tapahtuma' : 'tapahtumaa'}` : ' · vain DUPR'}${dup.length ? ` · <b class="warn-text">sama pelaaja myös: ${dup.map(esc).join(', ')}</b>` : ''}`
+          : info && info.how === 'many' ? `<b>Useita osumia</b>: ${info.cands.map(c => who(byPid[c.pid])).join(' tai ')}. Valitse oikea tai anna taso itse.`
+          : m ? 'Ei osumaa rankingissa nimellä tai nimimerkillä.' : '';
+        row.innerHTML = `<div class="row between" style="gap:8px;"><b>${esc(n)}</b><input class="field" type="text" inputmode="decimal" data-lv="${esc(n)}" value="${st.raw != null ? esc(st.raw) : st.value != null ? esc(levelLabel(st.value)) : ''}" placeholder="${rk && rk.range ? rk.range[1] : 'taso'}" aria-label="Taso: ${esc(n)}" style="max-width:110px;min-height:42px;"></div>${sel}${note ? `<div class="tiny muted">${note}</div>` : ''}`;
+        box.appendChild(row);
+      });
+      box.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.dataset.pick != null) {
+          const n = t.dataset.pick, p = byPid[t.value];
+          state[n] = { pid: t.value, value: p ? p.level : null };
+          box.dispatchEvent(new CustomEvent('redraw', { bubbles: true }));
+        }
+      });
+      box.addEventListener('input', (e) => { const t = e.target; if (t.dataset.lv != null) state[t.dataset.lv].raw = t.value; });
+      return box;
+    }
+    // Lukee rivien tasot. -> { levels {nimi: taso} } tai { error }
+    function readPickRows(sh, state) {
+      const levels = {};
+      for (const inp of sh.querySelectorAll('[data-lv]')) {
+        const n = inp.dataset.lv, v = parseLevel(inp.value);
+        if (Number.isNaN(v)) return { error: `Pelaajan ${n} taso "${inp.value}" ei ole luku.` };
+        state[n] = Object.assign({}, state[n], { value: v, raw: null });
+        if (v != null) levels[n] = v;
+      }
+      return { levels };
+    }
+    async function saveMissingLevels(levels) {
+      const own = decodeMap(ev.startLevels), patch = {};
+      Object.keys(levels).forEach(n => { if (!Number.isFinite(own[n])) patch['startLevels/' + encKey(n)] = levels[n]; });
+      if (!Object.keys(patch).length) return true;
+      return write(() => backend.update('events/' + CODE, patch), `${Object.keys(patch).length} aloitustasoa tallennettu`);
+    }
+    function rankNoteHtml(rk, names) {
+      if (!rk) return '';
+      if (rk.error) return `${esc(rk.error)} Anna tasot itse.`;
+      const m = rk.match, found = names.filter(n => m.byName[n].pick).length, many = names.filter(n => m.byName[n].how === 'many').length;
+      return `Rankingista (${esc(rk.rankingName)}) ehdotus ${found}/${names.length} pelaajalle${many ? `, ${many}:lle useita vaihtoehtoja` : ''}. Tarkista, että nimimerkki osuu oikeaan pelaajaan.${rk.range ? ` Rankingin tasot ${rk.range[0]}–${rk.range[2]}, keskimmäinen ${rk.range[1]}.` : ''}`;
+    }
+    function openMixRankSheet() {
+      let rk = null;
+      const state = {};
+      openSheetT('Tasot rankingista', (sh, close) => {
+        const draw = () => {
+          sh.innerHTML = '';
+          const names = mixMissingLevels();
+          if (!names.length) { sh.insertAdjacentHTML('beforeend', '<p class="small">Kaikilla pelaajilla on jo aloitustaso tapahtumassa.</p>'); sh.appendChild(btn('Sulje', 'ghost', close)); return; }
+          if (!rk) { sh.insertAdjacentHTML('beforeend', '<p class="small muted">Haetaan tasoja rankingista…</p>'); return; }
+          sh.insertAdjacentHTML('beforeend', `<p class="small" style="margin:0;"><b>${names.length} pelaajalla ei ole tasoa tapahtumassa.</b> Jo asetetut tasot eivät muutu.</p><p class="small muted" style="margin:0;">${rankNoteHtml(rk, names)} Tyhjä taso jää asettamatta.</p>`);
+          const rows = rankPickRows(names, rk, state);
+          rows.addEventListener('redraw', draw);
+          sh.appendChild(rows);
+          const err = el('p', 'hint'); sh.appendChild(err);
+          const row = el('div', 'btn-row');
+          row.appendChild(btn('Peruuta', 'ghost', close));
+          row.appendChild(btn('Tallenna tasot', '', async () => {
+            const r = readPickRows(sh, state);
+            if (r.error) { err.textContent = r.error; err.className = 'hint err'; return; }
+            if (!Object.keys(r.levels).length) { err.textContent = 'Yhtään tasoa ei ole valittu.'; err.className = 'hint err'; return; }
+            if (!pxNotStarted(ev)) { showToast('Peli on jo alkanut.', 'error'); return; }
+            if (await saveMissingLevels(r.levels)) close();
+          }, 'check'));
+          sh.appendChild(row);
+        };
+        draw();
+        if (mixMissingLevels().length) loadRankingLevels(mixMissingLevels()).then(r => { rk = r; draw(); });
+      }, { full: true });
+    }
     function openMixStartSheet() {
-      let rk = null, typed = {};
+      let rk = null;
+      const state = {}, names0 = mixMissingLevels();
       openSheetT('Aloitetaanko peli?', (sh, close) => {
         const draw = () => {
           sh.innerHTML = '';
-          if (!rk) { sh.insertAdjacentHTML('beforeend', '<p class="small muted">Haetaan aloitustasoja rankingista…</p>'); return; }
-          const st = pxSuggestLevels(ev, rk.levels);
+          const names = names0.filter(n => mixMissingLevels().includes(n));
+          if (names.length && !rk) { sh.insertAdjacentHTML('beforeend', '<p class="small muted">Haetaan aloitustasoja rankingista…</p>'); return; }
           const sm = pxStartSummary(ev);
-          const fromRk = Object.keys(st.source).filter(n => st.source[n] === 'ranking').length;
-          const rkNote = !rk.error ? `Rankingista (${esc(rk.rankingName)}) löytyi ${fromRk}/${st.names.length} pelaajaa.` : `${esc(rk.error)} Tasot otetaan tapahtumasta.`;
           sh.insertAdjacentHTML('beforeend', `<p class="small" style="margin:0;">Kiinteitä pareja ${sm.pairs}, yksilöitä ${sm.unpaired.length}. Kiinteä pari pelaa yhdessä ${Math.round(mxSettings(ev).pxTarget * 100)} % eristään (kahden parin pelaaja kaikki eränsä jommankumman kanssa).</p>
-            <p class="small muted" style="margin:0;">${rkNote}${st.missing.length ? ` Anna aloitustaso puuttuville${rk.range ? ` (rankingin tasot ${rk.range[0]}–${rk.range[2]}, keskimmäinen ${rk.range[1]})` : ''}. Tyhjä = muiden keskiarvo.` : ''}</p>`);
-          const box = document.createElement('div'); box.className = 'col'; box.style.gap = '6px';
-          st.missing.forEach(n => {
-            const row = document.createElement('label'); row.className = 'row between';
-            row.innerHTML = `<span><b>${esc(n)}</b></span><input class="field" type="text" inputmode="decimal" data-lv="${esc(n)}" value="${typed[n] != null ? esc(levelLabel(typed[n])) : ''}" placeholder="${rk.range ? rk.range[1] : 'taso'}" style="max-width:120px;min-height:42px;">`;
-            box.appendChild(row);
-          });
-          sh.appendChild(box);
-          const err = document.createElement('p'); err.className = 'hint'; sh.appendChild(err);
-          const row = document.createElement('div'); row.className = 'btn-row';
+            <p class="small muted" style="margin:0;">${names.length ? `${names.length} pelaajalla ei ole aloitustasoa. ${rankNoteHtml(rk, names)} Tyhjä = muiden keskiarvo.` : 'Kaikilla pelaajilla on aloitustaso.'}</p>`);
+          if (names.length) { const rows = rankPickRows(names, rk, state); rows.addEventListener('redraw', draw); sh.appendChild(rows); }
+          const err = el('p', 'hint'); sh.appendChild(err);
+          const row = el('div', 'btn-row');
           row.appendChild(btn('Peruuta', 'ghost', close));
           row.appendChild(btn('Aloita 1. kierros', '', async () => {
-            for (const inp of sh.querySelectorAll('[data-lv]')) {
-              const v = parseLevel(inp.value);
-              if (Number.isNaN(v)) { err.textContent = `Pelaajan ${inp.dataset.lv} taso "${inp.value}" ei ole luku.`; err.className = 'hint err'; return; }
-              if (v == null) delete typed[inp.dataset.lv]; else typed[inp.dataset.lv] = v;
-            }
-            const own = decodeMap(ev.startLevels), merged = Object.assign({}, own);
-            Object.keys(st.levels).forEach(n => { merged[n] = st.levels[n]; });
-            Object.keys(typed).forEach(n => { merged[n] = typed[n]; });
-            const changed = Object.keys(merged).some(n => merged[n] !== own[n]);
-            if (changed && !(await write(() => backend.update('events/' + CODE, { startLevels: encodeMap(merged) }), 'Aloitustasot tallennettu'))) return;
+            const r = readPickRows(sh, state);
+            if (r.error) { err.textContent = r.error; err.className = 'hint err'; return; }
+            if (!(await saveMissingLevels(r.levels))) return;
             close();
             await nextRound();
           }, 'check'));
           sh.appendChild(row);
         };
         draw();
-        loadRankingLevels(pxSuggestLevels(ev).names).then(r => { rk = r; draw(); });
-      });
+        if (names0.length) loadRankingLevels(names0).then(r => { rk = r; draw(); });
+      }, { full: !!names0.length });
     }
     async function startFirstRound() {
       if (pxMix(ev)) { openMixStartSheet(); return; }

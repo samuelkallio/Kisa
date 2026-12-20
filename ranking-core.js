@@ -676,7 +676,44 @@ const RankingCore = (() => {
       });
       return out;
     }
+    // Nimien tarkistus ennen ranking-tasojen käyttöä (Amexi 5.33.0, Parit + yksilöt -aloitus): kullekin tapahtuman
+    // nimelle ehdokkaat rankingista ja niiden peruste. Toisin kuin rkLevelsForNames, etunimi ja lyhyt nimi etsitään
+    // kaikista pelaajista (myös niistä, joilla on päänimimerkki), jotta "Jukka" ei osu hiljaa vain yhteen Jukkaan.
+    // Valinta (pick) tehdään vain yksiselitteisessä tapauksessa: nimimerkki > koko nimi > ainoa etunimi-/lyhyen nimen osuma.
+    // Mukana vain pelaajat, joilla on ranking-taso (rkCompute). Järjestäjä vahvistaa tai vaihtaa valinnan.
+    // -> { players: [{ pid, name, nicks, level, events }] nimen mukaan, byName { nimi: { pick, how, cands: [{ pid, how }] } } }
+    function rkMatchNames(ranking, names, comp) {
+      const reg = (ranking && ranking.players) || {}, aliases = (ranking && ranking.aliases) || {};
+      const c = comp || rkCompute(ranking);
+      const ids = Object.keys(reg).filter(id => c.players[id]);
+      const nicksOf = {};
+      ids.forEach(id => { nicksOf[id] = []; });
+      Object.keys(aliases).forEach(k => {
+        const id = aliases[k];
+        if (!nicksOf[id] || k === rkAliasKey(reg[id].name)) return;
+        nicksOf[id].push(String((reg[id].nicks && reg[id].nicks[k]) || decKey(k)));
+      });
+      const players = ids.map(id => ({ pid: id, name: String(reg[id].name || '?'), nicks: nicksOf[id].sort((a, b) => a.localeCompare(b, 'fi')), level: rkLabel(c.players[id].mu), events: c.players[id].events || 0 }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fi'));
+      const first = id => String(reg[id].name || '').trim().split(/\s+/)[0];
+      const byName = {};
+      (names || []).forEach(n => {
+        const k = rkNorm(n), kc = rkCompact(n), cands = [], seen = {};
+        const add = (id, how) => { if (!seen[id] && nicksOf[id]) { seen[id] = 1; cands.push({ pid: id, how }); } };
+        const ap = aliases[rkAliasKey(n)];
+        if (ap) add(ap, 'alias');
+        ids.forEach(id => { if (rkNorm(reg[id].name) === k) add(id, 'exact'); });
+        ids.forEach(id => { if (nicksOf[id].some(x => rkCompact(x) === kc) || rkCompact(reg[id].name) === kc) add(id, 'alias'); });
+        ids.forEach(id => { if (rkNorm(rkShortName(reg[id])) === k || rkNorm(first(id)) === k) add(id, 'short'); });
+        let pick = null;
+        const strong = cands.filter(x => x.how !== 'short');
+        if (strong.length === 1) pick = strong[0];
+        else if (!strong.length && cands.length === 1) pick = cands[0];
+        byName[n] = { pick: pick ? pick.pid : null, how: pick ? pick.how : (cands.length > 1 ? 'many' : 'none'), cands };
+      });
+      return { players, byName };
+    }
     // ==== RANKING-LOGIC-END
-    return { RANK_DEFAULTS, RANK_FORMATS, RANK_SOURCES, RANK_PLACE_HOW, rkParams, rkLabel, esc, FORBIDDEN_KEY_RE, encKey, decKey, rkEntries, rkArr, rkSourceLabel, rkNorm, rkCompact, rkAliasKey, rkNameError, rkSuggest, rkLines, rkCells, rkIsNum, rkNum, rkParseGames, rkParseLevels, rkParsePlacement, rkLocalDate, rkFromKisaModeEvent, rkFromKisaEvent, rkFromMexiEvent, rkDays, rkQnorm, rkSigmoid, rkStartPriors, rkFit, PLACE_Y, rkPlacementGames, rkImportGames, rkImportPids, EVENT_LAMBDA, RK_MX_FORMATS, rkEventPlaces, DUPR_SCALE, DUPR_MIN_REL, DUPR_FIT_MIN, rkDupr, rkDuprMap, rkDuprToMu, rkMuToDupr, rkApplyDupr, rkApply, rkSortedImports, rkDuprEvents, rkCompute, rkTableRows, rkParseDupr, rkShortName, rkCopyList, rkMergeImports, rkLevelsForNames };
+    return { RANK_DEFAULTS, RANK_FORMATS, RANK_SOURCES, RANK_PLACE_HOW, rkParams, rkLabel, esc, FORBIDDEN_KEY_RE, encKey, decKey, rkEntries, rkArr, rkSourceLabel, rkNorm, rkCompact, rkAliasKey, rkNameError, rkSuggest, rkLines, rkCells, rkIsNum, rkNum, rkParseGames, rkParseLevels, rkParsePlacement, rkLocalDate, rkFromKisaModeEvent, rkFromKisaEvent, rkFromMexiEvent, rkDays, rkQnorm, rkSigmoid, rkStartPriors, rkFit, PLACE_Y, rkPlacementGames, rkImportGames, rkImportPids, EVENT_LAMBDA, RK_MX_FORMATS, rkEventPlaces, DUPR_SCALE, DUPR_MIN_REL, DUPR_FIT_MIN, rkDupr, rkDuprMap, rkDuprToMu, rkMuToDupr, rkApplyDupr, rkApply, rkSortedImports, rkDuprEvents, rkCompute, rkTableRows, rkParseDupr, rkShortName, rkCopyList, rkMergeImports, rkLevelsForNames, rkMatchNames };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RankingCore;
