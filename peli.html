@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.35.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.36.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -42,6 +42,7 @@
   5.33.0: Parit + yksilöt: aloitukseen Hae tasot rankingista pelaajille, joilla ei ole tasoa tapahtumassa. Jokaisen osuman
   ranking-pelaaja (koko nimi, nimimerkit, peruste) näytetään ja voidaan vaihtaa; useampi ehdokas = valitaan käsin.
   Aloita-vaihe käyttää samaa tarkistusta eikä enää korvaa tapahtumassa asetettuja tasoja rankingilla.
+  5.36.0: pelaajan Peli-näkymästä pois edellinen kierros (3 minuutin korjausikkuna); pelaajat pyytävät korjaukset järjestäjältä.
   5.35.0: pelaajalta pois Kierros-välilehti ja Kaikki kentät -nappi. Seuraavaksi-lista popupina, kun oman kentän tulos on
   annettu (kerran kierroksessa, OK sulkee), ja Seuraavaksi-nappi Peli-näkymässä ennen kuin kaikki tulokset on annettu.
   Peli-näkymän ylälaidassa oma nimi, sijoitus, taso ja voitot; nimestä aukeaa Kuka olet -valinta.
@@ -95,7 +96,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.35.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.36.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -213,14 +214,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.35.0"></script>
-  <script src="kisa-core.js?v=5.35.0"></script>
-  <script src="americano.js?v=5.35.0"></script>
-  <script src="kisa-ui.js?v=5.35.0"></script>
-  <script src="ranking-core.js?v=5.35.0"></script>
+  <script src="qrcode.js?v=5.36.0"></script>
+  <script src="kisa-core.js?v=5.36.0"></script>
+  <script src="americano.js?v=5.36.0"></script>
+  <script src="kisa-ui.js?v=5.36.0"></script>
+  <script src="ranking-core.js?v=5.36.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.35.0';
+    const PELI_VERSION = '5.36.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -473,7 +474,7 @@
       }
       d.onclick = () => {
         if (skipped && !isOrg()) { showToast('Järjestäjä on ohittanut tämän kentän.'); return; }
-        if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Edellisen kierroksen tulosta voi korjata 3 minuutin ajan kierroksen vaihdosta. Sen jälkeen vain järjestäjä voi muuttaa sitä.');
+        if (canEdit(r)) openResultSheet(r, c); else showToast(closed() ? 'Tapahtuma on päätetty.' : 'Pyydä järjestäjää korjaamaan tulos.');
       };
       return d;
     }
@@ -1227,14 +1228,7 @@
       }
       // Seuraavaksi-lista popupina, kun kaikkia tuloksia ei vielä ole annettu
       if (canShowNext()) m.appendChild(btn('Seuraavaksi', 'ghost', () => openNextSheet(), 'right'));
-      // Edellisen kierroksen tuloksen korjaus 3 minuutin ajan kierroksen vaihdosta
-      if (cur > 0 && !isOrg() && mxPlayerCanEdit(ev, cur - 1, Date.now())) {
-        const pm = myMatch(cur - 1);
-        if (pm) {
-          m.insertAdjacentHTML('beforeend', `<div class="label">Edellinen kierros · voit korjata tuloksen 3 minuutin ajan</div>`);
-          m.appendChild(matchCard(cur - 1, pm.c, pm.m, true));
-        }
-      }
+      // 5.36.0 (Samuelin pyyntö 21.12.2026): edellinen kierros ei enää näy pelaajan Peli-näkymässä. Virheen korjaa järjestäjä.
       if (mxRoundComplete(ev, cur) && !closed()) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Kaikki tulokset kirjattu. Seuraava kierros alkaa hetken kuluttua.</div>`);
     }
 
