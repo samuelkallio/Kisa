@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <!--
   Amexi - Turnausjärjestelmä (ennen 3 Erää)
-  Versio: 5.34.0
+  Versio: 5.35.0
+  v5.35.0: Pelaajan Peli-näkymä selkeämmäksi: pelaajalta pois Kierros-välilehti (ja peli.html:ssä Kaikki kentät -nappi),
+           Peli-näkymän ylälaidassa oma nimi, sijoitus, taso ja voitot; nimestä aukeaa nimen valinta. peli.html:ssä
+           Seuraavaksi-lista popupina, kun oman kentän tulos on annettu (OK sulkee), ja Seuraavaksi-nappi Peli-näkymässä.
   v5.34.0: Ylätunnisteen napit (päivitä, jaa, asetukset) hampurilaisvalikossa, jossa kuvake + nimi; valikossa Ohje, joka
            selostaa pelimuodon toiminnan pelaajalle (kisa-ui.js openTopMenu, modeHelp, openModeHelp).
   v5.33.0: Parit + yksilöt: Hae tasot rankingista -toiminto aloitukseen (vain pelaajille ilman tasoa), nimimerkin ja
@@ -221,7 +224,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.34.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.35.0">
   <style>
     /* ===== Koti ===== */
     .home-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 6px 0 2px; }
@@ -254,6 +257,12 @@
 
     /* ===== Peli: oma erä ===== */
     .court-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+    .court-head .me-info { min-width: 0; text-align: right; }
+    .me-info .me-name { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 800; font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .me-info .me-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .me-info .me-name svg { width: 1.05em; height: 1.05em; flex: 0 0 auto; }
+    .me-info .me-st { font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; }
+    .me-info .me-st b { color: var(--text); }
     .court-no { display: flex; align-items: baseline; gap: 8px; }
     .court-no .k { font-size: 0.78rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .07em; }
     .court-no .n { font-size: 2rem; font-weight: 900; line-height: 1; color: var(--primary); }
@@ -389,12 +398,12 @@
   <div id="toastHost" aria-live="polite"></div>
   <div id="loadingOverlay" class="loading hidden"><div class="loading-box"><div class="spinner"></div><div id="loadingMessage">Ladataan...</div></div></div>
 
-  <script src="qrcode.js?v=5.34.0"></script>
+  <script src="qrcode.js?v=5.35.0"></script>
 
   <!-- Yhteinen ydin: versio sama kuin APP_VERSION (testi tarkistaa), jotta selain ei käytä vanhaa tiedostoa -->
-  <script src="kisa-core.js?v=5.34.0"></script>
-  <script src="americano.js?v=5.34.0"></script>
-  <script src="kisa-ui.js?v=5.34.0"></script>
+  <script src="kisa-core.js?v=5.35.0"></script>
+  <script src="americano.js?v=5.35.0"></script>
+  <script src="kisa-ui.js?v=5.35.0"></script>
 
   <script type="module">
     // ============================================================
@@ -402,7 +411,7 @@
     // ============================================================
 
     const $ = id => document.getElementById(id);
-    const APP_VERSION = '5.34.0';
+    const APP_VERSION = '5.35.0';
 
 
 
@@ -676,7 +685,8 @@
         t.push(['round', 'grid', 'Kierros'], ['standings', 'trophy', 'Sijoitus'], ['players', 'users', 'Pelaajat'], ['admin', 'sliders', 'Hallinta']);
         return t;
       }
-      return [['play', 'court', 'Peli'], ['courts', 'grid', 'Kierros'], ['standings', 'trophy', 'Sijoitus'], ['me', 'user', 'Minä']];
+      // 5.35.0 (Samuelin pyyntö 21.12.2026): pelaajalta pois Kierros-välilehti, se vain sekoitti
+      return [['play', 'court', 'Peli'], ['standings', 'trophy', 'Sijoitus'], ['me', 'user', 'Minä']];
     }
     function defaultTab() { return currentRole === 'organizer' ? 'round' : 'play'; }
 
@@ -1656,6 +1666,13 @@
       // Otsikko: kenttä + erävalitsin
       const head = el('div', 'court-head');
       head.innerHTML = `<div class="court-no"><span class="k">Kenttä</span><span class="n">${court.courtNumber}</span>${court.players.length === 5 ? '<span class="pill rest">5 pelaajaa</span>' : ''}</div>`;
+      // Oma nimi, sijoitus, taso ja voitot (5.35.0). Nimestä aukeaa nimen valinta, valinnan jälkeen palataan Peliin.
+      const overall = computeOverallStandings(d), oi = overall.findIndex(s => s.name === currentPlayerName), os = overall[oi];
+      const mi = el('div', 'me-info');
+      mi.innerHTML = `<button type="button" class="me-name" aria-label="Vaihda nimi">${icon('user')}<span>${esc(currentPlayerName)}</span></button>
+        <div class="me-st">${oi >= 0 ? `Sijoitus <b>${oi + 1}.</b>` : 'Ei sijoitusta'}${os ? ` · taso <b>${ratingLabel(os.rating)}</b> · <b>${os.wins || 0}</b> voittoa` : ''}</div>`;
+      mi.querySelector('.me-name').onclick = () => askIdentify();
+      head.appendChild(mi);
       v.appendChild(head);
       const seg = el('div', 'seg');
       [0, 1, 2].forEach(r => {
