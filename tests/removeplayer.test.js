@@ -51,6 +51,8 @@ test('poisto estetään: pelaaja ei ole pois peleistä tai on ollut ottelussa', 
   const r0 = K.mxRounds(ev)[0], inMatch = r0.matches[0].t1[0], sit = r0.sitOuts[0];
   assert.match(K.mxRemovePlayerUpdate(ev, sit).error, /pois peleistä/);
   ev.inactive = { [K.encKey(inMatch)]: true };
+  // Toisella kentällä on jo tulos -> 1. kierrosta ei arvota uudelleen
+  ev.results = { 0: { 1: { team1Score: 11, team2Score: 4 } } };
   assert.match(K.mxRemovePlayerUpdate(ev, inMatch).error, /käynnissä olevan kierroksen 1 ottelussa.*tauolla olevan/);
   // Paikanvaihto tauolla olevan kanssa -> poisto onnistuu
   const sw = K.mxSwapUpdate(ev, inMatch, sit);
@@ -82,4 +84,42 @@ test('poisto: Parit-pelaaja ja hänen pelaamattomat parinsa poistuvat', () => {
   assert.ok(!K.pxPairs(ev).some(p => p.a === 'Olli' || p.b === 'Olli'));
   assert.ok(!('Olli' in (ev.genders || {})));
   assert.equal(K.pxPairs(ev).length, pairs.length);
+});
+
+test('poisto: pelaamaton 1. kierros arvotaan uudelleen ilman pelaajaa (Mexi, King, Ameri)', () => {
+  const { AMERICANO_SCHEDULES: SCH } = require('../americano.js');
+  [['mexicano', 9, { courts: 2 }], ['kunkku', 9, { courts: 2 }], ['americano', 9, {}]].forEach(([type, n, settings]) => {
+    const ev = plain(K.buildMxEvent({ type, playerCode: 'ABCDE', name: 'Testi', playerNames: NAMES.slice(0, n), settings, now: NOW, rng: rng(5), schedules: SCH }));
+    const p = K.mxRounds(ev)[0].matches[0].t1[0];
+    ev.inactive = { [K.encKey(p)]: true };
+    const res = K.mxRemovePlayerUpdate(ev, p, { rng: rng(9), schedules: SCH });
+    assert.ok(!res.error, type + ': ' + res.error);
+    assert.equal(res.redraw, true);
+    assert.ok(!Object.keys(res.update).some(k => k.startsWith('games/')), 'ei päällekkäisiä polkuja');
+    applyUpdate(ev, res.update);
+    const r0 = K.mxRounds(ev);
+    assert.equal(r0.length, 1);
+    assert.ok(!JSON.stringify(ev.games).includes(p), type + ': poistettu ei kierroksella');
+    assert.ok(!JSON.stringify(ev.engine).includes(p), type + ': poistettu ei moottorissa');
+    const inRound = r0[0].matches.flatMap(m => m.t1.concat(m.t2)).concat(r0[0].sitOuts);
+    assert.deepEqual(inRound.slice().sort(), ev.playerNames.slice().sort(), type + ': kaikki 8 mukana');
+  });
+});
+
+test('poisto: Parit 1. kierros arvotaan uudelleen, pelaajan parit poistuvat', () => {
+  const men = ['Kalle', 'Ville', 'Pekka', 'Jussi', 'Olli'], women = ['Maija', 'Tiina', 'Anna', 'Liisa'];
+  const genders = {}; men.forEach(n => { genders[n] = 'M'; }); women.forEach(n => { genders[n] = 'N'; });
+  const pairs = [['Kalle', 'Ville'], ['Pekka', 'Jussi'], ['Maija', 'Tiina'], ['Anna', 'Liisa'], ['Olli', 'Kalle']];
+  const ev = plain(K.buildMxEvent({ type: 'parisarja', playerCode: 'ABCDE', name: 'Testi', playerNames: men.concat(women), genders, pairs, settings: { courts: 2, scoring: 'points' }, now: NOW, rng: rng(7) }));
+  const st = K.mxNextRound(ev, { rng: rng(3) }); assert.ok(!st.error, st.error);
+  ev.games = [st.round]; ev.engine = st.engine;
+  const p = K.mxRounds(ev)[0].matches[0].t1[0];
+  ev.inactive = { [p]: true };
+  const res = K.mxRemovePlayerUpdate(ev, p);
+  assert.ok(!res.error, res.error);
+  assert.equal(res.redraw, true);
+  applyUpdate(ev, res.update);
+  assert.ok(!JSON.stringify(ev.games).includes(p));
+  assert.ok(!K.pxPairs(ev).some(q => q.a === p || q.b === p));
+  assert.ok(K.mxRounds(ev)[0].matches.length >= 1);
 });

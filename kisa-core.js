@@ -781,13 +781,17 @@
     // sukupuoli, pois-merkintä, taukomerkinnät, pelaamattomat parit, ratkaisujärjestys ja nimenvaihdot. Moottorin
     // lähtöjärjestykset (kocInitialOrder, americanoSlots) jäävät ennalleen, jotta muiden lähtökentät ja Amerin
     // aikataulu eivät muutu. -> { update } (backend.update-muodossa) tai { error }
-    function mxRemovePlayerUpdate(ev, name) {
+    // Jos pelaaja on arvottu ensimmäisen kierroksen otteluun eikä kierrokselta ole vielä yhtään tulosta tai ohitusta
+    // (Samuelin päätös 21.12.2026), ensimmäinen kierros arvotaan uudelleen ilman häntä: -> { update, redraw: true }.
+    // opts: { rng, schedules } kuten mxNextRound.
+    function mxRemovePlayerUpdate(ev, name, opts = {}) {
       const names = (ev && ev.playerNames) || [];
       if (!names.includes(name)) return { error: 'Pelaajaa ei löydy.' };
       if (!decodeMap(ev.inactive)[name]) return { error: `Siirrä ${name} ensin pois peleistä.` };
       const rounds = mxRounds(ev);
       const r = rounds.findIndex(x => x.matches.some(m => m.t1.includes(name) || m.t2.includes(name)));
-      if (r >= 0) {
+      const firstOpen = rounds.length === 1 && !Object.keys((ev.results && ev.results[0]) || {}).length && !rounds[0].skipped.length;
+      if (r >= 0 && !firstOpen) {
         const last = r === rounds.length - 1, sw = mxSwapCheck(ev, name);
         if (last && sw.ok && sw.slot.sit == null) {
           const ina = decodeMap(ev.inactive), sitters = rounds[r].sitOuts.filter(n => !ina[n]);
@@ -807,14 +811,28 @@
       });
       const pairs = ev.pairs && typeof ev.pairs === 'object' ? ev.pairs : {};
       Object.keys(pairs).forEach(id => { const q = pairs[id]; if (q && (q.a === name || q.b === name)) update['pairs/' + id] = null; });
-      const tb = mxList(ev.engine && ev.engine.tiebreakOrder);
-      if (tb.includes(name)) update['engine/tiebreakOrder'] = tb.filter(n => n !== name);
+      if (r >= 0) {
+        // Ensimmäinen kierros uudelleen: tapahtuma ilman pelaajaa ja ilman kierroksia, moottorin tila alusta
+        const next = Object.assign({}, ev, { playerNames: update.playerNames, games: [], results: {}, engine: {} });
+        ['inactive', 'startLevels', 'genders'].forEach(k => { const m = decodeMap(ev[k]); delete m[name]; next[k] = encodeMap(m); });
+        next.pairs = {}; Object.keys(pairs).forEach(id => { if (!own(update, 'pairs/' + id)) next.pairs[id] = pairs[id]; });
+        const res = mxNextRound(next, { rng: opts.rng, schedules: opts.schedules });
+        if (res.error) return { error: `${name} on arvottu ensimmäiselle kierrokselle, eikä kierrosta voi arpoa uudelleen ilman häntä: ${res.error}` };
+        const g0 = mxList(ev.games)[0] || {};
+        Object.keys(update).forEach(k => { if (k.startsWith('games/')) delete update[k]; });
+        update.games = [Object.assign({}, res.round, g0.startedAt != null ? { startedAt: g0.startedAt } : {})];
+        update.engine = res.engine;
+        update.results = null;
+      } else {
+        const tb = mxList(ev.engine && ev.engine.tiebreakOrder);
+        if (tb.includes(name)) update['engine/tiebreakOrder'] = tb.filter(n => n !== name);
+      }
       const nc = decodeMap(ev.nameChanges);
       if (Object.keys(nc).some(k => k === name || nc[k] === name)) {
         Object.keys(nc).forEach(k => { if (k === name || nc[k] === name) delete nc[k]; });
         update.nameChanges = Object.keys(nc).length ? encodeMap(nc) : null;
       }
-      return { update };
+      return r >= 0 ? { update, redraw: true } : { update };
     }
     // Seuraa nimenvaihtoja (nameChanges) nykyiseen nimeen; null jos nimeä ei enää ole.
     function resolveRenamedPlayer(ev, name) {

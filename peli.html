@@ -44,6 +44,7 @@
   Aloita-vaihe käyttää samaa tarkistusta eikä enää korvaa tapahtumassa asetettuja tasoja rankingilla.
   5.37.0: järjestäjä voi poistaa Pois peleistä -listalla olevan pelaajan tapahtumasta kokonaan (Poista tapahtumasta),
   jos pelaaja ei ole ollut yhdessäkään ottelussa (peruuttaneet). Nimi, taso, sukupuoli, parit ja taukomerkinnät poistuvat.
+  Jos pelaaja on arvottu ensimmäiselle kierrokselle, jolta ei ole vielä tuloksia, kierros arvotaan uudelleen ilman häntä.
   5.36.0: pelaajan Peli-näkymästä pois edellinen kierros (3 minuutin korjausikkuna); pelaajat pyytävät korjaukset järjestäjältä.
   5.35.0: pelaajalta pois Kierros-välilehti ja Kaikki kentät -nappi. Seuraavaksi-lista popupina, kun oman kentän tulos on
   annettu (kerran kierroksessa, OK sulkee), ja Seuraavaksi-nappi Peli-näkymässä ennen kuin kaikki tulokset on annettu.
@@ -1603,13 +1604,14 @@
     async function removePlayer(name) {
       const pre = mxRemovePlayerUpdate(raw, name);
       if (pre.error) { infoSheet('Poista tapahtumasta', pre.error); return; }
-      if (!(await askConfirm(`Poistetaanko ${name} tapahtumasta kokonaan?\n\nNimi ja kaikki pelaajan tiedot (taso, sukupuoli, parit, taukomerkinnät) poistuvat, eikä pelaajaa näy enää listoissa, sijoituksessa eikä rankingissa. Toimintoa ei voi perua.`, { title: 'Poista tapahtumasta', ok: 'Poista', danger: true }))) return;
+      const redrawNote = pre.redraw ? `\n\n${name} on arvottu ensimmäiselle kierrokselle, jota ei ole vielä pelattu. Ensimmäinen kierros arvotaan uudelleen ilman häntä, joten myös muiden pelaajien kentät ja parit voivat vaihtua.` : '';
+      if (!(await askConfirm(`Poistetaanko ${name} tapahtumasta kokonaan?\n\nNimi ja kaikki pelaajan tiedot (taso, sukupuoli, parit, taukomerkinnät) poistuvat, eikä pelaajaa näy enää listoissa, sijoituksessa eikä rankingissa.${redrawNote} Toimintoa ei voi perua.`, { title: 'Poista tapahtumasta', ok: pre.redraw ? 'Poista ja arvo kierros' : 'Poista', danger: true }))) return;
       const fresh = await withAuthRetry(() => backend.get('events/' + CODE)).catch(() => null);
       const res = fresh ? mxRemovePlayerUpdate(fresh, name) : pre;
       if (res.error) { infoSheet('Poista tapahtumasta', res.error); return; }
       if (pmSel === name) pmSel = null;
       if (me === name) { me = null; saveRecent({ myPlayerName: null }); }
-      write(() => backend.update('events/' + CODE, res.update), `${name} poistettu tapahtumasta`);
+      write(() => backend.update('events/' + CODE, res.update), res.redraw ? "Kierros 1 arvottu uudelleen" : `${name} poistettu tapahtumasta`);
     }
     function infoSheet(title, text) {
       openSheet({
