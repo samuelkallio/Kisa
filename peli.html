@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.36.0
+  Amexi – Ameri, Mexi, King ja Parit (peli.html). Versio: 5.37.0
   Tapahtumat luodaan ja niihin liitytään index.html:ssä; tämä sivu avautuu, kun tapahtuman tyyppi ei ole kisa.
   Logiikka (pelimoottorit, taso, sulkeminen, tietokanta) on kisa-core.js:ssä, americano-aikataulut americano.js:ssä.
   5.2.0: sijoitus voittoprosentin ja piste-eron keskiarvon mukaan, pisteytystapa, kirjaaja, kentän ohitus,
@@ -42,6 +42,8 @@
   5.33.0: Parit + yksilöt: aloitukseen Hae tasot rankingista pelaajille, joilla ei ole tasoa tapahtumassa. Jokaisen osuman
   ranking-pelaaja (koko nimi, nimimerkit, peruste) näytetään ja voidaan vaihtaa; useampi ehdokas = valitaan käsin.
   Aloita-vaihe käyttää samaa tarkistusta eikä enää korvaa tapahtumassa asetettuja tasoja rankingilla.
+  5.37.0: järjestäjä voi poistaa Pois peleistä -listalla olevan pelaajan tapahtumasta kokonaan (Poista tapahtumasta),
+  jos pelaaja ei ole ollut yhdessäkään ottelussa (peruuttaneet). Nimi, taso, sukupuoli, parit ja taukomerkinnät poistuvat.
   5.36.0: pelaajan Peli-näkymästä pois edellinen kierros (3 minuutin korjausikkuna); pelaajat pyytävät korjaukset järjestäjältä.
   5.35.0: pelaajalta pois Kierros-välilehti ja Kaikki kentät -nappi. Seuraavaksi-lista popupina, kun oman kentän tulos on
   annettu (kerran kierroksessa, OK sulkee), ja Seuraavaksi-nappi Peli-näkymässä ennen kuin kaikki tulokset on annettu.
@@ -96,7 +98,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="kisa-ui.css?v=5.36.0">
+  <link rel="stylesheet" href="kisa-ui.css?v=5.37.0">
   <style>
     /* Sivukohtaiset tyylit. Värit, runko, painikkeet, paneelit, Hallinta ja Pelaajat: kisa-ui.css (yhteinen index.html:n kanssa). */
     .match { cursor: pointer; }
@@ -214,14 +216,14 @@
   <div id="sheetHost"></div>
   <div id="toastHost" aria-live="polite"></div>
 
-  <script src="qrcode.js?v=5.36.0"></script>
-  <script src="kisa-core.js?v=5.36.0"></script>
-  <script src="americano.js?v=5.36.0"></script>
-  <script src="kisa-ui.js?v=5.36.0"></script>
-  <script src="ranking-core.js?v=5.36.0"></script>
+  <script src="qrcode.js?v=5.37.0"></script>
+  <script src="kisa-core.js?v=5.37.0"></script>
+  <script src="americano.js?v=5.37.0"></script>
+  <script src="kisa-ui.js?v=5.37.0"></script>
+  <script src="ranking-core.js?v=5.37.0"></script>
   <script type="module">
     const $ = id => document.getElementById(id);
-    const PELI_VERSION = '5.36.0';
+    const PELI_VERSION = '5.37.0';
     const CODE = normalizeCode(URL_PARAMS.get('event'));
     // Ikonit, ikkunat (openSheet, askConfirm), ilmoitukset (showToast) ja Hallinnan osat: kisa-ui.js, yhteiset Kisan kanssa.
 
@@ -1228,7 +1230,7 @@
       }
       // Seuraavaksi-lista popupina, kun kaikkia tuloksia ei vielä ole annettu
       if (canShowNext()) m.appendChild(btn('Seuraavaksi', 'ghost', () => openNextSheet(), 'right'));
-      // 5.36.0 (Samuelin pyyntö 21.12.2026): edellinen kierros ei enää näy pelaajan Peli-näkymässä. Virheen korjaa järjestäjä.
+      // 5.37.0 (Samuelin pyyntö 21.12.2026): edellinen kierros ei enää näy pelaajan Peli-näkymässä. Virheen korjaa järjestäjä.
       if (mxRoundComplete(ev, cur) && !closed()) m.insertAdjacentHTML('beforeend', `<div class="tiny muted center">Kaikki tulokset kirjattu. Seuraava kierros alkaa hetken kuluttua.</div>`);
     }
 
@@ -1356,6 +1358,7 @@
         row.appendChild(btn(isCompact() ? 'Muokkaa' : (levels ? 'Nimi ja taso' : 'Nimi'), 'ghost', () => openPlayerSheet(name), 'edit'));
         row.appendChild(btn(isOff ? 'Palauta peliin' : 'Pois peleistä', isOff ? '' : 'danger-ghost', () => { pmSel = null; togglePlayer(name, isOff, active); }, isOff ? 'plus' : 'minus'));
         bar.appendChild(row);
+        if (isOff) bar.appendChild(offRow(row));
       } else {
         const row = document.createElement('div'); row.className = 'row';
         row.innerHTML = `<input id="pmNew" class="field" type="text" maxlength="40" data-draft="pmNew" placeholder="${levels ? (isCompact() ? 'Nimi;taso' : 'Uusi pelaaja (Nimi;taso)') : 'Uusi pelaaja'}" enterkeyhint="done" style="min-height:46px;">`;
@@ -1486,6 +1489,7 @@
         if (!mix || g[name]) row.appendChild(btn(g[name] === 'N' ? 'Nainen → mies' : 'Mies → nainen', 'ghost', () => toggleGender(name)));
         row.appendChild(btn(isOff ? 'Palauta peliin' : 'Pois peleistä', isOff ? '' : 'danger-ghost', () => { pmSel = null; togglePlayer(name, isOff, mxActiveNames(ev).length); }, isOff ? 'plus' : 'minus'));
         bar.appendChild(row);
+        if (isOff) bar.appendChild(offRow(row));
       } else {
         const row = document.createElement('div'); row.className = 'row';
         row.innerHTML = `<input id="pmNew" class="field" type="text" maxlength="40" data-draft="pmNew" placeholder="${mix ? (isCompact() ? 'Nimi tai Nimi;1250' : 'Uusi pelaaja (Nimi tai Nimi;1250)') : isCompact() ? 'Nimi;M tai Nimi;N' : 'Uusi pelaaja (Nimi;M tai Nimi;N)'}" enterkeyhint="done" style="min-height:46px;">`;
@@ -1584,6 +1588,39 @@
         patch: { ['inactive/' + encKey(p)]: off ? null : true },
         ok: off ? `${p} palaa seuraavalla kierroksella` : `${p} ei pelaa seuraavilla kierroksilla`
       }, active + (off ? 1 : -1));
+    }
+    // Peruuttaneen pelaajan poisto (5.37.0): vain Pois peleistä -listalta ja vain, jos pelaaja ei ole ollut otteluissa
+    // (mxRemovePlayerUpdate, kisa-core.js). Pelaajamäärä ei muutu, koska pelaaja on jo pois peleistä.
+    // Pois peleistä -pelaajan toimintorivi: Palauta peliin (rivin viimeinen nappi siirretään tänne) ja Poista
+    function offRow(row) {
+      const r2 = document.createElement('div'); r2.className = 'btn-row';
+      r2.appendChild(row.lastElementChild);
+      const name = pmSel, del = btn('Poista', 'danger-ghost', () => removePlayer(name), 'trash');
+      del.title = 'Poista tapahtumasta'; del.setAttribute('aria-label', del.title);
+      r2.appendChild(del);
+      return r2;
+    }
+    async function removePlayer(name) {
+      const pre = mxRemovePlayerUpdate(raw, name);
+      if (pre.error) { infoSheet('Poista tapahtumasta', pre.error); return; }
+      if (!(await askConfirm(`Poistetaanko ${name} tapahtumasta kokonaan?\n\nNimi ja kaikki pelaajan tiedot (taso, sukupuoli, parit, taukomerkinnät) poistuvat, eikä pelaajaa näy enää listoissa, sijoituksessa eikä rankingissa. Toimintoa ei voi perua.`, { title: 'Poista tapahtumasta', ok: 'Poista', danger: true }))) return;
+      const fresh = await withAuthRetry(() => backend.get('events/' + CODE)).catch(() => null);
+      const res = fresh ? mxRemovePlayerUpdate(fresh, name) : pre;
+      if (res.error) { infoSheet('Poista tapahtumasta', res.error); return; }
+      if (pmSel === name) pmSel = null;
+      if (me === name) { me = null; saveRecent({ myPlayerName: null }); }
+      write(() => backend.update('events/' + CODE, res.update), `${name} poistettu tapahtumasta`);
+    }
+    function infoSheet(title, text) {
+      openSheet({
+        title,
+        render(s) {
+          const p = el('p', 'info-text'); p.style.whiteSpace = 'pre-line'; p.textContent = text;
+          s.body.appendChild(p);
+          const row = el('div', 'btn-row'); row.appendChild(btn('Sulje', '', () => s.close()));
+          s.foot.appendChild(row);
+        }
+      });
     }
     function addPlayers(entries, active) {
       const levels = mxUsesLevels(ev);
